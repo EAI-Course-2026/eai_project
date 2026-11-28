@@ -45,6 +45,17 @@ uv run --locked python scripts/arm_desk.py
 
 左侧「相机预览」用 OpenCV 抓帧并把 MJPEG 推到页面。它不打开串口、不上扭矩，未连接机械臂也能用。
 
+页面之前反复失败的原因不在代码，而在权限：抓帧要求运行进程的宿主 App 被 macOS 授权，而设备枚举不需要授权，所以「能看到相机名字、一启动就报无法打开」是权限被拒的典型形状。先用命令行把设备、权限、占用三件事分开确认：
+
+```bash
+uv run --no-sync python scripts/camera_probe.py            # 列设备 + 探测默认相机 + 给出下一步
+uv run --no-sync python scripts/camera_probe.py --list     # 只列设备
+uv run --no-sync python scripts/camera_probe.py --preview  # 出实时窗口，q 退出
+uv run --no-sync python scripts/camera_probe.py --save     # 存一帧到 outputs/camera/
+```
+
+退出码 0 可用、1 设备问题、2 权限被拒，可以直接串进脚本。`--device NAME` 按名字选，`--index N` 按序号选，`--json` 给机器读。它和页面共用 `eai_robot.vision.capture` 里的枚举与选择逻辑，所以命令行能出图、页面却不行时，问题一定在页面进程的权限或占用，不在相机选择。
+
 - 相机**按名字选**，不用序号：设备表来自 AVFoundation（如 `GENERAL WEBCAM` 是腕部 UVC 相机，`MacBook Pro相机` 是笔记本内置相机）。名字后面的数字仅供参考。默认选中 `[camera].index_or_path` 对应那台，选择会记在浏览器里。
 - 名字找不到时直接报错并列出可用列表，不会退回索引 0。按序号选相机在插拔或换机器后可能落到 Mac 内置相机，这是之前画面来源错误的常见原因。
 - 选模式（原图 / ArUco 标记）和分辨率，点「启动预览」。改设置要先停止再启动。
