@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
 import json
 from pathlib import Path
+import subprocess
 import sys
 import webbrowser
 
@@ -17,6 +18,23 @@ from eai_robot.applications.desktop.service import ArmDeskService
 from eai_robot.vision.capture.devices import CameraUnavailable, default_device
 
 ASSETS = Path(__file__).with_name('assets')
+
+
+def build_stamp() -> str:
+    """Commit the running process loaded; '-' when git cannot answer.
+
+    Asset files are read from disk per request while routes are fixed at import,
+    so a long-running process can serve new pages that call routes it never
+    registered. Printing the commit makes "which version is this?" answerable.
+    """
+    try:
+        result = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT,
+                                capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return '-'
+    return result.stdout.strip() if result.returncode == 0 else '-'
+
+
 MIMES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/app.css': ('app.css', 'text/css; charset=utf-8'),
          '/app.js': ('app.js', 'text/javascript; charset=utf-8')}
@@ -331,7 +349,7 @@ def main(argv=None):
         server = ThreadingHTTPServer(('127.0.0.1', args.http_port), make_handler(service, initial_port, agent, camera))
         server.daemon_threads = True
         url = f'http://127.0.0.1:{server.server_port}/'
-        print(f'上位机已启动：{url}', flush=True)
+        print(f'上位机已启动：{url}（版本 {build_stamp()}）', flush=True)
         if hardware_skills:
             source = '共享相机帧' if args.shared_frame else '直接相机'
             print(f'网页 Agent 真机模式已启用（{source}）；网页预览默认关闭，按需开启。', flush=True)

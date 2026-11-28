@@ -119,7 +119,7 @@
       if (streaming) closeStream();
     } else if (state.running) {
       if (streamFailed) {
-        status('画面中断；检查该相机是否被其他程序占用，或「停止」后重新启动', true);
+        status('画面中断；先「停止」再「启动」；刚更新过代码的话，上位机进程也要重启', true);
       } else {
         status(`运行中 · ${state.name || `序号 ${state.index}`} · ${mode}`);
         if (!streaming) openStream();
@@ -138,6 +138,11 @@
       signal: AbortSignal.timeout(8000),
     });
     const data = await response.json().catch(() => ({}));
+    // Assets are read from disk per request but routes are fixed at start, so a
+    // process older than this page answers 404 for anything newly added.
+    if (response.status === 404) {
+      throw new Error(`上位机进程是旧版本，没有 ${path} 这个接口：在启动它的终端 Ctrl+C 后重新运行 scripts/arm_desk.py，再刷新本页`);
+    }
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     return data;
   }
