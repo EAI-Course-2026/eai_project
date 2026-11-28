@@ -213,6 +213,7 @@ def parser():
     recipe.add_argument("--repo-id", required=True)
     recipe.add_argument("--base-bundle")
     recipe.add_argument("--output-dir", required=True)
+    recipe.add_argument("--device", choices=["cpu", "mps", "cuda"], default="cuda")
     recipe.add_argument("--output")
     label = sub.add_parser("label-episode", help="Explicit operator outcome label with preserved history")
     label.add_argument("--episode", required=True)
@@ -269,7 +270,7 @@ def main(argv=None):
             emit(export_dataset(args.episodes, Manifest.load(args.manifest), root=args.root, repo_id=args.repo_id, split_file=args.split))
         elif args.command == "training-recipe":
             from eai_robot.policy.data.datasets import training_recipe
-            emit(training_recipe(args.policy_type, args.dataset_root, args.repo_id, output_dir=args.output_dir, base_bundle=args.base_bundle), args.output)
+            emit(training_recipe(args.policy_type, args.dataset_root, args.repo_id, output_dir=args.output_dir, base_bundle=args.base_bundle, device=args.device), args.output)
         elif args.command == "label-episode":
             from eai_robot.policy.data.evaluation import label_episode
             label_episode(args.episode, args.outcome, args.evidence)

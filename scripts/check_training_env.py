@@ -1,7 +1,8 @@
-"""Verify the fork and training runtime; --require-cuda also runs a small GPU operation.
+"""Verify the official LeRobot release and training runtime; --require-cuda also runs a small GPU operation.
 
 This standalone script can run in the training environment, which intentionally
-does not install the eai_robot application. It never opens robot/camera devices.
+does not install the eai_robot application or the SCS215 hardware plugin. It never opens
+robot/camera devices.
 """
 from __future__ import annotations
 
@@ -11,8 +12,7 @@ import json
 import platform
 import sys
 
-FORK_COMMIT = "6a077907c7989635218969ee78f5436f8faec92b"
-FORK_URL = "https://github.com/EAI-Course-2026/eai-course-lerobot.git"
+LEROBOT_VERSION = "0.7.0"
 
 
 def check(*, require_cuda: bool = False) -> int:
@@ -23,11 +23,23 @@ def check(*, require_cuda: bool = False) -> int:
         if not (3, 12) <= sys.version_info < (3, 13):
             raise RuntimeError("The shared training environment requires Python 3.12.")
         dist = importlib.metadata.distribution("lerobot")
-        source = json.loads(dist.read_text("direct_url.json") or "{}")
+        source_text = dist.read_text("direct_url.json")
+        source = json.loads(source_text) if source_text else {}
         commit = source.get("vcs_info", {}).get("commit_id")
-        print(f"LeRobot: {dist.version}; source: {source.get('url')}; commit: {commit}")
-        if dist.version != "0.6.2" or commit != FORK_COMMIT or source.get("url") != FORK_URL:
-            raise RuntimeError("Expected the pinned course fork, not a PyPI or other Git installation.")
+        print(f"LeRobot: {dist.version}; source: {source.get('url', 'package index')}; commit: {commit}")
+        if dist.version != LEROBOT_VERSION or source.get("vcs_info"):
+            raise RuntimeError(
+                "Expected the official LeRobot release from the locked package index, "
+                "not a Git checkout, the course fork or another version."
+            )
+        if importlib.metadata.packages_distributions().get("eai_robot"):
+            raise RuntimeError("The training environment must not install the control application.")
+        for plugin in ("lerobot_robot_scs215", "feetech_servo_sdk"):
+            try:
+                importlib.metadata.distribution(plugin.replace("_", "-"))
+            except importlib.metadata.PackageNotFoundError:
+                continue
+            raise RuntimeError(f"The training environment must not install the hardware package {plugin}.")
 
         import torch
 

@@ -5,7 +5,8 @@
 历史记录见 [Conda 适配报告](reports/2026-10-22-conda-adapter.md) 与
 [Windows 上位机麦克风验收](reports/2026-10-24-windows-agent-microphone.md)。
 
-源码框架是课程分支 `6a077907c7989635218969ee78f5436f8faec92b`（LeRobot 0.6.2），不是 PyPI 上同名同版本的包。
+控制环境的源码框架是课程分支 `6a077907c7989635218969ee78f5436f8faec92b`（LeRobot 0.6.2），不是 PyPI 上同名同版本的包。
+训练环境安装 PyPI 官方发布版 LeRobot **0.7.0**，由 `environments/training/uv.lock` 固定。
 固定 **uv 0.11.7** 与 **Python 3.12**。依赖变更走项目文件、锁文件和 PR。
 
 ## 选择环境
@@ -15,7 +16,8 @@
 | 关节控制、上位机、NumPy FK/IK、黑球跟踪、离线测试 | 根项目 / `.venv/bin/python` | 原生 PyTorch 2.11.0；支持时用 MPS；不要求 NVIDIA CUDA |
 | LeRobot 模型训练 | `environments/training` / `environments/training/.venv/bin/python` | 原生 PyTorch 2.11.0；NVIDIA 主机用该项目的 cu128 锁 |
 
-两个项目各有独立锁文件和 `.venv`。训练项目安装 LeRobot 训练工具，不安装第二份应用。根项目的
+两个项目各有独立锁文件和 `.venv`。训练项目安装 LeRobot 训练工具，不安装应用包，也不安装 SCS215 硬件插件。
+根项目的
 `training` 可选依赖组已移除，`uv sync --extra training` 不是训练环境安装命令。
 
 ## 命令规则
@@ -67,12 +69,13 @@ uv run --locked --project environments/training python scripts/check_training_en
 单卡 ACT 训练示例（把 `TEAM/DATASET` 换成真实的 LeRobot 数据集）：
 
 ```sh
-uv run --locked --project environments/training lerobot-train --dataset.repo_id=TEAM/DATASET --policy.type=act --policy.device=cuda --policy.push_to_hub=false --wandb.enable=false --eval_steps=0 --output_dir=outputs/train/act-first-run
+uv run --locked --project environments/training lerobot-train --dataset.repo_id=TEAM/DATASET --policy.type=act --policy.device=cuda --policy.push_to_hub=false --trackio.enable=false --eval_steps=0 --output_dir=outputs/train/act-first-run
 ```
 
 只有 GPU 检查通过后再跑这一条。数据集特征、批大小、显存、视频解码和任务参数仍需实测；每次新运行使用新的输出目录。
-该示例关闭模型上传、W&B 和评测，也不触发机器人控制。训练工作在编辑器中选
-`environments/training/.venv/bin/python`。
+该示例关闭模型上传、Trackio 和评测，也不触发机器人控制。训练工作在编辑器中选
+`environments/training/.venv/bin/python`。LeRobot 0.7.0 的实验记录开关是 `--trackio.enable`，没有 `--wandb.*`。
+新建 ACT 模型时会从 `download.pytorch.org` 下载一次 ResNet-18 预训练权重。
 
 Mac 上实验性训练用同一项目，`--policy.device=mps`；MPS 覆盖范围有限，不能当成 CUDA 结果。
 

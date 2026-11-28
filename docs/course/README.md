@@ -143,9 +143,10 @@ uv run --locked --project environments/training python scripts/check_training_en
 
 This uses `environments/training/.venv` and its own lock. The macOS/Windows
 control environment uses native Mac wheels / Windows CPU wheels; the separate
-training environment selects Windows/Linux CUDA 12.8 wheels and training
-extras. It installs LeRobot's training tools and the shared hardware plugin,
-without the application package. The LeRobot source commit is identical. GPU/driver compatibility and training jobs require
+training environment selects Linux CUDA 12.8 wheels and training
+extras. It installs LeRobot's official 0.7.0 release and training tools, without
+the application package or the shared hardware plugin; the control environment keeps the
+course fork. GPU/driver compatibility and training jobs require
 the team's Windows GPU machine; they cannot be accepted on this Mac.
 The root `training` extra has been removed to prevent confusing CPU control
 dependencies with CUDA training. The Windows installer and a local-only ACT

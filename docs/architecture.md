@@ -67,7 +67,8 @@ arm_serial.py / 原生诊断选项 → SerialBackend → 项目内 SCS 协议 �
 
 ## 框架源码边界
 
-仍安装团队 **0.6.2 fork 的 `6a077907c7989635218969ee78f5436f8faec92b`**。
+控制环境安装团队 **0.6.2 fork 的 `6a077907c7989635218969ee78f5436f8faec92b`**；
+`environments/training` 安装 PyPI 官方发布版 **0.7.0**，不装插件。
 这个固定快照包含协作者此前的源码修改（早于 `6a07790` 的 `fe81d5e`）。
 本次集成没有新增 fork 修改，也不编辑 `.venv/site-packages/lerobot`。旧 0.6.1 环境
 保留作迁移对照；控制环境与 CUDA 训练环境各有独立锁文件。
