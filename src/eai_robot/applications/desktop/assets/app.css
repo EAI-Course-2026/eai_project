@@ -22,3 +22,24 @@
 /* Official HF symbol replaces the former S-dot mark; preserve its geometry. */
 .brand-symbol.brand-hf{border:0;flex-shrink:0;background:transparent}
 .brand-hf img{display:block;width:100%;height:100%;object-fit:contain;filter:invert(1)}
+
+/* Camera preview page */
+.camera-panel{margin-bottom:16px}
+.camera-controls{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;padding:14px 20px;border-top:1px solid var(--line);background:#fafbfc}
+.camera-controls label{font-size:10px;color:#848b95;display:flex;flex-direction:column;gap:7px}
+.camera-controls select{height:32px;border:1px solid var(--line);background:#fff;color:#454c56;font-size:11px;padding:0 8px;border-radius:0;min-width:112px}
+.camera-controls .button{min-height:32px;font-size:11px}
+.camera-orientation{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 20px;border-top:1px solid var(--line);background:#fff}
+.camera-orientation-label{font-size:10px;color:#848b95}
+.camera-orientation .button{min-height:28px;font-size:11px;padding:0 12px}
+.camera-orientation strong{font:11px var(--mono);color:#434b57;font-weight:550;min-width:96px}
+.camera-orientation-hint{font-size:10px;color:#a3aab4;margin-left:auto}
+.camera-stage{position:relative;background:#12151a;display:flex;align-items:center;justify-content:center;min-height:320px;border-top:1px solid var(--line)}
+#camera-feed{width:100%;max-height:62vh;object-fit:contain;display:block;background:#12151a}
+#camera-feed[hidden]{display:none}
+#camera-placeholder{color:#7d8794;font-size:12px;padding:56px 20px;text-align:center}
+.camera-readout{display:flex;gap:22px;flex-wrap:wrap;padding:14px 20px;border-top:1px solid var(--line);font:10px var(--mono);color:#87919d}
+.camera-readout strong{color:#434b57;font-weight:550}
+#camera-status{margin-left:auto;color:#9aa1ab}
+#camera-status.error{color:#b84e46}
+@media(max-width:540px){.camera-controls{padding:12px 14px}.camera-controls label{flex:1 1 44%}.camera-controls select{min-width:0;width:100%}.camera-stage{min-height:220px}.camera-readout{gap:12px;padding:12px 14px}#camera-status{margin-left:0;width:100%}}
