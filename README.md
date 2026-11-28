@@ -9,23 +9,11 @@
 
 ## 项目目标
 
-长期目标是通过自然语言（含语音）向机械臂提出控制任务，由系统理解、观测、选择技能、
-执行并验证结果。硬件的行程、负载、保持误差和视野决定能力边界；任务质量通过固定任务集持续测量。
-项目是感知、模型路由、harness 和控制的共同优化过程，训练按失败证据选择投入。
-见[定位与评测](docs/project_scope.md)、[三层架构与 pi 参考](docs/agent_layers.md)。
+把现有 SO-101 上位机发展为 **Robot Use Agent**。操作者用文字或语音交代任务，Agent 选择可用的操作技能，设备侧执行，界面展示进度、停止状态和验证结果。几何与视觉伺服、LLM 结构化动作、Code-as-Policy、ACT/SmolVLA 通过同一任务接口接入，沿用各自的动作表示与执行节奏。
 
-## 接下来的开发方向
+先完成单臂固定工位抓放，再扩展场景与策略。绘图验证程序化技能，双臂接力与直接交接验证多设备协调。
 
-研发收敛为两条主线：**模型与规则控制**（先完善视觉伺服、反馈与 FK/IK）和
-**学习感知与决策**（学习检测、VLM 模仿、LLM Tools、视觉语音与 VLA）。
-两者共用 develop，以短期任务分支交付；Agent 组合已有技能，voice 是交互方式。
-见[主线与分支安排](docs/development_workstreams.md)。
-
-仓库已经包含 VLA 本地运行器、模型工件管理和自有服务的跨机推理接口；权重与数据不入 Git。
-外部 ASR 仍可逐行文本对接；上位机云端 ASR/TTS 聊天区复用文本 LLM 工具循环与 dry-run。
-显式授权模式已把 ArUco ID 0 腕部视觉回中接入 Agent；任意物体视觉、IK 工具与 Omni 会话仍待接入。
-框架依赖、模型资产、外部进程、自有服务、第三方 API 分别管理，接口与模块归属见
-[推理边界决定](docs/inference_boundaries.md)。
+[工程路线图](docs/development_workstreams.md) · [技能与执行契约](docs/robot_use_agent_contract.md) · [任务评测与 Episode](docs/robot_use_agent_evaluation.md)
 
 ## 当前能做什么
 
@@ -34,13 +22,13 @@
 | 六关节通信、共享标定、当前姿态接管 | 读取 ID 和型号、人工核对范围并回读 EEPROM、双后端小幅同步动作、上位机普通控制反馈 | 全行程动力、负载、断电后的持久性 |
 | 终端键盘末端控制 | 操作者已确认可移动；显示请求 TCP、编码器 FK 与关节误差 | 实际轴向、距离、模型零点的测量 |
 | 上位机 FK/IK、单步/连续 XYZ、路径预览 | 离线回归与模拟页面验证 | 新版 GUI 末端实物验收；无碰撞规划，仅约束位置 |
-| LeRobot 标定、遥操作、录制 | 插件发现、标准命令行模拟、本地 RGB 数据片段；插件实物只读验证 | 真机械臂与摄像头同步录制、回放 |
+| LeRobot 标定、遥操作、录制 | 插件发现、标准命令行模拟、本地 RGB 数据片段；0.7.0 实物读写、保持/释放与无相机录制 | 真机械臂与摄像头同步录制、回放 |
 | 语音命令调度（可替换识别端 + 演练模式） | 7 条固定命令的解析、姿态计划、`stop` 抢占与 27 项离线回归；标准输入可接任意转写生产端；默认演练模式不打开串口 | 真机逐条命令验收、夹爪姿态记录、其他识别提供方接入与真实文本覆盖率 |
-| ArUco 中央区域伺服 | 2026-10-18末端相机真机10次纠偏、27步反馈确认，已录制demo | 已有短程前伸日志；完整停靠、精密四角点及任意物体真机跟随待验收 |
-| Agent 调用 ArUco 视觉伺服 | 2026-10-25 Windows 上位机语音输入、LLM 工具选择、共享相机、编码器确认回中与语音回复端到端通过 | 任意物体、自动前进、精密四角点、持续语音双工 |
-| macOS 开发环境 | 单一 macOS 离线 CI：完整离线回归、环境核验、文档链接与仓库策略检查 | 真实 GPU 训练、训练与策略评估 |
+| ArUco 中央区域伺服 | 2026-10-18 腕部相机真机 10 次纠偏、27 步反馈确认 | 已有短程前伸日志；完整停靠、精密四角点及任意物体真机跟随待验收 |
+| Agent 调用 ArUco 视觉伺服 | 2026-10-25 Windows 上位机语音输入、LLM 工具选择、共享相机、编码器确认回中与语音回复端到端通过 | 合并版 0.7.0 的视觉复验、完整抓放、持续语音双工 |
+| 学习策略 | 模拟 RGB 数据完成 ACT CPU/MPS 短训和重载，已有本地与远端推理接口 | NVIDIA/CUDA、真实 RGB 示范及任务策略 rollout |
 
-持续集成检查通过表示上述软件检查通过；每次合并后，目标分支的检查也必须通过。这些检查不能替代实物或 GPU 验收。目前没有宣称已完成整机验收的发布版本。见[里程碑](docs/milestones.md)和[报告](docs/reports/2026-10-03.md)。
+软件、模拟、GPU 和现场验收的细项见[当前集成基线](docs/milestones.md)。
 
 ## 首次安装
 
@@ -162,7 +150,7 @@ git switch -c codex/your-task
 
 托管检查只有一项：`Offline tests (macos-latest)`，运行完整离线测试、环境核验和文档/策略一致性检查，约 4 分钟。它不要求分支先追上目标分支，落后的 PR 可直接合并。前端语法检查与 wheel 构建不再由 CI 覆盖，改动这两处时请在本地补跑（见 [CONTRIBUTING](CONTRIBUTING.md)）。功能分支通过拉取请求触发检查；推送至 main 或 develop 后还会再次检查。
 
-仅在合并、无独有提交、任务结束且目标分支 CI 成功后清理临时分支。main、develop 与仍维护的 release/* 保留。远程维护配置记录在 [repository-policy.json](.github/repository-policy.json)，维护者可执行 `python scripts/check_remote.py` 核对实际保护规则（需要已登录 GitHub CLI）。
+仅在合并、无独有提交、任务结束且目标分支 CI 成功后清理临时分支。main、develop 与仍在使用的任务分支保留。远程维护配置记录在 [repository-policy.json](.github/repository-policy.json)，维护者可执行 `python scripts/check_remote.py` 核对实际保护规则（需要已登录 GitHub CLI）。
 
 ## 文件导航
 
@@ -174,8 +162,7 @@ git switch -c codex/your-task
 
 ACT、SmolVLA、π0.5 的模型加载、跨机器推理、本地执行门禁与示范数据工具见
 [推理基础设施指南](docs/policy/README.md)及[后续工作交接](docs/policy/next_session.md)。
-SmolVLA 已完成 Mac MPS 的真实离线加载与动作块输出；GPU、本机模型适配和自主实物任务
-仍待验收，不能由基础模型输出或软件 CI 替代。
+ACT 已在 0.7.0 用模拟 RGB 数据完成 CPU/MPS 短训与重载。SmolVLA 的 MPS 动作块证据来自历史环境。本机任务适配、NVIDIA/CUDA 和自主实物执行待验。
 
 **作业成品统一放在 `deliverables/`。** 第三次作业已提交的成品位于 `deliverables/assignment-03/2026-10-02-r01/`，报告、视频、固定源码和提交 ZIP 放在一起；旧版本放该作业的 `archive/`。目录指南提交 Git，作业正文、附件和 ZIP 保留本机。见[作业目录](deliverables/README.md)与[工作区规则](docs/workspace.md)。
 
@@ -200,8 +187,7 @@ SmolVLA 已完成 Mac MPS 的真实离线加载与动作块输出；GPU、本机
 
 - [协作与分支生命周期](CONTRIBUTING.md) · [代理工作约定](AGENTS.md)
 - [架构](docs/architecture.md) · [硬件](docs/hardware.md) · [环境安装（macOS）](docs/environments.md)
-- [VLA 当前接续条件](docs/policy/next_session.md) · [历史部署方案](docs/vla_deployment.md)
-- [多模态 Agent 开发规划](docs/agent_development_plan.md) · [策略推理基建](docs/policy/README.md) · [语音命令调度](docs/course/voice/README.md)
+- [策略推理基建](docs/policy/README.md) · [语音命令调度](docs/course/voice/README.md)
 - [课程基线](docs/course/README.md) · [35 文件迁移清单](docs/course/COVERAGE.md)
 - [2026-10-02 功能报告](docs/reports/2026-10-02.md) · [2026-10-03 仓库与 CI 修复报告](docs/reports/2026-10-03.md)
 

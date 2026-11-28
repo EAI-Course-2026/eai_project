@@ -4,7 +4,7 @@
 本项目使用 OpenAI 标准 API 与官方 Python SDK，不实现另一套工具协议，也不依赖 pi checkout。
 2026-10-24 更新：上位机已接入按回合录音、原生百炼 ASR/TTS 与页面 API 配置；
 真实合成语音/工具证据见[报告](reports/2026-10-24-cloud-speech.md)，使用与开发见
-[上位机手册](desktop_agent.md)、[交接手册](agent_handoff.md)。真实麦克风、相机和实物仍未验收。
+[上位机手册](desktop_agent.md)、[交接手册](agent_handoff.md)。后续证据见[当前集成基线](milestones.md)。
 
 ## 哪些直接复用
 
@@ -31,14 +31,14 @@ spec = {
         "description": "启动已验证的目标追踪技能。",
         "parameters": {
             "type": "object",
-            "properties": {"object_id": {"type": "integer", "minimum": 0}},
+            "properties": {"object_id": {"type": "string", "minLength": 1, "maxLength": 128}},
             "required": ["object_id"],
             "additionalProperties": False,
         },
         "strict": True,
     },
 }
-# 当前同名工具绑定 dry-run handler；actual_tracking_handler 仍是未来真实技能示例。
+# 示例只展示工具定义格式。现有工具按运行模式绑定演练或固定 ArUco 适配器。
 ```
 
 `strict` 的服务端约束使用 OpenAI 支持的 JSON Schema 子集；本地 Draft 2020-12 校验能力更广，
@@ -57,8 +57,8 @@ Responses 采用 `store=false`，在当前工具回合保留完整 output，包�
 |---|---|---|---|
 | Chat Completions | 文本、image_url、input_audio 标准内容块 | 文本、函数调用、SSE、usage | 真实 loopback HTTP/SSE + SDK 测试 |
 | Responses | 文本、图像；音频明确拒绝 | 文本、函数调用、reasoning 续轮、SSE、usage | 真实 loopback HTTP/SSE + SDK 测试 |
-| 浏览器按回合录音、云 ASR/TTS | 应用层独立配置，最终转写进入文本核心 | WAV 播放与取消 | 合成文件与 UI 链路已验；真实麦克风未验 |
-| 腕部相机、持续音频、实时 Omni | 尚未接入 | 尚未接入 | 不计为完成 |
+| 浏览器按回合录音、云 ASR/TTS | 应用层独立配置，最终转写进入文本核心 | WAV 播放与取消 | 合成文件与 UI 链路已验；另有历史 Windows 单次麦克风记录 |
+| 腕部相机与实时 Omni | 已有 ArUco 共用帧路径；通用视觉输入与实时 Omni 待接入 | 固定回中工具状态 | 2026-10-25 实物记录 |
 | 真实供应商/具体模型/实物 | 需操作者配置与单独验收 | 不做通用兼容声明 | 百炼指定组合已有报告，其他供应商与实物仍单独验收 |
 
 模型 ID 不硬编码；操作者显式选择 API、base_url、model、凭据和模型参数。

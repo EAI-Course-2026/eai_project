@@ -5,13 +5,13 @@
 页面内分别配置聊天、ASR/TTS；原生百炼语音已有薄适配。端侧作为解耦平行路径保留，
 不新增端侧优化或自动安装；各阶段服务和凭据不能互相代替。
 下文通用媒体/Omni 与实物技能协议仍为演进目标，不能据目标表格推断全部已实现。
-研发方向见[两条开发主线](development_workstreams.md)，业务切片见[Agent 规划](agent_development_plan.md)。
+集成阶段见 [Robot Use Agent 路线图](development_workstreams.md)，任务层接口见[技能与执行契约](robot_use_agent_contract.md)。
 
 ## 已有推理基础在本仓库
 
 | 能力 | 当前实现 | 在哪里运行 / 哪些内容在外部 |
 |---|---|---|
-| ACT / SmolVLA / π0.5 加载 | `policy/inference/runtime.py` 的 `LeRobotRuntime`、`make_runtime` | 本机或用同一源码启动的自有服务；模型类/处理器来自锁定的 LeRobot fork |
+| ACT / SmolVLA / π0.5 加载 | `policy/inference/runtime.py` 的 `LeRobotRuntime`、`make_runtime` | 本机或用同一源码启动的自有服务；模型类/处理器来自锁定的官方 LeRobot 0.7.0 |
 | 模型工件与契约 | `policy/contracts.py`、`inference/artifacts.py` | 应用在仓库；权重、tokenizer、数据及机器配置不入 Git |
 | VLA 网络客户端/服务器 | `policy/inference/transport.py` 的 `RemoteRuntime`、`policy_server` | 已有认证、有界 JSON/RGB、会话/序号/manifest 关联；loopback HTTP + SSH 隧道 |
 | 本地设备与动作门禁 | `policy/execution/runner.py`、`safety.py` | 保持在机械臂所在主机；推理服务不持有 Robot 或运动权限 |
@@ -33,7 +33,7 @@
 
 | 类型 | 边界 | 接口与维护责任 |
 |---|---|---|
-| 外部 Python 框架/SDK | LeRobot fork、PyTorch、未来 provider SDK | 本仓库写薄适配；框架来源/提交/依赖锁固定，不编辑 site-packages |
+| 外部 Python 框架/SDK | LeRobot 0.7.0、PyTorch、provider SDK | 本仓库写薄适配；框架来源/提交/依赖锁固定，不编辑 site-packages |
 | 外部模型/数据资产 | Hub、下载工件、本地 checkpoint、训练数据 | 离线获取并冻结 revision/hash；复用已有 manifest/bundle，不在推理时隐式下载 |
 | 本机外部进程 | 独立 ASR 实验、未来本地模型服务 | 优先协议接入；旧 ASR 保留 UTF-8 逐行 stdin，新增结构化模式另行版本化 |
 | 自有远端推理服务 | 工作站、团队服务器、租用 GPU 上运行自己的模型 | 本仓库维护服务端与客户端；VLA 继续用现有 HTTP 协议和隧道，实测跨机时延 |
@@ -48,7 +48,7 @@
 本轮实现进一步区分模型 I/O、通用 Agent 核心、机械臂应用，见[三层架构](agent_layers.md)。
 
 ```text
-applications/agent         已有文本/dry-run 装配；媒体采集/播放与硬件会话待接入
+applications/agent         已有文本、按回合语音、dry-run 和固定 ArUco 回中装配
         ├→ policy/agents   已有工具契约、上下文与决策循环；模型消息/provider 在 model_io
         ├→ vision          检测器、跟踪器、图像观测（已有）
         ├→ control         姿态/IK/视觉控制律、既有执行能力（已有）

@@ -23,7 +23,7 @@ and sign-magnitude encoding (checked value by value against the fork in both rel
 ## Direct scripts
 
 ```sh
-uv run --locked python scripts/arm_lerobot.py --port /dev/cu.usbmodem5B910441861 inspect
+uv run --locked python scripts/arm_lerobot.py --port /dev/cu.usbmodemYOUR_DEVICE inspect
 uv run --locked python scripts/arm_lerobot.py control --allow-wide-range --dry-run --values 0.5 0.5 0.5 0.5 0.5 0.5
 uv run --locked python scripts/arm_desk.py
 ```
@@ -35,12 +35,12 @@ Native `arm_serial.py` remains a diagnostics/reference path.
 
 ## Standard calibration
 
-macOS/Linux example; Windows accepts the same flags on one line with its local COM port:
+macOS example using the serial port for the connected arm:
 
 ```sh
 uv run --locked lerobot-calibrate \
   --robot.type=scs215_so101_follower \
-  --robot.port=/dev/cu.usbmodem5B910441861 \
+  --robot.port=/dev/cu.usbmodemYOUR_DEVICE \
   --robot.id=scs215_so101 \
   --robot.calibration_path=calibration/scs215_so101.json
 ```
