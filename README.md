@@ -5,7 +5,7 @@
 
 这是团队的机械臂应用仓库：维护六关节 SCS215 通信、共享标定、上位机、正逆运动学（FK/IK）、末端控制、视觉与语音能力，以及标准 LeRobot 硬件插件。课程背景和交付文档放在 `docs/course/`。
 
-**长期保留 `main` 和 `develop`。** main 是可复现的集成基线，也是默认分支；develop 承接日常集成。两者均通过 PR、代码审查和三项托管检查更新。临时功能分支从 develop 创建。macOS、Windows 和 CUDA 共用源码，以独立配置和锁文件区分环境，不需要长期平台分支。完整规则见 [CONTRIBUTING](CONTRIBUTING.md)。
+**长期保留 `main` 和 `develop`。** main 是可复现的集成基线，也是默认分支；develop 承接日常集成。两者均通过 PR 和**一项**托管检查更新；审查按需进行，不设审批人数或 CODEOWNER 门禁。临时功能分支从 develop 创建。**macOS 是唯一支持平台**，Windows 与 Conda 路径已于 2026-11-28 停用；控制与训练环境用两个锁文件区分。完整规则见 [CONTRIBUTING](CONTRIBUTING.md)。
 
 ## 项目目标
 
@@ -22,8 +22,8 @@
 见[主线与分支安排](docs/development_workstreams.md)。
 
 仓库已经包含 VLA 本地运行器、模型工件管理和自有服务的跨机推理接口；权重与数据不入 Git。
-外部 ASR 仍可逐行文本对接；上位机新增云端 ASR/TTS 聊天区，复用文本 LLM 工具循环与 dry-run。
-腕部视觉与 Omni 会话尚待接入。
+外部 ASR 仍可逐行文本对接；上位机云端 ASR/TTS 聊天区复用文本 LLM 工具循环与 dry-run。
+显式授权模式已把 ArUco ID 0 腕部视觉回中接入 Agent；任意物体视觉、IK 工具与 Omni 会话仍待接入。
 框架依赖、模型资产、外部进程、自有服务、第三方 API 分别管理，接口与模块归属见
 [推理边界决定](docs/inference_boundaries.md)。
 
@@ -37,7 +37,8 @@
 | LeRobot 标定、遥操作、录制 | 插件发现、标准命令行模拟、本地 RGB 数据片段；插件实物只读验证 | 真机械臂与摄像头同步录制、回放 |
 | 语音命令调度（可替换识别端 + 演练模式） | 7 条固定命令的解析、姿态计划、`stop` 抢占与 27 项离线回归；标准输入可接任意转写生产端；默认演练模式不打开串口 | 真机逐条命令验收、夹爪姿态记录、其他识别提供方接入与真实文本覆盖率 |
 | ArUco 中央区域伺服 | 2026-10-18末端相机真机10次纠偏、27步反馈确认，已录制demo | 已有短程前伸日志；完整停靠、精密四角点及任意物体真机跟随待验收 |
-| Windows / CUDA 环境 | Mac/Windows 离线 CI；Windows CUDA 软件安装与训练入口检查 | Windows 实物访问、真实 GPU 运算、训练与策略评估 |
+| Agent 调用 ArUco 视觉伺服 | 2026-10-25 Windows 上位机语音输入、LLM 工具选择、共享相机、编码器确认回中与语音回复端到端通过 | 任意物体、自动前进、精密四角点、持续语音双工 |
+| macOS 开发环境 | 单一 macOS 离线 CI：完整离线回归、环境核验、文档链接与仓库策略检查 | 真实 GPU 训练、训练与策略评估 |
 
 持续集成检查通过表示上述软件检查通过；每次合并后，目标分支的检查也必须通过。这些检查不能替代实物或 GPU 验收。目前没有宣称已完成整机验收的发布版本。见[里程碑](docs/milestones.md)和[报告](docs/reports/2026-10-03.md)。
 
@@ -51,42 +52,16 @@ uv run --locked python scripts/check_env.py
 uv run --locked python -m unittest discover -s tests -q
 ```
 
-Windows PowerShell 可直接运行 `scripts/setup_windows.cmd`，完成相同的控制环境安装、环境检查与离线测试。
-
-### Conda 一键 Quick start（兼容入口）
-
-**优先使用上面的 uv 流程。** 合作者使用 Conda 时，在已初始化的 Conda 终端进入仓库根目录，执行：
-
-```sh
-python scripts/setup_conda.py
-```
-
-脚本创建 `eai-control`（Python 3.12），在其中安装固定 uv，再按原 `uv.lock` 安装项目、
-检查环境、运行离线测试和 Agent demo；不连接机械臂、相机或真实模型 API。
-Conda 管理 Python，项目包仍由 uv 的锁文件管理，无第二份 Conda 依赖清单。
-
-安装完成后可激活环境，直接使用普通命令：
-
-```sh
-conda activate eai-control
-python scripts/check_env.py
-eai-course agent --demo
-# 也可不激活：
-conda run --no-capture-output -n eai-control eai-course agent --demo
-```
-
-重复安装/拉取依赖变更后执行 `python scripts/setup_conda.py --reuse`；只复用项目专用环境。
-训练环境用 `python scripts/setup_conda.py --kind training`，默认只验软件；真实 GPU 检查显式加
-`--require-cuda`。Windows、已有环境迁移和故障处理见[Conda 说明](docs/environments.md#conda-quick-start)。
+Windows 与 Conda 的安装入口已于 2026-11-28 停用，仓库只维护 macOS + uv 一条安装路径。
 
 ### 环境与计算后端
 
-| 用途 | 项目 / 环境 | Windows 版 PyTorch | macOS 版 PyTorch |
-|---|---|---|---|
-| 机械臂、上位机、传统视觉、离线测试 | 根目录 / `.venv` | CPU 2.11.0 | 原生 2.11.0，支持时可用 MPS |
-| 模型训练 | `environments/training/` / 独立 `.venv` | 2.11.0+cu128 | 原生 2.11.0，无 NVIDIA CUDA |
+| 用途 | 项目 / 环境 | PyTorch |
+|---|---|---|
+| 机械臂、上位机、传统视觉、离线测试 | 根目录 / `.venv` | 原生 2.11.0，支持时可用 MPS |
+| 模型训练 | `environments/training/` / 独立 `.venv` | 原生 2.11.0；有 NVIDIA 主机时走该项目的 CUDA 锁 |
 
-Windows NVIDIA 主机执行 `scripts/setup_training_windows.cmd`（PowerShell 使用 `.\scripts\setup_training_windows.cmd`），包含真实 CUDA 运算检查。其他机器可运行：
+训练环境的安装与核验：
 
 ```sh
 uv sync --locked --project environments/training
@@ -96,7 +71,7 @@ uv run --locked --project environments/training python scripts/check_training_en
 
 两套环境都锁定 LeRobot **0.6.2 分支版本，提交号为 `6a077907c7989635218969ee78f5436f8faec92b`**，并安装本仓库的 `lerobot_robot_scs215` 插件。此版本号不等于 PyPI 上同名、同版本号的包。应用代码在本仓库维护；安装时会自动获取固定版本的框架依赖，无需另外克隆协作者仓库。替换框架来源需要单独评审；当前不改变其仓库状态。根项目没有 `training` 可选依赖组。
 
-日常命令使用 `uv run --locked`。拉取依赖变更或切换分支后，操作硬件前先运行 `uv sync --locked`。`--no-sync` 仅用于已经同步并核验过的固定环境，详见[命令规则](docs/environments.md#command-policy-on-windows-and-macos)。
+日常命令使用 `uv run --locked`。拉取依赖变更或切换分支后，操作硬件前先运行 `uv sync --locked`。`--no-sync` 仅用于已经同步并核验过的固定环境，详见[命令规则](docs/environments.md#command-policy)。
 
 ## 连接自己的电脑
 
@@ -170,8 +145,9 @@ JSON/SSE、多轮对话与只读工具闭环，见[API 验收](docs/agent_api_ac
 聊天、识别和合成服务；密钥仅存当前会话服务端内存，不需要编辑文件。详见
 [上位机 Agent 使用手册](docs/desktop_agent.md)、[模型与百炼免费额度建议](docs/agent_models.md)
 和[开发交接手册](docs/agent_handoff.md)。
-语音双工待接入，机器人技能仍仅演练；真实服务证据见
-[云语音报告](docs/reports/2026-10-24-cloud-speech.md)。
+普通启动的机器人技能仍仅演练；显式授权的真机模式只开放 ArUco ID 0 中央区域回中。
+语音双工仍待接入；真实服务和真机边界见[云语音报告](docs/reports/2026-10-24-cloud-speech.md)
+与[网页真机 Agent 报告](docs/reports/2026-10-25-web-hardware-agent.md)。
 
 ## 日常协作
 
@@ -182,11 +158,11 @@ git switch -c codex/your-task
 # 开发、检查、提交后推送此分支，创建目标为 develop 的 PR
 ```
 
-当前仓库管理员为 `abraxas914`、`youzhaozhao`、`LiHuaZhenRen`，共同担任默认代码审查人；Windows/GPU 与实物验收责任按每个 PR 指定，尚无已确认的固定负责人。作者提供证据；审查按需，维护者可在必需 CI 通过后自行合并，不要求 CODEOWNER 或另一人批准。阶段集成用 `develop → main` PR；main 紧急修复合并后必须同步回 develop。不直接推送受保护分支，不强推共享历史。
+当前仓库管理员为 `abraxas914`、`youzhaozhao`、`LiHuaZhenRen`，CODEOWNERS 仅用于按需审查与责任导航。GPU 与实物验收责任按每个 PR 指定，尚无已确认的固定负责人。作者提供证据；审查按需，维护者在必需 CI 通过后可自行合并，不需要 CODEOWNER 或另一人批准。阶段集成用 `develop → main` PR；main 紧急修复合并后必须同步回 develop。不直接推送受保护分支，不强推共享历史。
 
-托管检查包括 `Offline tests (macos-latest)`、`Offline tests (windows-latest)` 和 `Windows CUDA training software (no GPU)` 三项。前两项运行相同的完整测试、环境核验、文档链接检查、前端语法检查和两个软件包构建；CUDA 检查安装独立训练环境并核验训练入口，不实际使用 GPU。功能分支通过拉取请求触发检查；推送至 main 或 develop 后还会再次检查。
+托管检查只有一项：`Offline tests (macos-latest)`，运行完整离线测试、环境核验和文档/策略一致性检查，约 4 分钟。它不要求分支先追上目标分支，落后的 PR 可直接合并。前端语法检查与 wheel 构建不再由 CI 覆盖，改动这两处时请在本地补跑（见 [CONTRIBUTING](CONTRIBUTING.md)）。功能分支通过拉取请求触发检查；推送至 main 或 develop 后还会再次检查。
 
-仅在合并、无独有提交、任务结束且目标分支 CI 成功后清理临时分支。main、develop 与仍维护的 release/* 保留。平台环境属于主线内容，不能按“CUDA 分支”名称推断是否可以删除。远程维护配置记录在 [repository-policy.json](.github/repository-policy.json)，维护者可执行 `python scripts/check_remote.py` 核对实际保护规则（需要已登录 GitHub CLI）。
+仅在合并、无独有提交、任务结束且目标分支 CI 成功后清理临时分支。main、develop 与仍维护的 release/* 保留。远程维护配置记录在 [repository-policy.json](.github/repository-policy.json)，维护者可执行 `python scripts/check_remote.py` 核对实际保护规则（需要已登录 GitHub CLI）。
 
 ## 文件导航
 
@@ -223,7 +199,7 @@ SmolVLA 已完成 Mac MPS 的真实离线加载与动作块输出；GPU、本机
 | `outputs/` | 程序生成的运行输出；需要长期保留的结果整理到成品或证据目录 |
 
 - [协作与分支生命周期](CONTRIBUTING.md) · [代理工作约定](AGENTS.md)
-- [架构](docs/architecture.md) · [硬件](docs/hardware.md) · [Windows/CUDA/Conda](docs/environments.md)
+- [架构](docs/architecture.md) · [硬件](docs/hardware.md) · [环境安装（macOS）](docs/environments.md)
 - [VLA 当前接续条件](docs/policy/next_session.md) · [历史部署方案](docs/vla_deployment.md)
 - [多模态 Agent 开发规划](docs/agent_development_plan.md) · [策略推理基建](docs/policy/README.md) · [语音命令调度](docs/course/voice/README.md)
 - [课程基线](docs/course/README.md) · [35 文件迁移清单](docs/course/COVERAGE.md)

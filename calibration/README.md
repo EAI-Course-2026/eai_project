@@ -55,18 +55,17 @@ snapshot into a per-user HF cache.
 
 Daily commands use `uv run --locked`. Before hardware work, synchronize
 with `uv sync --locked`; use `--no-sync` only in an already verified environment.
-See the [shared command policy](../docs/environments.md#command-policy-on-windows-and-macos).
+See the [shared command policy](../docs/environments.md#command-policy).
 
 ## Local setup
 
-Copy `configs/hardware.example.toml` to `configs/hardware.local.toml`. Windows
-users can use `Copy-Item` in PowerShell; macOS users can use `cp`. Set
-`[serial].port` to the port shown by that OS, and `[camera].index_or_path` to the
-integer index verified on that computer. Local files can contain only the
-sections being overridden; missing values come from the portable example.
+Copy `configs/hardware.example.toml` to `configs/hardware.local.toml`. Set
+`[serial].port` to the port shown by `python -m serial.tools.list_ports`, and
+`[camera].index_or_path` to the integer index verified on that computer. Local
+files can contain only the sections being overridden; missing values come from
+the portable example.
 
-The commands below are identical on both platforms once local configuration is
-set:
+The commands below assume the local configuration is in place:
 
 ```sh
 uv sync --locked

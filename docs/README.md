@@ -2,17 +2,17 @@
 
 `docs/` 维护可共享知识。程序输出放 [outputs](../outputs/README.md)，原始证据放本机 local_artifacts，固定交付放 [deliverables](../deliverables/README.md)；完整边界见[工作区规则](workspace.md)。
 
-当前指南负责运行行为，架构/契约负责边界，规划负责未来目标，日期报告只负责当时的证据。相同主题不等于重复文件；不要用旧 handoff 覆盖当前源码。仓库首页和本页负责导航，避免在多份 README 复制完整命令。
+当前指南负责运行行为，架构/契约负责边界，规划负责未来目标，日期报告只负责当时的证据。本页做导航，不再重复命令。
 
 ## 项目与架构
 
 - [项目定位、硬件边界与任务质量](project_scope.md)
 - [架构与 LeRobot 接入状态](architecture.md)
-- [两条开发主线与分支安排](development_workstreams.md)（规划/待验收）
+- [开发主线与接下来的工作](development_workstreams.md)（当前待办）
 - [推理归属、外部依赖与接口决定](inference_boundaries.md)
 - [三层 Agent 架构与 pi 参考](agent_layers.md)
 - [Agent 标准契约与复用决策](agent_standard_contract.md)
-- [Windows, CUDA and Conda setup](environments.md)
+- [macOS 环境安装](environments.md)
 - [硬件登记](hardware.md)
 - [阶段目标与验收](milestones.md)（规划/待验收）
 - [文档、运行输出与本机材料的边界](workspace.md)
@@ -26,6 +26,7 @@
 - [三层 Agent 运行指南](agent_runtime.md)
 - [多服务 API 配置](agent_providers.md)
 - [聊天 API 接入与验收](agent_api_acceptance.md)
+- [Agent ArUco 真实机械臂验收](agent_hardware_acceptance.md)
 - [多模态 Agent 与动作模仿开发规划](agent_development_plan.md)（规划/待验收）
 
 ## 机械臂、感知与实验
@@ -84,6 +85,10 @@
 - [Agent 标准协议与官方 SDK 修正](reports/2026-10-22-agent-standard-sdk.md)
 - [Conda 薄适配与 Quick start](reports/2026-10-22-conda-adapter.md)
 - [2026-10-24 文档与运行输出血缘审查](reports/2026-10-24-artifact-lineage.md)
+- [2026-10-24 Agent 视觉工具与外部 LLM 验收](reports/2026-10-24-agent-visual-tools.md)
+- [2026-10-24 Agent ArUco 真机适配层软件记录](reports/2026-10-24-agent-hardware-adapter.md)
+- [Windows 上位机 Agent 麦克风与停止人工验收](reports/2026-10-24-windows-agent-microphone.md)
+- [2026-10-25 网页真机 Agent 模式](reports/2026-10-25-web-hardware-agent.md)
 
 ### archive
 
@@ -106,6 +111,9 @@
 
 ## 集成状态
 
-PR #25、#26 已合并至 develop，页面配置、按回合云端语音及目录治理指南已纳入上方当前入口。语音双工、腕部视觉输入和实物自主控制仍按使用手册列为待验收。日期报告与血缘 CSV 保留各自快照时刻的 PR 状态，不作为当前分支状态。
+2026-11-28：PR #30–#33 已合并，`develop` 是唯一开发主线，`main` 由它单向发布。
+平台收敛为 macOS，托管检查收敛为 `Offline tests (macos-latest)` 一项，临时分支已清空。
+待办与判据见[开发主线](development_workstreams.md)；日期报告与血缘 CSV 保留各自快照时刻的状态，
+不代表当前分支。
 
-本轮快照与逐项处置见[血缘审查](reports/2026-10-24-artifact-lineage.md)。新文档应选择明确职责并从本页或所属能力入口链接；退役时保留后继关系，避免每次交接再复制一套规则。
+新文档先选明确职责，再从本页或所属能力入口链接。
