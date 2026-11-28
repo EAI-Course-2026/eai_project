@@ -182,7 +182,8 @@ def make_handler(service, initial_port, agent=None, camera=None):
             if self.path not in {'/api/action', '/api/agent/turn', '/api/agent/stop',
                                  '/api/agent/config', '/api/agent/clear',
                                  '/api/agent/preview', '/api/agent/release',
-                                 '/api/camera/start', '/api/camera/stop'}:
+                                 '/api/camera/start', '/api/camera/stop',
+                                 '/api/camera/orientation'}:
                 return self._send(404, b'{"error":"not found"}')
             origin = self.headers.get('Origin')
             expected = f'http://{self.headers.get("Host", "")}'
@@ -241,8 +242,12 @@ def make_handler(service, initial_port, agent=None, camera=None):
                         result = camera.start(
                             request.get('index'), request.get('mode', 'raw'),
                             request.get('width', 640), request.get('height', 480),
-                            name=request.get('name'),
+                            name=request.get('name'), rotation=request.get('rotation'),
+                            mirror=request.get('mirror'),
                         )
+                    elif self.path.endswith('/orientation'):
+                        result = camera.set_orientation(
+                            request.get('rotation'), request.get('mirror'))
                     else:
                         result = camera.stop()
                     return self._send(200, json.dumps(result, ensure_ascii=False).encode())

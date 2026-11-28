@@ -29,6 +29,11 @@
 .camera-controls label{font-size:10px;color:#848b95;display:flex;flex-direction:column;gap:7px}
 .camera-controls select{height:32px;border:1px solid var(--line);background:#fff;color:#454c56;font-size:11px;padding:0 8px;border-radius:0;min-width:112px}
 .camera-controls .button{min-height:32px;font-size:11px}
+.camera-orientation{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 20px;border-top:1px solid var(--line);background:#fff}
+.camera-orientation-label{font-size:10px;color:#848b95}
+.camera-orientation .button{min-height:28px;font-size:11px;padding:0 12px}
+.camera-orientation strong{font:11px var(--mono);color:#434b57;font-weight:550;min-width:96px}
+.camera-orientation-hint{font-size:10px;color:#a3aab4;margin-left:auto}
 .camera-stage{position:relative;background:#12151a;display:flex;align-items:center;justify-content:center;min-height:320px;border-top:1px solid var(--line)}
 #camera-feed{width:100%;max-height:62vh;object-fit:contain;display:block;background:#12151a}
 #camera-feed[hidden]{display:none}

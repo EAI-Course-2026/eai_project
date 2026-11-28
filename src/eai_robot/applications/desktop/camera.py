@@ -18,6 +18,9 @@ from eai_robot.vision.capture.devices import (
     CameraUnavailable, list_devices, open_capture, parse_device_list, resolve_device,
 )
 from eai_robot.vision.capture.diagnosis import SETTINGS_PATH
+from eai_robot.vision.capture.orientation import (
+    MIRRORS, ROTATIONS, apply_orientation, describe, normalize_mirror, normalize_rotation,
+)
 
 MODES = ("raw", "aruco")
 MAX_INDEX = 8
@@ -97,6 +100,8 @@ class CameraService:
         self._mode: str | None = None
         self._width = 0
         self._height = 0
+        self._rotation = 0
+        self._mirror = "none"
 
     def devices(self) -> list[dict]:
         return self._device_resolver()
@@ -111,16 +116,35 @@ class CameraService:
                 "mode": self._mode,
                 "width": self._width,
                 "height": self._height,
+                "frame_width": self._height if self._rotation in (90, 270) else self._width,
+                "frame_height": self._width if self._rotation in (90, 270) else self._height,
                 "fps": round(self._fps, 1),
                 "frames": self._frames,
                 "markers": list(self._markers),
                 "frame_age_s": None if self._stamp is None else round(time.monotonic() - self._stamp, 3),
                 "error": self._error,
                 "modes": list(MODES),
+                "rotation": self._rotation,
+                "mirror": self._mirror,
+                "orientation": describe(self._rotation, self._mirror),
+                "rotations": list(ROTATIONS),
+                "mirrors": list(MIRRORS),
             }
 
+    def set_orientation(self, rotation=None, mirror=None) -> dict:
+        """Turn the picture without reopening the device; applies to the next frame."""
+        if rotation is None and mirror is None:
+            raise ValueError("未指定旋转或镜像")
+        with self._condition:
+            self._rotation = self._rotation if rotation is None else normalize_rotation(rotation)
+            self._mirror = self._mirror if mirror is None else normalize_mirror(mirror)
+            self._condition.notify_all()
+            return self.snapshot()
+
     def start(self, index=None, mode: str = "raw", width: int = 640, height: int = 480,
-              name: str | None = None) -> dict:
+              name: str | None = None, rotation=None, mirror=None) -> dict:
+        if rotation is not None or mirror is not None:
+            self.set_orientation(rotation, mirror)
         if name is not None:
             index = resolve_device(name, self._device_resolver())["index"]
         index, mode, width, height = _validate(index, mode, width, height)
@@ -203,6 +227,7 @@ class CameraService:
                     time.sleep(.02)
                     continue
                 failures = 0
+                frame = apply_orientation(frame, self._rotation, self._mirror)
                 markers: list[int] = []
                 if overlay is not None:
                     frame, markers = overlay.draw(frame)

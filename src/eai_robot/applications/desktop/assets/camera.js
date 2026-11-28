@@ -2,9 +2,11 @@
 (() => {
   const $ = id => document.getElementById(id);
   const STORE = 'desk-camera-device';
+  const ORIENTATION = 'desk-camera-orientation';
   let timer = null, watchdog = null, polling = null, attempts = 0;
   let streaming = false, busy = false, visible = false, streamFailed = false, fallback = false;
   let devices = [];
+  let orientation = { rotation: 0, mirror: 'none' };
 
   const status = (text, bad = false) => {
     const node = $('camera-status');
@@ -14,6 +16,17 @@
 
   const remembered = () => { try { return localStorage.getItem(STORE) || ''; } catch { return ''; } };
   const remember = name => { try { localStorage.setItem(STORE, name); } catch { /* storage disabled */ } };
+  const savedOrientation = () => {
+    try {
+      const stored = localStorage.getItem(ORIENTATION);
+      if (!stored) return null;
+      const [rotation, mirror] = stored.split(':');
+      return { rotation: Number(rotation) || 0, mirror: mirror || 'none' };
+    } catch { return null; }
+  };
+  const rememberOrientation = (rotation, mirror) => {
+    try { localStorage.setItem(ORIENTATION, `${rotation}:${mirror}`); } catch { /* storage disabled */ }
+  };
 
   function clearStreamTimers() {
     if (watchdog !== null) { clearTimeout(watchdog); watchdog = null; }
@@ -88,9 +101,13 @@
 
   function render(state) {
     const mode = state.mode === 'aruco' ? 'ArUco 叠加' : '原图';
+    orientation = { rotation: state.rotation ?? 0, mirror: state.mirror || 'none' };
+    $('camera-orientation').textContent = state.orientation || '0°';
+    $('camera-mirror').textContent = orientation.mirror === 'none' ? '镜像' : '取消镜像';
     $('camera-tag').textContent = state.running ? 'LIVE' : (state.error ? 'ERROR' : 'IDLE');
     $('camera-fps').textContent = state.running ? state.fps.toFixed(1) : '—';
-    $('camera-resolution').textContent = state.width && state.height ? `${state.width} × ${state.height}` : '—';
+    const width = state.frame_width || state.width, height = state.frame_height || state.height;
+    $('camera-resolution').textContent = width && height ? `${width} × ${height}` : '—';
     $('camera-age').textContent = state.frame_age_s == null ? '—' : `${state.frame_age_s.toFixed(2)} s`;
     $('camera-markers').textContent = state.mode !== 'aruco' ? '—'
       : (state.markers.length ? state.markers.join(', ') : '未检测到');
@@ -170,9 +187,25 @@
     }
   }
 
+  async function applyOrientation(patch) {
+    const next = { rotation: orientation.rotation, mirror: orientation.mirror, ...patch };
+    try {
+      render(await request('/api/camera/orientation', next));
+      rememberOrientation(next.rotation, next.mirror);
+    } catch (error) {
+      status(error.message, true);
+    }
+  }
+
+  const turn = delta => applyOrientation({
+    rotation: (((orientation.rotation + delta) % 360) + 360) % 360,
+  });
+
   function activate() {
     visible = true;
     if (timer === null) timer = setInterval(refresh, 1000);
+    const saved = savedOrientation();
+    if (saved) request('/api/camera/orientation', saved).then(render).catch(() => {});
     loadDevices().then(refresh);
   }
 
@@ -185,6 +218,11 @@
 
   $('camera-start').addEventListener('click', start);
   $('camera-stop').addEventListener('click', stop);
+  $('camera-rotate-left').addEventListener('click', () => turn(-90));
+  $('camera-rotate-right').addEventListener('click', () => turn(90));
+  $('camera-mirror').addEventListener('click', () => applyOrientation({
+    mirror: orientation.mirror === 'none' ? 'horizontal' : 'none',
+  }));
   $('camera-device').addEventListener('change', () => { remember($('camera-device').value); });
   $('camera-feed').addEventListener('load', () => {
     attempts = 0;
