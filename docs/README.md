@@ -2,13 +2,13 @@
 
 `docs/` 维护可共享知识。程序输出放 [outputs](../outputs/README.md)，原始证据放本机 local_artifacts，固定交付放 [deliverables](../deliverables/README.md)；完整边界见[工作区规则](workspace.md)。
 
-当前指南负责运行行为，架构/契约负责边界，规划负责未来目标，日期报告只负责当时的证据。相同主题不等于重复文件；不要用旧 handoff 覆盖当前源码。仓库首页和本页负责导航，避免在多份 README 复制完整命令。
+当前指南负责运行行为，架构/契约负责边界，规划负责未来目标，日期报告只负责当时的证据。本页做导航，不再重复命令。
 
 ## 项目与架构
 
 - [项目定位、硬件边界与任务质量](project_scope.md)
 - [架构与 LeRobot 接入状态](architecture.md)
-- [两条开发主线与分支安排](development_workstreams.md)（规划/待验收）
+- [开发主线与接下来的工作](development_workstreams.md)（当前待办）
 - [推理归属、外部依赖与接口决定](inference_boundaries.md)
 - [三层 Agent 架构与 pi 参考](agent_layers.md)
 - [Agent 标准契约与复用决策](agent_standard_contract.md)
@@ -111,6 +111,9 @@
 
 ## 集成状态
 
-PR #25、#26 已合并至 develop，页面配置、按回合云端语音及目录治理指南已纳入上方当前入口。语音双工、腕部视觉输入和实物自主控制仍按使用手册列为待验收。日期报告与血缘 CSV 保留各自快照时刻的 PR 状态，不作为当前分支状态。
+2026-11-28：PR #30–#33 已合并，`develop` 是唯一开发主线，`main` 由它单向发布。
+平台收敛为 macOS，托管检查收敛为 `Offline tests (macos-latest)` 一项，临时分支已清空。
+待办与判据见[开发主线](development_workstreams.md)；日期报告与血缘 CSV 保留各自快照时刻的状态，
+不代表当前分支。
 
-本轮快照与逐项处置见[血缘审查](reports/2026-10-24-artifact-lineage.md)。新文档应选择明确职责并从本页或所属能力入口链接；退役时保留后继关系，避免每次交接再复制一套规则。
+新文档先选明确职责，再从本页或所属能力入口链接。
