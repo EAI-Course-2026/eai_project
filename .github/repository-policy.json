@@ -4,6 +4,9 @@
     "main",
     "develop"
   ],
+  "supported_platforms": [
+    "macos"
+  ],
   "codeowners": [
     "abraxas914",
     "youzhaozhao",
@@ -15,22 +18,14 @@
     "allow_squash_merge": false,
     "allow_rebase_merge": false,
     "delete_branch_on_merge": false,
-    "description": "SCS215/SO101 robot control, FK/IK desk, LeRobot plugin and reproducible Mac/Windows/CUDA environments."
+    "description": "SCS215/SO101 robot control, FK/IK desk, LeRobot plugin and reproducible macOS environments."
   },
   "protection": {
     "required_status_checks": {
-      "strict": true,
+      "strict": false,
       "checks": [
         {
           "context": "Offline tests (macos-latest)",
-          "app_id": 15368
-        },
-        {
-          "context": "Offline tests (windows-latest)",
-          "app_id": 15368
-        },
-        {
-          "context": "Windows CUDA training software (no GPU)",
           "app_id": 15368
         }
       ]

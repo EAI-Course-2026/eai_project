@@ -138,8 +138,24 @@ RobotCapabilities 选择可用工具，并在正常执行前再次检查；不�
 detect_object 只接受明确的 ArUco marker 别名，返回会话内不透明 object_id；该 ID 五秒后失效。
 start_tracking 不接相机或伺服，只创建可查询、可停止的模拟任务；不支持的描述、跨会话 ID、
 过期 ID 和并发追踪均明确拒绝。
-外部 LLM 的真实工具调用记录见[2026-10-24 验收报告](reports/2026-10-24-agent-visual-tools.md)；
-选做的最简项目 Skill 位于 [`.cursor/skills/aruco-visual-tracking/SKILL.md`](../.cursor/skills/aruco-visual-tracking/SKILL.md)。
+外部 LLM 的真实工具调用记录见[2026-10-24 验收报告](reports/2026-10-24-agent-visual-tools.md)。
+
+### 开发者：ArUco 追踪工具流程
+
+本项目 Agent 的工具由应用代码注册，指令从 `applications/agent/prompts/` 加载；
+下面是供开发者理解和核对的流程说明，本段文档不会自动加载到 Agent。
+
+1. 先用 `get_robot_state` 获取当前状态，再用 `detect_object` 检测 ArUco marker。
+2. 仅在找到目标时，将本会话刚返回且未过期的 `object_id` 传给 `start_tracking`；
+   使用返回的 `task_id` 调用 `get_task_status` 查询进度。`accepted` 不代表运动完成。
+3. 停止追踪使用 `stop_tracking`；要求停止全部运动或紧急停止使用 `stop_motion`。
+   目标丢失、反馈错误、工具拒绝或状态未知时停止并说明，不自动重试或恢复旧任务。
+
+dry-run 不代表实际相机观测或机械臂运动。真机模式只有在工具报告 `running`、
+`hardware_sent=true` 且 `motion_confirmed_count>0` 时才能声称运动得到确认。
+停止追踪后仍保持扭矩，须由现场人员托住机械臂并完成本地释放流程；只有报告
+`torque_enabled=false` 才能声称扭矩已释放。准备条件和完整验收流程见
+[真机验收指南](agent_hardware_acceptance.md)。
 
 真机模式只暴露 get_robot_state、detect_object、start_tracking、get_task_status、stop_tracking、
 stop_motion 六个工具，并复用既有 `aruco_center_mvp.toml` 中央区域伺服。它要求命令行同时给出

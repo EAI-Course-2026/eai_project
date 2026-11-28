@@ -28,26 +28,21 @@ uv run --locked python scripts/check_env.py
 uv run --locked python -m unittest discover -s tests -q
 ```
 
-Windows also has `scripts\setup_windows.cmd`. Existing Conda training environments
-can remain on teammates' machines, but the canonical application commands use
-uv's project environment. Copy `configs/hardware.example.toml` to
-`configs/hardware.local.toml` and set the serial port; the local file is ignored.
-Ports, camera indices and compute devices are machine-specific. The shared
-metadata contains no host port; local settings override portable defaults.
-Set `[camera].index_or_path` locally or pass `--camera-index`; vision has no
-implicit camera index. See the [shared calibration contract](../../calibration/README.md). Calibration is
-shared by physical arm, independent of COM port or operating system.
-Windows setup enables Python UTF-8 mode so Chinese diagnostics and paths are
-consistent with Mac and CI.
+macOS 是唯一支持平台；Windows 安装脚本与 Conda 适配已于 2026-11-28 停用。
+规范命令使用 uv 项目环境。复制 `configs/hardware.example.toml` 为
+`configs/hardware.local.toml` 并填写串口；本机文件被忽略。
+串口、相机序号和计算设备都是机器本地设置，共享元数据里不含主机端口，
+本机设置覆盖可移植默认值。
+在本机设置 `[camera].index_or_path` 或传 `--camera-index`；视觉没有隐式相机序号。
+见[共享标定契约](../../calibration/README.md)。标定属于实体机械臂，与串口或操作系统无关。
 
-See [Windows, CUDA and Conda setup](../environments.md) for PowerShell commands,
-the pinned installer, GPU verification, editor interpreter selection, serial
-ports and preview dependencies. Every original course file is accounted for in
-the [migration inventory](COVERAGE.md).
+See [macOS environment setup](../environments.md) for the pinned installer, GPU
+verification, editor interpreter selection, serial ports and preview dependencies.
+Every original course file is accounted for in the [migration inventory](COVERAGE.md).
 
 Daily commands use `uv run --locked`. Before hardware work, synchronize
 with `uv sync --locked`; use `--no-sync` only in an already verified environment.
-See the [shared command policy](../environments.md#command-policy-on-windows-and-macos).
+See the [shared command policy](../environments.md#command-policy).
 
 ## Migrated tools
 

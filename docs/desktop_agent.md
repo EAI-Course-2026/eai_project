@@ -184,40 +184,11 @@ git switch -c codex/your-task
 ### macOS / Linux 与 Windows
 
 在仓库根目录运行前文一条启动命令即可由 uv 安装并运行可选语音依赖。
-Windows PowerShell 的命令相同；如中文日志乱码，先执行：
-
-```powershell
-$env:PYTHONUTF8 = '1'
-$env:PYTHONIOENCODING = 'utf-8'
-uv run --locked --extra speech python scripts/arm_desk.py --http-port 8765
-```
 
 `--no-open` 只禁止自动打开浏览器，不禁用 Web 服务。服务必须在使用期间保持运行。
 结束时在启动终端 Ctrl+C；页面不能代替服务进程。用户关闭浏览器并不等于服务退出。
 已有一般控制环境可先执行 `uv sync --locked --extra speech`，后续运行仍带 `--extra speech`，
 避免普通 locked sync 移除该可选依赖。只用文字 Agent 不需要 DashScope SDK。
-
-### 使用既有 Conda 的协作者
-
-这是兼容入口，不要求团队切换到 Conda，也不在不需要 Conda 的机器安装它。
-在合作者自己的 Conda 终端执行已有 bootstrap：
-
-```sh
-python scripts/setup_conda.py --name eai-control
-conda activate eai-control
-```
-
-已创建的专用环境用 `--reuse`，不要复用 base 或混用训练环境。
-若需要云语音，在激活后执行以下跨平台命令，让 uv 在**本次子进程**同步到该 Conda 前缀：
-
-```sh
-python -c "import os,sys,subprocess; subprocess.run([sys.executable,'-m','uv','sync','--locked','--inexact','--no-managed-python','--python',sys.executable,'--extra','speech'],env={**os.environ,'UV_PROJECT_ENVIRONMENT':sys.prefix},check=True)"
-python scripts/arm_desk.py --http-port 8765
-```
-
-`--inexact` 保留 Conda/pip/uv 引导包；项目依赖版本仍取自根 uv.lock。
-不要在激活 Conda 后直接用普通 `uv run` 猜测目标环境；它默认仍选择项目 `.venv`。
-完整故障处理见[Conda 说明](environments.md#conda-quick-start)。本轮本机没有安装 Conda；兼容入口由托管 CI 检查。
 
 ## 页面填写示例与请求边界
 

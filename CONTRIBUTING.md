@@ -1,6 +1,6 @@
 # 团队协作与仓库维护
 
-应用、插件、文档和验证证据统一维护在 `EAI-Course-2026/eai_project`。共享源码通过配置区分平台，通过两个锁文件区分控制与训练环境。当前固定 LeRobot 依赖不变；协作者框架仓库的长期安排不在本次仓库维护范围内。
+应用、插件、文档和验证证据统一维护在 `EAI-Course-2026/eai_project`。**macOS 是唯一支持平台**：Windows 与 Conda 路径已于 2026-11-28 停用，仅保留 uv + Python 3.12 的 macOS 工作流。共享源码通过两个锁文件区分控制与训练环境。当前固定 LeRobot 依赖不变；协作者框架仓库的长期安排不在本次仓库维护范围内。
 
 ## 分支与版本
 
@@ -13,7 +13,7 @@
 | release/* | 按需长期 | 仅在需要同时维护多个版本时建立，说明负责人和终止条件 |
 | vX.Y.Z | 不可改写 | 发布已核验的固定提交，注明软件、GPU、实物各自范围 |
 
-无需预建 release/*、CUDA、Mac 或 Windows 长期分支。每个分支都是完整项目快照。CUDA 配置在 `environments/training/` 与安装脚本中，不因临时分支被删而丢失；删除前必须核对提交已进入目标历史。
+无需预建 release/* 或 Mac 长期分支。每个分支都是完整项目快照。训练环境配置保存在 `environments/training/` 及其锁文件，不因临时分支被删而丢失；删除前必须核对提交已进入目标历史。
 
 默认克隆得到 main，日常开发切到 develop。开发者从最新 develop 建任务分支，提交后推送并创建 PR。阶段完成后创建 develop → main PR，使用合并提交保留两条长期分支的祖先关系。main 紧急修复后创建 main → develop PR，避免修复在后续集成中遗失。PR 中出现冲突时在任务分支解决；不重置、强推长期分支。
 
@@ -29,18 +29,18 @@
 
 ## 责任与合并要求
 
-仓库管理员 `abraxas914`、`youzhaozhao`、`LiHuaZhenRen` 共同作为全仓库 CODEOWNERS，不额外授予权限。尚未确定固定 Windows/GPU 或实物验收人；每个涉及该能力的 PR 写出实际操作者、设备、日期、证据与未完成项。
+仓库管理员 `abraxas914`、`youzhaozhao`、`LiHuaZhenRen` 共同作为全仓库 CODEOWNERS，**仅用于按需审查与责任导航，不构成审批门禁**。尚未确定固定 GPU 或实物验收人；每个涉及该能力的 PR 写出实际操作者、设备、日期、证据与未完成项。
 
 作者负责范围、测试与文档。代码审查按需进行，不强制 CODEOWNER 或另一人批准；维护者可在检查通过后自行合并。main/develop 保护规则同样约束管理员：
 
-- 必须经过 PR；不要求 CODEOWNER 批准、最少审批人数或最后推送由另一人批准。CODEOWNERS 仍用于按需审查与责任导航。
-- 分支保持最新，三项指定 GitHub Actions 检查全部成功；讨论均已解决。
+- 必须经过 PR；不要求 CODEOWNER 批准、最少审批人数或最后推送由另一人批准。
+- **只需一项**指定 GitHub Actions 检查通过（`Offline tests (macos-latest)`）；不要求分支先追上目标分支，落后的 PR 可直接合并，避免了每次合并后的连锁更新。
 - 禁止强推与删除 main/develop；使用合并提交，禁用 squash/rebase 合并以保持长期分支历史关系。
 - 不启用自动删除 PR 来源分支，避免 develop 作为 main PR 来源时被误删。
 
 不要用取消检查、修改检查名称、扩大限位或提高输入租期来消除真实问题。托管测试需区分正常执行、输入过期和求解超时，使用明确的时间/同步条件；保留超时前禁止运动的回归。
 
-本次迁移启动时仓库尚无保护：仓库治理 PR 经用户授权完成检查并合并，创建 develop 并验证分支推送检查后，再启用保护。后续变更遵守以上 PR 与 CI 规则。2026-10-24 按用户要求将强制审批改为可选审查，保留其余保护。
+本次迁移启动时仓库尚无保护：仓库治理 PR 经用户授权完成检查并合并，创建 develop 并验证分支推送检查后，再启用保护。后续变更遵守以上 PR 与 CI 规则。2026-10-24 按用户要求将强制审批改为可选审查。2026-11-28 按用户要求退出 Windows 与 Conda 维护、CI 收敛为单一 macOS 任务，并取消“分支必须最新”的要求以加快迭代；这些变更通过 PR 记录，可由后续 PR 恢复。
 
 ## 提交前验证
 
@@ -49,17 +49,22 @@ uv sync --locked
 uv run --locked python scripts/check_env.py
 uv run --locked python -m unittest discover -s tests -q
 uv run --locked python scripts/check_repository.py
+```
+
+上述四项就是托管检查的全部内容。CI 已不再运行前端语法检查和 wheel 构建，因此**改动前端或打包配置时请自行补跑**：
+
+```sh
 node --check src/eai_robot/applications/desktop/assets/app.js
 uv build --wheel --all-packages
 ```
 
-涉及训练依赖时另运行训练项目环境核验；真实 NVIDIA 主机增加 `--require-cuda`。依赖 PR 同时评审源码固定提交、两个项目及相关锁文件，不能编辑已安装的 site-packages。Windows 使用安装脚本执行环境与测试；CI 的 CUDA 项只验软件安装和训练命令入口。
+涉及训练依赖时另运行训练项目环境核验（`uv run --locked --project environments/training python scripts/check_training_env.py`）；有真实 NVIDIA 主机时增加 `--require-cuda`。依赖 PR 同时评审源码固定提交、两个项目及相关锁文件，不能编辑已安装的 site-packages。
 
 UI/文档的小改动按影响范围验证；提交合并前完整 CI 仍必须通过。标定、动作单位、方向、扭矩、停止或频率变化附上对应离线回归与实物验收记录。未做实物验收可以明确挂起该能力，不能写为已验证。
 
 ## 合并后的验证与清理
 
-PR 绿色仅证明 PR 检查的提交。合并后核对目标分支实际 SHA 对应的 push 工作流，确认三项均成功。日志必须区分本地、PR 与合并后结果；失败时保留运行链接并修复，不能以之前成功的一次运行宣布收尾。
+PR 绿色仅证明 PR 检查的提交。合并后核对目标分支实际 SHA 对应的 push 工作流是否成功。日志必须区分本地、PR 与合并后结果；失败时保留运行链接并修复，不能以之前成功的一次运行宣布收尾。
 
 远程设置以 [repository-policy.json](.github/repository-policy.json) 为准，运行 `python scripts/check_remote.py` 只读检查默认分支、永久分支、合并方式、CODEOWNERS 与保护。设置变更先作为仓库文件评审，再由管理员应用并核对。
 

@@ -18,8 +18,12 @@
 
 应用 prompt 要求先读取状态、先检测再追踪、只使用最新返回的 ID，并区分
 `stop_tracking` 与全局 `stop_motion`。完整 prompt 见
-[`system.txt`](../../src/eai_robot/applications/agent/prompts/system.txt)。选做的最简操作规程见
-[`aruco-visual-tracking/SKILL.md`](../../.cursor/skills/aruco-visual-tracking/SKILL.md)。
+[`system.txt`](../../src/eai_robot/applications/agent/prompts/system.txt)。当时另有选做的 Cursor
+操作规程 `aruco-visual-tracking/SKILL.md`。
+
+> 2026-11-28 补记：该 Cursor 专用文件已移除；其开发者流程说明整理至
+> [Agent 运行指南](../agent_runtime.md#开发者aruco-追踪工具流程)。原文件可在提交
+> `ca9ce89` 的 Git 历史中查阅；它不是项目 Agent 运行时加载的技能。
 
 ## 可重复的离线演练
 
