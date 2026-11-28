@@ -61,7 +61,8 @@ uv run --no-sync python scripts/camera_probe.py --save     # 存一帧到 output
 - 选模式（原图 / ArUco 标记）和分辨率，点「启动预览」。改设置要先停止再启动。
 - 读数栏显示帧率、实际分辨率、帧龄和检测到的 ArUco ID。帧龄持续增长说明抓帧已停。
 - 相机只在停留于该标签时开启：切走标签或关闭页面会释放设备。同一时间只允许一个抓帧会话；网页真机 Agent 模式占用相机时这里会拒绝启动。
-- macOS 要在「系统设置 → 隐私与安全性 → 相机」里允许运行上位机的终端或编辑器，否则启动后报「无法打开相机 N」。
+- macOS 的相机权限授予**运行进程的宿主 App**，不是 Python、不是仓库：从 VS Code 内嵌终端启动就要授权 Visual Studio Code，从 Terminal 启动就要授权 Terminal，换一个宿主就重新算一次，且授权后要重开该终端进程。2026-11-28 实测：授权 VS Code 后 `--preview` 出图，`GENERAL WEBCAM` 640×480、22.4 fps；同一台机器上从其他宿主启动仍然报 `not authorized`。
+- 浏览器**不需要**相机权限。页面只是把 `/api/camera/stream.mjpg` 当图片渲染，Chrome 从不接触设备；在「隐私与安全性 → 相机」里给 Chrome 开开关不改变任何行为。
 
 这条通道只做预览，不做位姿估计，也不参与伺服判断。
 
