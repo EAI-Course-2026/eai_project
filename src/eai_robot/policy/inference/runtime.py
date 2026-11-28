@@ -1,18 +1,20 @@
 """Strict local checkpoint loading and independent postprocessed action chunks."""
-import importlib.metadata
 import json
 import os
 import time
 import numpy as np
 
-from eai_robot.policy.contracts import FORK_SHA, FORK_URL
+from eai_robot.policy.contracts import FRAMEWORKS, OFFICIAL_SHA, installed_framework_sha
 
 
-def check_fork():
-    dist = importlib.metadata.distribution("lerobot")
-    source = json.loads(dist.read_text("direct_url.json") or "{}")
-    if dist.version != "0.6.2" or source.get("url") != FORK_URL or source.get("vcs_info", {}).get("commit_id") != FORK_SHA:
-        raise RuntimeError("Install the exact pinned LeRobot fork using the locked environment")
+def check_framework(sha=OFFICIAL_SHA):
+    """Require the pinned build `sha` (by default the official release this application installs)."""
+    installed = installed_framework_sha()
+    if installed != sha:
+        raise RuntimeError(
+            f"This artifact was made with LeRobot {FRAMEWORKS[sha][0]}; "
+            f"LeRobot {FRAMEWORKS[installed][0]} is installed. Use that artifact's locked environment"
+        )
 
 
 def load_pi05_strict(policy_class, config, root):
@@ -45,7 +47,7 @@ class FakeRuntime:
 
 class LeRobotRuntime:
     def __init__(self, manifest, device="cpu"):
-        check_fork()
+        check_framework(manifest.data["framework_sha"])
         manifest.verify_files()
         config_data = json.loads(manifest.artifact_path("config.json").read_text())
         manifest.check_model_config(config_data)

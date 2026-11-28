@@ -12,7 +12,7 @@ import numpy as np
 
 from eai_robot.policy.contracts import Manifest
 from eai_robot.policy.observations import fake_observation, load_observation
-from eai_robot.policy.inference.runtime import check_fork, make_runtime
+from eai_robot.policy.inference.runtime import check_framework, make_runtime
 
 
 def emit(data, path=None):
@@ -25,7 +25,7 @@ def emit(data, path=None):
 
 def doctor(require_cuda=False):
     import torch
-    check_fork()
+    check_framework()
     report = {"python": platform.python_version(), "system": platform.system(), "machine": platform.machine(), "torch": torch.__version__, "cuda_runtime": torch.version.cuda, "cuda_available": torch.cuda.is_available(), "mps_available": torch.backends.mps.is_available(), "policies": {}, "hardware_opened": False}
     from lerobot.policies.factory import get_policy_class
     for family in ("act", "smolvla", "pi05"):
@@ -213,6 +213,7 @@ def parser():
     recipe.add_argument("--repo-id", required=True)
     recipe.add_argument("--base-bundle")
     recipe.add_argument("--output-dir", required=True)
+    recipe.add_argument("--device", choices=["cpu", "mps", "cuda"], default="cuda")
     recipe.add_argument("--output")
     label = sub.add_parser("label-episode", help="Explicit operator outcome label with preserved history")
     label.add_argument("--episode", required=True)
@@ -269,7 +270,7 @@ def main(argv=None):
             emit(export_dataset(args.episodes, Manifest.load(args.manifest), root=args.root, repo_id=args.repo_id, split_file=args.split))
         elif args.command == "training-recipe":
             from eai_robot.policy.data.datasets import training_recipe
-            emit(training_recipe(args.policy_type, args.dataset_root, args.repo_id, output_dir=args.output_dir, base_bundle=args.base_bundle), args.output)
+            emit(training_recipe(args.policy_type, args.dataset_root, args.repo_id, output_dir=args.output_dir, base_bundle=args.base_bundle, device=args.device), args.output)
         elif args.command == "label-episode":
             from eai_robot.policy.data.evaluation import label_episode
             label_episode(args.episode, args.outcome, args.evidence)

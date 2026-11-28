@@ -16,18 +16,33 @@ from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
 from eai_robot.applications.tools.check_fk import DEFAULT_URDF
 from eai_robot.control.kinematics.joint_mapping import SO101JointMapper
 from eai_robot.cli import COMMANDS
-from lerobot.motors.feetech import FeetechMotorsBus
+from eai_robot.policy.contracts import FORK_SHA, OFFICIAL_SHA, installed_framework_sha
+from eai_robot.policy.inference.runtime import check_framework
+from eai_robot.policy.inference.artifacts import freeze_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
-FORK_COMMIT = "6a077907c7989635218969ee78f5436f8faec92b"
 
 
 class IntegrationTests(unittest.TestCase):
-    def test_installed_framework_is_pinned_fork_not_pypi(self):
+    def test_installed_framework_is_pinned_official_release(self):
         dist = importlib.metadata.distribution("lerobot")
-        self.assertEqual(dist.version, "0.6.2")
-        provenance = json.loads(dist.read_text("direct_url.json"))
-        self.assertEqual(provenance["vcs_info"]["commit_id"], FORK_COMMIT)
+        self.assertEqual(dist.version, "0.7.0")
+        self.assertIsNone(dist.read_text("direct_url.json"))  # package index, not a Git checkout
+        self.assertEqual(installed_framework_sha(), OFFICIAL_SHA)
+        check_framework()
+        # Artifacts of the retired course fork only load under that fork, never under 0.7.0.
+        with self.assertRaisesRegex(RuntimeError, "made with LeRobot 0.6.2"):
+            check_framework(FORK_SHA)
+
+    def test_new_manifests_record_the_installed_framework(self):
+        fake = json.loads((ROOT / "configs/policy/fake.json").read_text())
+        self.assertEqual(fake["framework_sha"], FORK_SHA)  # an existing manifest keeps its origin
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "base"
+            root.mkdir()
+            (root / "config.json").write_text(json.dumps({"type": "act", "input_features": {}, "output_features": {}}))
+            bundle = json.loads(freeze_bundle(root, Path(directory) / "bundle.json", revision="a" * 40, model_id="local/base", assets={}).read_text())
+        self.assertEqual(bundle["framework_sha"], OFFICIAL_SHA)
 
     def test_current_snapshot_matches_expected_ids_and_limits(self):
         cal = load(DEFAULT_CALIBRATION)
@@ -51,16 +66,20 @@ class IntegrationTests(unittest.TestCase):
             if register == "ID":
                 return cal[name].id
             return cal[name].range_min if register == "Min_Position_Limit" else cal[name].range_max
-        with patch.object(FeetechMotorsBus,"connect"), patch.object(bus,"set_baudrate"), \
+        port = Mock(is_open=True)
+        with patch("lerobot_robot_scs215.bus.open_serial", return_value=port), \
              patch.object(bus,"ping",return_value=1315), patch.object(bus,"read",side_effect=read), \
              patch.object(bus,"write",side_effect=AssertionError("register write")), \
              patch.object(bus,"write_verified",side_effect=AssertionError("register write")):
             bus.connect()
+            self.assertTrue(bus.is_connected)
+            bus.disconnect()
+        port.close.assert_called_once()
+        self.assertFalse(bus.is_connected)
 
     def test_connect_rejects_stale_calibration_and_closes_port(self):
         robot = make_robot("FAKE")
         bus = robot.bus
-        bus.port_handler.ser = Mock()
         def read(register, name, **kwargs):
             if register == "ID":
                 return robot.calibration[name].id
@@ -68,15 +87,18 @@ class IntegrationTests(unittest.TestCase):
                 return 100 if register == "Min_Position_Limit" else 900
             cal = robot.calibration[name]
             return cal.range_min if register == "Min_Position_Limit" else cal.range_max
-        with patch.object(FeetechMotorsBus,"connect"), patch.object(bus,"set_baudrate"), \
+        port = Mock(is_open=True)
+        with patch("lerobot_robot_scs215.bus.open_serial", return_value=port), \
              patch.object(bus,"ping",return_value=1315), patch.object(bus,"read",side_effect=read), \
-             patch.object(bus.port_handler,"closePort") as close:
+             patch.object(bus,"write",side_effect=AssertionError("register write")):
             with self.assertRaisesRegex(RuntimeError,"exceeds"):
                 bus.connect()
-            close.assert_called_once()
+            self.assertFalse(bus.is_connected)
+        port.close.assert_called_once()
 
     def test_partial_torque_enable_releases_every_requested_motor(self):
         bus = make_robot("FAKE").bus
+        bus.port_handler.ser = Mock(is_open=True)  # release needs an open port
         calls = []
         def write(register,name,value):
             calls.append((register,name,value))
@@ -90,10 +112,16 @@ class IntegrationTests(unittest.TestCase):
 
     def test_torque_release_continues_after_one_failure(self):
         bus = make_robot("FAKE").bus
+        bus.port_handler.ser = Mock(is_open=True)  # release needs an open port
         with patch.object(bus,"write_verified",side_effect=[OSError("missing"),None,None,None,None,None]) as write:
-            with self.assertRaises(RuntimeError):
+            with self.assertRaisesRegex(RuntimeError,"Torque release failed.*shoulder_pan: missing"):
                 bus.disable_torque()
             self.assertEqual(write.call_count,6)
+            self.assertEqual([c.args for c in write.call_args_list],[("Torque_Enable",n,0) for n in JOINTS])
+        bus.port_handler.ser = None
+        with patch.object(bus,"write_verified") as write:
+            bus.disable_torque()  # a closed port has nothing to release
+            write.assert_not_called()
 
     def test_motion_requires_enable_and_valid_normalized_values(self):
         robot = make_robot("FAKE")

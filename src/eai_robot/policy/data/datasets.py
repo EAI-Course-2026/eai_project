@@ -47,7 +47,11 @@ def export_dataset(episodes, manifest, *, root, repo_id, split_file):
     return {"episodes": len(episodes), "frames": sum(r["frames"] for r in reports), "uploaded": False}
 
 
-def training_recipe(policy_type, dataset_root, repo_id, *, output_dir, base_bundle=None):
+def training_recipe(policy_type, dataset_root, repo_id, *, output_dir, base_bundle=None, device="cuda"):
+    """argv for `lerobot-train` in environments/training (official LeRobot 0.7.0).
+
+    0.7.0 tracks runs with Trackio: the flag is `--trackio.enable`, there is no `--wandb.*`.
+    """
     root = Path(dataset_root)
     info = json.loads((root / "meta/info.json").read_text())
     stats = json.loads((root / "meta/stats.json").read_text())
@@ -59,14 +63,16 @@ def training_recipe(policy_type, dataset_root, repo_id, *, output_dir, base_bund
     episodes = provenance["split"]["train"]
     if policy_type not in {"act", "smolvla", "pi05"}:
         raise ValueError("Supported training policies: act, smolvla, pi05")
-    args = ["lerobot-train", f"--policy.type={policy_type}", f"--dataset.repo_id={repo_id}", f"--dataset.root={root}", "--dataset.episodes=" + json.dumps(episodes, separators=(",", ":")), f"--output_dir={output_dir}", "--policy.device=cuda", "--policy.push_to_hub=false", "--wandb.enable=false"]
+    if device not in {"cpu", "mps", "cuda"}:
+        raise ValueError("Training device must be cpu, mps or cuda")
+    args = ["lerobot-train", f"--policy.type={policy_type}", f"--dataset.repo_id={repo_id}", f"--dataset.root={root}", "--dataset.episodes=" + json.dumps(episodes, separators=(",", ":")), f"--output_dir={output_dir}", f"--policy.device={device}", "--policy.push_to_hub=false", "--trackio.enable=false"]
     if policy_type != "act":
         if base_bundle is None:
             raise ValueError("A frozen training base bundle is required for VLA fine-tuning")
-        from eai_robot.policy.contracts import Manifest, FORK_SHA
+        from eai_robot.policy.contracts import FRAMEWORKS, Manifest
         bundle_path = Path(base_bundle).resolve()
         bundle = json.loads(bundle_path.read_text())
-        if bundle.get("kind") != "training_base_bundle" or bundle.get("framework_sha") != FORK_SHA or bundle.get("policy_type") != policy_type:
+        if bundle.get("kind") != "training_base_bundle" or bundle.get("framework_sha") not in FRAMEWORKS or bundle.get("policy_type") != policy_type:
             raise ValueError("Training bundle policy/framework mismatch")
         # Artifact methods are shared; a base bundle has no deployment semantics.
         artifacts = Manifest(bundle_path, bundle)
@@ -88,4 +94,11 @@ def training_recipe(policy_type, dataset_root, repo_id, *, output_dir, base_bund
                 raise ValueError("PI05 QUANTILES requires q01/q99; compute stats before training")
         args += ["--policy.dtype=bfloat16", "--policy.gradient_checkpointing=true", "--policy.compile_model=false"]
     args += ["--batch_size=1", "--steps=20000"]
-    return {"argv": args, "evaluation_episodes": provenance["split"]["evaluation"], "notes": ["Start with GPU doctor and batch 1; tune memory and convergence using real evidence", "Base checkpoint config/settings and camera mapping must be reviewed against dataset; pretrained_path loads weights, not deployment settings", "This generates a recipe and does not launch training or upload data"]}
+    notes = ["Start with GPU doctor and batch 1; tune memory and convergence using real evidence", "Base checkpoint config/settings and camera mapping must be reviewed against dataset; pretrained_path loads weights, not deployment settings", "This generates a recipe and does not launch training or upload data"]
+    if policy_type != "act":
+        notes.append(
+            f"The base bundle records LeRobot build {FRAMEWORKS[bundle['framework_sha']][0]} "
+            f"({bundle['framework_sha'][:7]}); environments/training runs official LeRobot 0.7.0. "
+            "VLA fine-tuning on 0.7.0 is not verified."
+        )
+    return {"argv": args, "evaluation_episodes": provenance["split"]["evaluation"], "notes": notes}

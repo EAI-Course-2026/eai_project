@@ -1,7 +1,10 @@
-"""Exercise the real plugin factory and standard CLI loops with simulated hardware."""
+"""Exercise the real plugin factory and standard CLI loops over a simulated serial SCS215 chain.
 
-from contextlib import ExitStack, contextmanager, redirect_stdout
-from dataclasses import asdict
+`SimulatedArm` answers on a fake serial port, so the bus framing, identity checks, verified
+writes, torque release and the Robot/CLI code under test are the installed ones.
+"""
+
+from contextlib import redirect_stdout
 import importlib
 import importlib.metadata
 import io
@@ -14,7 +17,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from lerobot.motors.feetech import FeetechMotorsBus
 from lerobot.cameras.opencv import OpenCVCameraConfig
 from lerobot.robots import make_robot_from_config
 from lerobot.teleoperators.so_leader import SO101Leader
@@ -27,8 +29,10 @@ from lerobot_robot_scs215.safety import JOINTS, feedback_in_range
 from eai_robot.calibration.servo.results import load
 from eai_robot.hardware.robots.so101 import DEFAULT_CALIBRATION, SO101Follower, SO101MotorsBus
 from eai_robot.applications.teleoperation import keyboard as keyboard_controller
+from scs215_sim import SimulatedArm
 
 ROOT = Path(__file__).resolve().parents[1]
+EEPROM_REGISTERS = {"Lock", "Min_Position_Limit", "Max_Position_Limit", "Model_Number", "ID"}
 
 
 class FakeLeader(SO101Leader):
@@ -49,100 +53,18 @@ class FakeLeader(SO101Leader):
         return {f"{name}.pos": 50.0 if name == "gripper" else 0.0 for name in JOINTS}
 
 
-class SimulatedHardware:
+class CrashingLeader(FakeLeader):
+    """Answers twice, then the teleoperator process dies."""
+
     def __init__(self):
-        self.calibration = load(DEFAULT_CALIBRATION)
-        self.positions = {
-            n: (c.range_min + c.range_max) // 2 for n, c in self.calibration.items()
-        }
-        self.torque = dict.fromkeys(JOINTS, 0)
-        self.writes = []
-        self.camera = Mock(height=2, width=3, is_connected=False)
-        self.camera.async_read.return_value = np.zeros((2, 3, 3), dtype=np.uint8)
-        self.camera.connect.side_effect = lambda: setattr(
-            self.camera, "is_connected", True
-        )
-        self.camera.disconnect.side_effect = lambda: setattr(
-            self.camera, "is_connected", False
-        )
+        super().__init__()
+        self.answers = 0
 
-    def open(self, bus, **kwargs):
-        bus.port_handler.is_open = True
-        bus.port_handler.ser = Mock()
-        bus.port_handler.closePort = lambda: setattr(bus.port_handler, "is_open", False)
-
-    def read(self, bus, register, name, normalize=True, **kwargs):
-        c = self.calibration[name]
-        values = {
-            "ID": c.id,
-            "Min_Position_Limit": c.range_min,
-            "Max_Position_Limit": c.range_max,
-            "Present_Position": self.positions[name],
-            "Goal_Position": self.positions[name],
-            "Torque_Enable": self.torque[name],
-            "Status": 0,
-            "Lock": 1,
-        }
-        raw = values[register]
-        return (
-            bus._normalize({c.id: raw})[c.id]
-            if register == "Present_Position" and normalize
-            else raw
-        )
-
-    def write(self, bus, register, name, value):
-        self.writes.append((register, name, value))
-        if register == "Torque_Enable":
-            self.torque[name] = value
-
-    def sync(self, bus, register, values, normalize=True, **kwargs):
-        raw = (
-            bus._unnormalize({bus.motors[n].id: v for n, v in values.items()})
-            if normalize
-            else {bus.motors[n].id: v for n, v in values.items()}
-        )
-        for name in values:
-            value = raw[bus.motors[name].id]
-            self.writes.append((register, name, value))
-            self.positions[name] = value
-
-    @contextmanager
-    def active(self):
-        with ExitStack() as stack:
-            stack.enter_context(
-                patch.object(
-                    FeetechMotorsBus, "connect", autospec=True, side_effect=self.open
-                )
-            )
-            stack.enter_context(patch.object(SCS215MotorsBus, "set_baudrate"))
-            stack.enter_context(
-                patch.object(SCS215MotorsBus, "ping", return_value=1315)
-            )
-            stack.enter_context(
-                patch.object(
-                    SCS215MotorsBus, "read", autospec=True, side_effect=self.read
-                )
-            )
-            stack.enter_context(
-                patch.object(
-                    SCS215MotorsBus,
-                    "write_verified",
-                    autospec=True,
-                    side_effect=self.write,
-                )
-            )
-            stack.enter_context(
-                patch.object(
-                    SCS215MotorsBus, "sync_write", autospec=True, side_effect=self.sync
-                )
-            )
-            stack.enter_context(
-                patch(
-                    "lerobot_robot_scs215.robot.make_cameras_from_configs",
-                    side_effect=lambda cfg: {name: self.camera for name in cfg},
-                )
-            )
-            yield self
+    def get_action(self):
+        self.answers += 1
+        if self.answers > 2:
+            raise OSError("teleoperator crashed")
+        return super().get_action()
 
 
 class PluginTests(unittest.TestCase):
@@ -165,7 +87,7 @@ class PluginTests(unittest.TestCase):
         )()
 
     def test_keyboard_does_not_seed_goals_before_robot_preflight(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         state = keyboard_controller.KeyboardState()
         state.quit_requested.set()
         state.emergency_requested.set()
@@ -195,7 +117,7 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(set(hardware.torque.values()), {0})
 
     def test_keyboard_rejects_existing_torque_without_writes_or_release(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         hardware.torque["shoulder_pan"] = 1
         with hardware.active(), patch("builtins.input") as confirmation:
             with self.assertRaisesRegex(
@@ -211,6 +133,16 @@ class PluginTests(unittest.TestCase):
             port="FAKE", calibration_path=DEFAULT_CALIBRATION, **kwargs
         )
 
+    def cli_args(self, *commands, **flags):
+        return [
+            *commands,
+            "--robot.type=scs215_so101_follower",
+            "--robot.port=FAKE",
+            f"--robot.calibration_path={DEFAULT_CALIBRATION}",
+            *[f"--{key}={value}" for key, value in flags.items()],
+        ]
+
+    # ---- 发现、身份与共享实现 ----
     def test_fresh_process_discovers_installable_plugin_and_dynamic_factory(self):
         code = """
 from lerobot.utils.import_utils import register_third_party_plugins
@@ -261,8 +193,9 @@ assert not robot.is_connected
             factory.assert_called_once_with("FAKE", baudrate=500_000)
         bus.port_handler.closePort.assert_not_called()
 
+    # ---- 连接：只读、身份、失败不留串口 ----
     def test_default_connect_observe_disconnect_preserves_external_torque(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         hardware.torque = dict.fromkeys(JOINTS, 1)
         with hardware.active():
             robot = make_robot_from_config(self.config())
@@ -272,9 +205,91 @@ assert not robot.is_connected
             robot.disconnect()
         self.assertEqual(hardware.writes, [])
         self.assertEqual(set(hardware.torque.values()), {1})
+        self.assertFalse(hardware.port.is_open)
 
+    def test_connect_sends_only_identity_and_limit_reads_at_the_configured_baud(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            bus = SCS215MotorsBus("FAKE", calibration=load(DEFAULT_CALIBRATION), baudrate=500_000)
+            bus.connect()
+            bus.disconnect()
+        self.assertEqual(hardware.port.baudrate, 500_000)
+        self.assertEqual(hardware.writes, [])
+        reads = {bytes(f[5:7]) for f in hardware.packets if f[4] == 2}
+        # PING has no parameters; every other request is a READ of model, ID or the two limits.
+        self.assertTrue(all(f[4] in (1, 2) for f in hardware.packets))
+        self.assertEqual(
+            reads, {bytes([3, 2]), bytes([5, 1]), bytes([9, 2]), bytes([11, 2])}
+        )
+        self.assertEqual(len(hardware.packets), 6 * 5)
+
+    def test_connect_failure_closes_port_and_names_the_cause(self):
+        for setup, message in (
+            (("quiet", "shoulder_lift"), "ping.*shoulder_lift"),
+            (("model", "shoulder_lift", 777), "expected SCS215 model"),
+            (("id", "shoulder_lift", 9), "ID mismatch"),
+            (("limit", "shoulder_lift", 1024), "invalid EEPROM limits"),
+        ):
+            hardware = SimulatedArm()
+            kind, joint, *value = setup
+            if kind == "quiet":
+                hardware.quiet.add(joint)
+            elif kind == "model":
+                hardware.models[joint] = value[0]
+            elif kind == "id":
+                hardware.ids[joint] = value[0]
+            else:
+                low, _ = hardware.limits[joint]
+                hardware.limits[joint] = (low, value[0])
+            with self.subTest(setup[0]), hardware.active():
+                robot = make_robot_from_config(self.config())
+                with self.assertRaisesRegex((ConnectionError, RuntimeError), message):
+                    robot.connect()
+                self.assertFalse(robot.bus.is_connected)
+                self.assertFalse(hardware.port.is_open)
+                self.assertEqual(robot.bus.hardware_limits, {})
+            self.assertEqual(hardware.writes, [])
+
+    def test_servo_fault_byte_is_reported_without_retry_and_closes_port(self):
+        hardware = SimulatedArm()
+        hardware.status["elbow_flex"] = 0x40
+        with hardware.active():
+            robot = make_robot_from_config(self.config())
+            with self.assertRaisesRegex(RuntimeError, "elbow_flex.*故障状态.*0x40"):
+                robot.connect()
+            self.assertFalse(robot.bus.is_connected)
+        # One PING to the faulty servo, then the frame is dropped on the floor.
+        self.assertEqual(len([f for f in hardware.packets if f[2] == 3]), 1)
+
+    def test_read_retries_a_silent_servo_then_raises_connection_error(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            robot = make_robot_from_config(self.config())
+            robot.connect()
+            hardware.quiet.add("wrist_roll")
+            with self.assertRaisesRegex(
+                ConnectionError, "Present_Position.*'wrist_roll'"
+            ):
+                robot.get_observation()
+            robot.disconnect()
+
+    def test_unplugged_cable_during_motion_raises_and_leaves_no_open_port(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            robot.connect()
+            hardware.unplugged = True
+            with self.assertRaises(ConnectionError):
+                robot.send_action({"shoulder_pan.pos": 0.0})
+            # The release cannot be confirmed either: it is reported, and the port is still closed.
+            with self.assertRaisesRegex(RuntimeError, "Torque release failed"):
+                robot.disconnect()
+        self.assertFalse(robot.bus.is_connected)
+        self.assertFalse(hardware.port.is_open)
+
+    # ---- 动作、扭矩与限幅 ----
     def test_relative_target_rejects_before_write_and_disconnect_releases(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with hardware.active():
             robot = make_robot_from_config(
                 self.config(enable_motion=True, max_relative_target=5)
@@ -289,7 +304,7 @@ assert not robot.is_connected
         self.assertTrue(all(r == "Torque_Enable" for r, _, _ in hardware.writes))
 
     def test_lost_torque_rejects_without_goal_write(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with hardware.active():
             robot = make_robot_from_config(self.config(enable_motion=True))
             robot.connect()
@@ -300,8 +315,25 @@ assert not robot.is_connected
             self.assertEqual(hardware.writes, [])
             robot.disconnect()
 
+    def test_motor_alarm_rejects_without_goal_write(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            robot.connect()
+            hardware.status["shoulder_pan"] = 0x20
+            hardware.writes.clear()
+            with self.assertRaisesRegex(RuntimeError, "shoulder_pan.*故障状态.*0x20"):
+                robot.send_action({"shoulder_pan.pos": 0.0})
+            self.assertEqual(hardware.writes, [])
+            # Release is still sent, but the fault byte makes its read-back fail: that is reported.
+            with self.assertRaisesRegex(RuntimeError, "Disconnect failed.*shoulder_pan"):
+                robot.disconnect()
+            self.assertIn(("Torque_Enable", "shoulder_pan", 0), hardware.writes)
+        self.assertFalse(robot.bus.is_connected)
+        self.assertFalse(hardware.port.is_open)
+
     def test_expired_policy_lease_checked_after_bus_validation_before_goal_write(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with hardware.active():
             robot = make_robot_from_config(self.config(enable_motion=True))
             robot.connect()
@@ -316,7 +348,7 @@ assert not robot.is_connected
             robot.disconnect()
 
     def test_subset_enable_does_not_release_preexisting_gripper_torque(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         hardware.torque["gripper"] = 1
         with hardware.active():
             robot = make_robot_from_config(self.config())
@@ -328,8 +360,80 @@ assert not robot.is_connected
         self.assertEqual({hardware.torque[n] for n in JOINTS[:-1]}, {0})
         self.assertFalse(any(n == "gripper" for _, n, _ in hardware.writes))
 
+    def test_enable_preloads_measured_pose_and_submitted_goal_equals_recorded_action(self):
+        hardware = SimulatedArm()
+        c = hardware.calibration["shoulder_pan"]
+        raw = (c.range_min + c.range_max) // 2 + 100
+        hardware.positions["shoulder_pan"] = raw
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            robot.connect()
+            goals = [(v, n) for r, n, v in hardware.writes if r == "Goal_Position"]
+            self.assertEqual(goals[0][0], raw)  # first goal is the measured pose, before torque on
+            self.assertEqual([n for _, n in goals], list(JOINTS))
+            sent = robot.send_action(
+                {"shoulder_pan.pos": -25.0, "gripper.pos": 80.0}
+            )
+            self.assertEqual(sent, {"shoulder_pan.pos": -25.0, "gripper.pos": 80.0})
+            robot.disconnect()
+            # Only the submitted joints are written, in submission order, after the preloaded pose.
+            goals = [(v, n) for r, n, v in hardware.writes if r == "Goal_Position"][len(JOINTS):]
+        # Normalised [-100, 100] and [0, 100] map linearly onto the calibrated raw range.
+        expected = c.range_min + int(0.375 * (c.range_max - c.range_min))
+        g = hardware.calibration["gripper"]
+        self.assertEqual(goals, [(expected, "shoulder_pan"), (g.range_min + int(0.8 * (g.range_max - g.range_min)), "gripper")])
+        self.assertEqual(hardware.positions["shoulder_pan"], expected)
+
+    def test_failed_enable_releases_every_requested_motor(self):
+        hardware = SimulatedArm()
+        hardware.refuse.add(("shoulder_lift", 0x28, 1))  # Torque_Enable=1 ignored by the servo
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            with self.assertRaisesRegex(RuntimeError, "write/readback mismatch"):
+                robot.connect()
+            self.assertFalse(robot.bus.is_connected)
+        self.assertEqual(set(hardware.torque.values()), {0})
+        enabled = [(n, v) for r, n, v in hardware.writes + hardware.refused if r == "Torque_Enable"]
+        self.assertEqual([n for n, v in enabled if v == 1], ["shoulder_pan", "shoulder_lift"])
+        self.assertEqual(hardware.refused, [("Torque_Enable", "shoulder_lift", 1)])
+        released = [n for n, v in enabled if v == 0]
+        self.assertEqual(released[:2], ["shoulder_pan", "shoulder_lift"])
+
+    def test_release_continues_after_one_failed_motor_and_reports_it(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            robot.connect()
+            hardware.quiet.add("elbow_flex")
+            with self.assertRaisesRegex(RuntimeError, "Torque release failed.*elbow_flex"):
+                robot.disconnect()
+        self.assertEqual({hardware.torque[n] for n in JOINTS if n != "elbow_flex"}, {0})
+        self.assertEqual(hardware.torque["elbow_flex"], 1)
+        self.assertFalse(robot.bus.is_connected)
+
+    def test_release_is_confirmed_by_readback_before_torque_is_trusted(self):
+        hardware = SimulatedArm()
+        hardware.refuse.add(("wrist_roll", 0x28, 0))
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            robot.connect()
+            with self.assertRaisesRegex(RuntimeError, "Torque release failed.*wrist_roll"):
+                robot.disconnect()
+        self.assertEqual(hardware.torque["wrist_roll"], 1)
+
+    def test_repeated_disconnect_and_stop_are_harmless(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            robot.connect()
+            robot.disconnect()
+            robot.disconnect()
+            robot.bus.disconnect()
+        self.assertEqual(set(hardware.torque.values()), {0})
+        self.assertFalse(robot.bus.is_connected)
+
     def test_out_of_range_observation_is_not_silently_clipped(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with hardware.active():
             robot = make_robot_from_config(self.config())
             robot.connect()
@@ -339,8 +443,22 @@ assert not robot.is_connected
             robot.disconnect()
         self.assertEqual(hardware.writes, [])
 
+    def test_observation_normalisation_follows_the_shared_calibration(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            robot = make_robot_from_config(self.config())
+            robot.connect()
+            hardware.positions["shoulder_lift"] = hardware.calibration["shoulder_lift"].range_min
+            hardware.positions["gripper"] = hardware.calibration["gripper"].range_max
+            hardware.positions["shoulder_pan"] = hardware.calibration["shoulder_pan"].range_min
+            obs = robot.get_observation()
+            robot.disconnect()
+        self.assertAlmostEqual(obs["shoulder_lift.pos"], -100.0)
+        self.assertAlmostEqual(obs["gripper.pos"], 100.0)
+        self.assertAlmostEqual(obs["shoulder_pan.pos"], -100.0)
+
     def test_camera_failure_closes_bus_before_motion_enable(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         hardware.camera.connect.side_effect = OSError("camera absent")
         with hardware.active():
             robot = make_robot_from_config(
@@ -358,21 +476,58 @@ assert not robot.is_connected
             self.assertFalse(robot.bus.is_connected)
         self.assertEqual(hardware.writes, [])
 
-    def cli_args(self, **flags):
-        return [
-            "cli",
-            "--robot.type=scs215_so101_follower",
-            "--robot.port=FAKE",
-            f"--robot.calibration_path={DEFAULT_CALIBRATION}",
-            *[f"--{key}={value}" for key, value in flags.items()],
-        ]
+    # ---- 寄存器边界 ----
+    def test_bus_never_touches_eeprom_and_has_no_sync_read(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            bus = SCS215MotorsBus("FAKE", calibration=load(DEFAULT_CALIBRATION))
+            bus.connect()
+            bus.configure_motors()
+            with self.assertRaises(RuntimeError):
+                bus.write_calibration({})
+            with self.assertRaises(NotImplementedError):
+                bus.sync_read("Present_Position")
+            self.assertEqual(bus.model_number_table, {"scs215": 1315})
+            self.assertEqual(bus.model_resolution_table, {"scs215": 1024})
+            with self.assertRaises(ValueError):
+                bus.sync_write("Goal_Position", {"shoulder_pan": 2000}, normalize=False)
+            bus.disconnect()
+        self.assertEqual(hardware.writes, [])
+        self.assertFalse(any(f[4] == 3 for f in hardware.packets))
 
+    def test_writes_without_status_reply_are_still_verified_by_readback(self):
+        hardware = SimulatedArm()
+        hardware.ack_writes = False
+        with hardware.active():
+            robot = make_robot_from_config(self.config(enable_motion=True))
+            robot.connect()
+            robot.send_action({"shoulder_pan.pos": 0.0})
+            robot.disconnect()
+        self.assertEqual(set(hardware.torque.values()), {0})
+
+    def test_acked_register_write_reports_a_lost_servo(self):
+        hardware = SimulatedArm()
+        with hardware.active():
+            bus = SCS215MotorsBus("FAKE")
+            bus.connect(handshake=False)
+            bus.write("Goal_Velocity", "shoulder_pan", 300, normalize=False)
+            self.assertIn(("Goal_Velocity", "shoulder_pan", 300), hardware.writes)
+            hardware.quiet.add("shoulder_pan")
+            with self.assertRaisesRegex(ConnectionError, "Goal_Velocity"):
+                bus.write("Goal_Velocity", "shoulder_pan", 301, normalize=False)
+            hardware.quiet.clear()
+            hardware.status["shoulder_pan"] = 0x10
+            with self.assertRaisesRegex(RuntimeError, "故障状态"):
+                bus.write("Goal_Velocity", "shoulder_pan", 302, normalize=False)
+            bus.disconnect()
+
+    # ---- 标准 CLI ----
     def test_standard_calibrate_cli_verifies_current_file_without_any_write(self):
         module = importlib.import_module("lerobot.scripts.lerobot_calibrate")
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with (
             hardware.active(),
-            patch.object(sys, "argv", self.cli_args(**{"robot.enable_motion": "true"})),
+            patch.object(sys, "argv", self.cli_args("lerobot-calibrate", **{"robot.enable_motion": "true"})),
             patch("builtins.input", return_value=""),
             redirect_stdout(io.StringIO()),
         ):
@@ -381,7 +536,7 @@ assert not robot.is_connected
 
     def test_standard_teleoperate_cli_runs_real_loop_and_releases(self):
         module = importlib.import_module("lerobot.scripts.lerobot_teleoperate")
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         flags = {
             "robot.enable_motion": "true",
             "teleop.type": "so101_leader",
@@ -392,7 +547,7 @@ assert not robot.is_connected
         }
         with (
             hardware.active(),
-            patch.object(sys, "argv", self.cli_args(**flags)),
+            patch.object(sys, "argv", self.cli_args("lerobot-teleoperate", **flags)),
             patch.object(
                 module, "make_teleoperator_from_config", return_value=FakeLeader()
             ),
@@ -403,43 +558,62 @@ assert not robot.is_connected
             len([w for w in hardware.writes if w[0] == "Goal_Position"]), 6
         )
         self.assertEqual(set(hardware.torque.values()), {0})
-        self.assertFalse(
-            any(
-                r in {"Lock", "Min_Position_Limit", "Max_Position_Limit"}
-                for r, _, _ in hardware.writes
-            )
-        )
+        self.assertFalse(any(r in EEPROM_REGISTERS for r, _, _ in hardware.writes))
+
+    def test_teleoperate_cli_releases_torque_when_the_teleoperator_dies(self):
+        module = importlib.import_module("lerobot.scripts.lerobot_teleoperate")
+        hardware = SimulatedArm()
+        flags = {
+            "robot.enable_motion": "true",
+            "teleop.type": "so101_leader",
+            "teleop.port": "FAKE",
+            "teleop.use_degrees": "false",
+            "teleop_time_s": "5",
+            "fps": "100",
+        }
+        with (
+            hardware.active(),
+            patch.object(sys, "argv", self.cli_args("lerobot-teleoperate", **flags)),
+            patch.object(
+                module, "make_teleoperator_from_config", return_value=CrashingLeader()
+            ),
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(OSError),
+        ):
+            module.main()
+        self.assertEqual(set(hardware.torque.values()), {0})
+        self.assertFalse(hardware.port.is_open)
+
+    def record_flags(self, output, **extra):
+        flags = {
+            "robot.enable_motion": "true",
+            "teleop.type": "so101_leader",
+            "teleop.port": "FAKE",
+            "teleop.use_degrees": "false",
+            "robot.cameras": "{front: {type: opencv, index_or_path: 0, width: 3, height: 2, fps: 100}}",
+            "dataset.repo_id": "local/plugin_test",
+            "dataset.root": str(output),
+            "dataset.single_task": "simulated control",
+            "dataset.push_to_hub": "false",
+            "dataset.num_episodes": "1",
+            "dataset.episode_time_s": "0.03",
+            "dataset.reset_time_s": "0",
+            "dataset.fps": "100",
+            "dataset.video": "false",
+            "play_sounds": "false",
+        }
+        flags.update(extra)
+        return flags
 
     def test_standard_record_cli_saves_local_episode_and_rgb_frames(self):
         module = importlib.import_module("lerobot.scripts.lerobot_record")
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "dataset"
-            flags = {
-                "robot.enable_motion": "true",
-                "teleop.type": "so101_leader",
-                "teleop.port": "FAKE",
-                "teleop.use_degrees": "false",
-                "robot.cameras": "{front: {type: opencv, index_or_path: 0, width: 3, height: 2, fps: 100}}",
-                "dataset.repo_id": "local/plugin_test",
-                "dataset.root": str(output),
-                "dataset.single_task": "simulated control",
-                "dataset.push_to_hub": "false",
-                "dataset.num_episodes": "1",
-                "dataset.episode_time_s": "0.03",
-                "dataset.reset_time_s": "0",
-                "dataset.fps": "100",
-                "dataset.video": "false",
-                "play_sounds": "false",
-            }
-            events = {
-                "exit_early": False,
-                "stop_recording": False,
-                "rerecord_episode": False,
-            }
+            events = {"exit_early": False, "stop_recording": False, "rerecord_episode": False}
             with (
                 hardware.active(),
-                patch.object(sys, "argv", self.cli_args(**flags)),
+                patch.object(sys, "argv", self.cli_args("lerobot-record", **self.record_flags(output))),
                 patch.object(
                     module, "make_teleoperator_from_config", return_value=FakeLeader()
                 ),
@@ -457,11 +631,41 @@ assert not robot.is_connected
                 info["features"]["observation.images.front"]["shape"], [2, 3, 3]
             )
             self.assertEqual(info["features"]["action"]["shape"], [6])
+            self.assertEqual(
+                info["features"]["action"]["names"], [f"{name}.pos" for name in JOINTS]
+            )
             self.assertTrue(list(output.rglob("*.parquet")))
         self.assertEqual(set(hardware.torque.values()), {0})
+        self.assertFalse(hardware.port.is_open)
 
+    def test_record_cli_releases_torque_when_recording_raises(self):
+        module = importlib.import_module("lerobot.scripts.lerobot_record")
+        hardware = SimulatedArm()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "dataset"
+            events = {"exit_early": False, "stop_recording": False, "rerecord_episode": False}
+            with (
+                hardware.active(),
+                patch.object(sys, "argv", self.cli_args(
+                    "lerobot-record",
+                    **self.record_flags(output, **{"dataset.episode_time_s": "5"}),
+                )),
+                patch.object(
+                    module, "make_teleoperator_from_config", return_value=CrashingLeader()
+                ),
+                patch.object(
+                    module, "init_keyboard_listener", return_value=(None, events)
+                ),
+                redirect_stdout(io.StringIO()),
+                self.assertRaises(OSError),
+            ):
+                module.main()
+        self.assertEqual(set(hardware.torque.values()), {0})
+        self.assertFalse(hardware.port.is_open)
+
+    # ---- 软件标定 ----
     def test_manual_calibration_is_backed_up_and_never_writes_eeprom(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "arm.json"
             original = DEFAULT_CALIBRATION.read_bytes()
@@ -495,8 +699,31 @@ assert not robot.is_connected
             self.assertFalse(metadata["eeprom_modified"])
             self.assertEqual(hardware.writes, [])
 
+    def test_manual_calibration_creates_a_missing_directory(self):
+        hardware = SimulatedArm()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "new" / "arm.json"
+            mins = {n: c.range_min + 1 for n, c in hardware.calibration.items()}
+            maxes = {n: c.range_max - 1 for n, c in hardware.calibration.items()}
+            # No existing calibration: the "verify current file" prompt is skipped.
+            with (
+                hardware.active(),
+                patch.object(SCS215MotorsBus, "record_ranges_of_motion", return_value=(mins, maxes)),
+                patch("builtins.input", side_effect=["", "SAVE"]) as prompts,
+                redirect_stdout(io.StringIO()),
+            ):
+                robot = make_robot_from_config(
+                    SCS215SO101FollowerConfig(port="FAKE", calibration_path=path)
+                )
+                robot.connect(calibrate=False)
+                robot.calibrate()
+                robot.disconnect()
+            self.assertEqual(prompts.call_count, 2)
+            self.assertEqual(set(load(path)), set(JOINTS))
+            self.assertEqual(hardware.writes, [])
+
     def test_cancelled_calibration_keeps_file_and_active_ranges(self):
-        hardware = SimulatedHardware()
+        hardware = SimulatedArm()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "arm.json"
             path.write_bytes(DEFAULT_CALIBRATION.read_bytes())
@@ -522,3 +749,7 @@ assert not robot.is_connected
                 robot.disconnect()
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(hardware.writes, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

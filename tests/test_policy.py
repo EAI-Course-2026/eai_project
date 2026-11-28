@@ -308,6 +308,15 @@ class RecordingTests(unittest.TestCase):
             recipe = training_recipe("act", destination, "local/policy_test", output_dir="outputs/train/test")
             self.assertIn("--dataset.episodes=[0]", recipe["argv"])
             self.assertEqual(recipe["evaluation_episodes"], [1])
+            # environments/training runs official LeRobot 0.7.0: Trackio flags, selectable device.
+            self.assertIn("--trackio.enable=false", recipe["argv"])
+            self.assertIn("--policy.device=cuda", recipe["argv"])
+            self.assertNotIn("--wandb.enable=false", recipe["argv"])
+            self.assertFalse(any(a.startswith("--wandb.") for a in recipe["argv"]))
+            cpu = training_recipe("act", destination, "local/policy_test", output_dir="outputs/train/test", device="cpu")
+            self.assertIn("--policy.device=cpu", cpu["argv"])
+            with self.assertRaisesRegex(ValueError, "device"):
+                training_recipe("act", destination, "local/policy_test", output_dir="outputs/train/test", device="xpu")
             split.write_text(json.dumps({"train": [0], "evaluation": [0]}))
             with self.assertRaisesRegex(ValueError, "disjoint"):
                 export_dataset(episodes, manifest, root=directory / "bad", repo_id="local/policy_test", split_file=split)

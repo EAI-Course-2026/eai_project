@@ -69,7 +69,7 @@ uv run --locked --project environments/training python scripts/check_training_en
 # NVIDIA 主机增加 --require-cuda；日常训练使用同一 --project 参数
 ```
 
-两套环境都锁定 LeRobot **0.6.2 分支版本，提交号为 `6a077907c7989635218969ee78f5436f8faec92b`**，并安装本仓库的 `lerobot_robot_scs215` 插件。此版本号不等于 PyPI 上同名、同版本号的包。应用代码在本仓库维护；安装时会自动获取固定版本的框架依赖，无需另外克隆协作者仓库。替换框架来源需要单独评审；当前不改变其仓库状态。根项目没有 `training` 可选依赖组。
+控制环境与训练环境都锁定 PyPI 官方发布版 LeRobot **0.7.0**，各有独立锁文件；只有控制环境安装本仓库的 `lerobot_robot_scs215` 插件（自带 SCS215 总线与 pyserial 协议，不依赖舵机 SDK）。0.6.2 课程 fork 录出的数据集可被 0.7.0 读取，见 [v0.7.0 训练验证](docs/reports/2026-11-28-lerobot-v070-training-verification.md) 与 [v0.7.0 控制迁移验证](docs/reports/2026-11-28-lerobot-v070-control-migration.md)。应用代码在本仓库维护；安装时会自动获取固定版本的框架依赖，无需另外克隆协作者仓库。替换框架来源需要单独评审；当前不改变其仓库状态。根项目没有 `training` 可选依赖组。
 
 日常命令使用 `uv run --locked`。拉取依赖变更或切换分支后，操作硬件前先运行 `uv sync --locked`。`--no-sync` 仅用于已经同步并核验过的固定环境，详见[命令规则](docs/environments.md#command-policy)。
 
