@@ -2,7 +2,8 @@
 (() => {
   const $ = id => document.getElementById(id);
   const STORE = 'desk-camera-device';
-  let timer = null, streaming = false, busy = false, visible = false, streamFailed = false;
+  let timer = null, watchdog = null, polling = null, attempts = 0;
+  let streaming = false, busy = false, visible = false, streamFailed = false, fallback = false;
   let devices = [];
 
   const status = (text, bad = false) => {
@@ -14,20 +15,45 @@
   const remembered = () => { try { return localStorage.getItem(STORE) || ''; } catch { return ''; } };
   const remember = name => { try { localStorage.setItem(STORE, name); } catch { /* storage disabled */ } };
 
+  function clearStreamTimers() {
+    if (watchdog !== null) { clearTimeout(watchdog); watchdog = null; }
+    if (polling !== null) { clearTimeout(polling); polling = null; }
+  }
+
   function closeStream() {
     streaming = false;
+    fallback = false;
+    attempts = 0;
+    clearStreamTimers();
     const image = $('camera-feed');
     image.hidden = true;
     image.removeAttribute('src');
     $('camera-placeholder').hidden = false;
   }
 
+  function pollFrame() {
+    polling = null;
+    if (!streaming) return;
+    $('camera-feed').src = `/api/camera/frame.jpg?t=${Date.now()}`;
+  }
+
   function openStream() {
     streaming = true;
+    fallback = false;
+    attempts = 0;
     const image = $('camera-feed');
     image.hidden = false;
     $('camera-placeholder').hidden = true;
     image.src = `/api/camera/stream.mjpg?t=${Date.now()}`;
+    // A browser can accept the multipart response and never paint a frame; the
+    // readout keeps moving because the state poll is a separate request. If
+    // nothing decoded shortly after, request one JPEG at a time instead.
+    watchdog = setTimeout(() => {
+      watchdog = null;
+      if (!streaming || image.naturalWidth > 0) return;
+      fallback = true;
+      pollFrame();
+    }, 1200);
   }
 
   function fillDevices(list, defaultIndex) {
@@ -160,7 +186,13 @@
   $('camera-start').addEventListener('click', start);
   $('camera-stop').addEventListener('click', stop);
   $('camera-device').addEventListener('change', () => { remember($('camera-device').value); });
+  $('camera-feed').addEventListener('load', () => {
+    attempts = 0;
+    if (streaming && fallback && polling === null) polling = setTimeout(pollFrame, 60);
+  });
   $('camera-feed').addEventListener('error', () => {
+    if (!streaming) return;
+    if (fallback && ++attempts <= 5) { polling = setTimeout(pollFrame, 400); return; }
     streamFailed = true;
     closeStream();
     refresh();
