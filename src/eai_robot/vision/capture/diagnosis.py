@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from eai_robot.vision.capture.devices import permission_denied
+from eai_robot.vision.capture.devices import out_of_range, permission_denied
 
 SETTINGS_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"
 SETTINGS_PATH = "系统设置 → 隐私与安全性 → 相机"
@@ -61,6 +61,18 @@ def diagnose(report: dict, log: str = "", devices: Iterable[dict] | None = None,
                 "完全退出并重开该终端进程；权限只在进程启动时读取",
                 "重开后运行同一个命令验证；从 Finder 双击或 IDE 内嵌终端可能命中不同的宿主 App",
                 "仍然失败时运行 `--open-settings` 直接跳到该面板核对",
+            ],
+        }
+
+    if range_info := out_of_range(log):
+        highest, requested = range_info
+        return {
+            "verdict": "out_of_range",
+            "summary": (f"{label} 的序号 {requested} 超出 OpenCV 的设备表（最大 {highest}）："
+                        f"设备表来自另一套枚举或已经过期，不是相机故障。"),
+            "actions": [
+                "重新枚举，按名字而不是序号选择相机",
+                "插拔过相机后刷新设备表；序号会随插拔变化",
             ],
         }
 

@@ -1,6 +1,11 @@
 """Camera enumeration and OpenCV capture probing.
 
-Enumeration and capture share one source of truth: the AVFoundation device list.
+On macOS the list is taken from the same AVFoundation call OpenCV's capture
+backend uses, so a listed index is the index OpenCV opens. ffmpeg's listing is
+a different table: it also reports Continuity "desk view" lenses that OpenCV
+refuses with "out device of bound", and its order is not OpenCV's.
+ffmpeg stays as the fallback where swift is absent.
+
 Names are the selection key because indices shift when a camera is plugged,
 unplugged or handed over to another app, and a silent index fallback opens the
 wrong lens.
@@ -19,8 +24,20 @@ DEVICE_LIST_TIMEOUT_S = 8.0
 DEVICE_LIST_COMMAND = (
     "ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "",
 )
+# OpenCV's cap_avfoundation_mac.mm enumerates with devicesWithMediaType: and
+# indexes into that array, so the same call is the only table whose numbers
+# OpenCV will accept.
+AVFOUNDATION_LISTING = """
+import AVFoundation
+for (i, d) in AVCaptureDevice.devices(for: .video).enumerated() {
+    print("\\(i)\\t\\(d.localizedName)\\t\\(d.uniqueID)")
+}
+"""
+AVFOUNDATION_LIST_COMMAND = ("swift", "-")
 # OpenCV writes this on the C++ stderr stream when macOS denies TCC access.
 PERMISSION_WARNING = re.compile(r"not authorized to capture video", re.I)
+# OpenCV writes this when the index is past the end of its own device array.
+OUT_OF_RANGE_WARNING = re.compile(r"out device of bound \(0-(\d+)\):\s*(-?\d+)", re.I)
 # Built-in, Continuity and virtual lenses are ranked after external USB cameras,
 # so an unqualified run lands on the wrist camera instead of the laptop lid.
 INTERNAL_HINTS = ("macbook", "facetime", "built-in", "builtin", "continuity",
@@ -53,8 +70,33 @@ def parse_device_list(text: str) -> list[dict]:
     return devices
 
 
+def parse_avfoundation_listing(text: str) -> list[dict]:
+    """Parse the Swift listing into [{index, name}] in OpenCV's device order."""
+    devices: list[dict] = []
+    for line in text.splitlines():
+        fields = line.split("\t")
+        if len(fields) == 3 and fields[0].isdigit():
+            devices.append({"index": int(fields[0]), "name": fields[1]})
+    return devices
+
+
 def list_devices(timeout: float = DEVICE_LIST_TIMEOUT_S) -> list[dict]:
-    """Enumerate camera names in AVFoundation order; never captures a frame."""
+    """Enumerate the cameras OpenCV can open, in OpenCV's order; never captures a frame.
+
+    macOS asks AVFoundation directly: ffmpeg's table lists devices OpenCV
+    cannot open and is not in OpenCV's order.
+    """
+    if sys.platform == "darwin":
+        try:
+            result = subprocess.run(
+                list(AVFOUNDATION_LIST_COMMAND), input=AVFOUNDATION_LISTING,
+                capture_output=True, text=True, timeout=timeout,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        else:
+            if result.returncode == 0:
+                return parse_avfoundation_listing(result.stdout)
     try:
         result = subprocess.run(list(DEVICE_LIST_COMMAND), capture_output=True,
                                 text=True, timeout=timeout)
@@ -160,3 +202,13 @@ def grab_frame(index: int, width: int = 640, height: int = 480, warmup: int = 8,
 def permission_denied(text: str) -> bool:
     """True when OpenCV reported the macOS TCC denial in the captured stderr."""
     return bool(PERMISSION_WARNING.search(text or ""))
+
+
+def out_of_range(text: str) -> tuple[int, int] | None:
+    """Return (highest_index, requested_index) when OpenCV rejected the index.
+
+    OpenCV reports the top of its own device array, so a requested index above
+    it came from a different or stale listing, not from a camera fault.
+    """
+    match = OUT_OF_RANGE_WARNING.search(text or "")
+    return (int(match.group(1)), int(match.group(2))) if match else None
