@@ -4,8 +4,9 @@ Usage: python scripts/inspect_dataset.py <dataset_root> [image_size]
 
 Runs in environments/training. Prints the framework identity, features, fps, per-episode
 action/state/image statistics and the number of non-zero action frames. Exit status is 1
-when a frame is missing a six-joint state/action, an RGB image, finite values, or when no
-frame carries a non-zero action. Read-only; opens no device.
+when a frame is missing a six-joint state/action, finite values, or when the dataset does not
+carry exactly one RGB camera image per frame (a camera-less recording is reported, not a crash),
+or when no frame carries a non-zero action. Read-only; opens no device.
 """
 
 import importlib.metadata
@@ -34,6 +35,9 @@ for key, feat in meta.features.items():
 
 images = [key for key, feat in meta.features.items() if feat["dtype"] == "image"]
 ok = len(images) == 1
+if not ok:
+    # A recording without a camera is legal; it just does not meet the ACT recipe checked here.
+    print(f"image features: {len(images)} ({images}); this check needs exactly one RGB camera")
 nonzero_total = 0
 for episode in range(meta.total_episodes):
     dataset = LeRobotDataset(repo_id=info.get("repo_id", "local/dataset"), root=root, episodes=[episode])
@@ -42,18 +46,23 @@ for episode in range(meta.total_episodes):
         frame = dataset[index]
         actions.append(np.asarray(frame["action"]))
         states.append(np.asarray(frame["observation.state"]))
-        frames.append(np.asarray(frame[images[0]]))
-    action, state, image = map(np.asarray, (actions, states, frames))
+        if images:
+            frames.append(np.asarray(frame[images[0]]))
+    action, state = np.asarray(actions), np.asarray(states)
+    image = np.asarray(frames) if frames else None
     nonzero = int((np.abs(action).sum(1) > 0).sum())
     nonzero_total += nonzero
     count = len(dataset)
-    print(f"episode {episode}: frames={count} action={action.shape} state={state.shape} image={image.shape} {image.dtype}")
+    shape = f"image={image.shape} {image.dtype}" if image is not None else "image=none"
+    print(f"episode {episode}: frames={count} action={action.shape} state={state.shape} {shape}")
     print(f"   action min={np.round(action.min(0), 1)} max={np.round(action.max(0), 1)} first={np.round(action[0], 2)}")
-    # The frame getter returns float32 CHW images in [0, 1].
-    ok = ok and action.shape == (count, 6) and state.shape == (count, 6) and image.shape == (count, 3, size, size)
-    ok = ok and bool(np.isfinite(action).all() and np.isfinite(state).all() and np.isfinite(image).all())
-    ok = ok and image.min() >= 0.0 and image.max() <= 1.0 and len(np.unique(image)) > 2
-ok = ok and nonzero_total > 0
+    ok = ok and action.shape == (count, 6) and state.shape == (count, 6)
+    ok = ok and bool(np.isfinite(action).all() and np.isfinite(state).all())
+    if image is not None:
+        # The frame getter returns float32 CHW images in [0, 1].
+        ok = ok and image.shape == (count, 3, size, size) and bool(np.isfinite(image).all())
+        ok = ok and image.min() >= 0.0 and image.max() <= 1.0 and len(np.unique(image)) > 2
+    ok = ok and nonzero_total > 0
 print("non-zero action frames:", nonzero_total)
 print("RESULT:", "PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
