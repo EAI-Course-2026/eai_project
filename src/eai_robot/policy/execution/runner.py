@@ -119,7 +119,11 @@ class HardwareOwner:
         state = self.feedback()
         images, camera_times = {}, {}
         for name, camera in self.robot.cameras.items():
-            camera.async_read()  # Starts the upstream background capture if needed.
+            # Take the newest frame already captured; never wait for the next one. async_read() blocks until
+            # a new frame arrives, and with the camera at the control rate that wait can be a whole frame
+            # period, which busts the per-tick cadence. read_latest() still refuses a dead capture thread
+            # and a frame older than its limit; the gate applies its own, tighter observation-age budget.
+            camera.read_latest()
             with camera.frame_lock:
                 frame, stamp = camera.latest_frame, camera.latest_timestamp
                 if frame is None or stamp is None:

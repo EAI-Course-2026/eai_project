@@ -3,6 +3,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
+import time
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -13,7 +14,7 @@ import numpy as np
 from eai_robot.policy.inference.artifacts import freeze_checkpoint
 from eai_robot.policy.contracts import JOINTS, KEYS, Manifest, UNITS, sha256, vector
 from eai_robot.policy.data.datasets import export_dataset, training_recipe
-from eai_robot.policy.execution.runner import PortLease, execute_chunk
+from eai_robot.policy.execution.runner import HardwareOwner, PortLease, execute_chunk
 from eai_robot.policy.observations import fake_observation, Observation
 from eai_robot.policy.data.recording import Journal, validate_episode
 from eai_robot.policy.inference.runtime import FakeRuntime, LeRobotRuntime
@@ -402,6 +403,90 @@ class RecordingTests(unittest.TestCase):
             first.release()
         second.acquire()
         second.release()
+
+
+class ObserveCameraTests(unittest.TestCase):
+    """observe() must take the newest captured frame, never wait for the next one.
+
+    The upstream async_read() blocks on new_frame_event. With the camera running at the control rate that
+    wait is sometimes a whole frame period, and record_demonstration then misses its per-tick cadence.
+    """
+
+    class Camera:
+        """Stands in for the upstream OpenCV camera: async_read() blocks until a new frame, read_latest() does
+        not. `now` supplies the clock, so a test can make the newest frame as old as it likes."""
+
+        def __init__(self, now):
+            self.thread, self.frame_lock = Mock(is_alive=lambda: True), threading.Lock()
+            self.new_frame_event = threading.Event()
+            self.latest_frame, self.latest_timestamp = None, None
+            self.now, self.waits = now, []
+
+        def capture(self, at):
+            with self.frame_lock:
+                self.latest_frame = np.zeros((32, 32, 3), dtype=np.uint8)
+                self.latest_timestamp = at
+            self.new_frame_event.set()
+
+        def async_read(self, timeout_ms=200):
+            # Records that the control loop asked to wait, then blocks exactly as long as the real camera would.
+            self.waits.append(timeout_ms)
+            self.new_frame_event.clear()
+            self.new_frame_event.wait(timeout_ms / 1000)
+            with self.frame_lock:
+                return self.latest_frame
+
+        def read_latest(self, max_age_ms=500):
+            if self.thread is None or not self.thread.is_alive():
+                raise RuntimeError("read thread is not running")
+            with self.frame_lock:
+                frame, timestamp = self.latest_frame, self.latest_timestamp
+            if frame is None or timestamp is None:
+                raise RuntimeError("has not captured any frames yet")
+            if (self.now() - timestamp) * 1e3 > max_age_ms:
+                raise TimeoutError("latest frame is too old")
+            return frame
+
+    def owner(self, camera):
+        owner = HardwareOwner.__new__(HardwareOwner)
+        owner.manifest, owner.thread_id = fixture(), threading.get_ident()
+        owner.robot = Mock(cameras={"front": camera})
+        owner.robot.bus.read.return_value = 0
+        return owner
+
+    def test_observe_does_not_wait_for_the_next_frame(self):
+        now = [100.0]
+        camera = self.Camera(lambda: now[0])
+        camera.capture(99.9)
+        observation = self.owner(camera).observe("task")
+        self.assertEqual(camera.waits, [], "observe waited for a new camera frame")
+        self.assertEqual(observation.camera_times, {"front": 99.9})
+        self.assertEqual(observation.images["front"].shape, (32, 32, 3))
+
+    def test_observe_returns_promptly_when_no_new_frame_arrives(self):
+        now = [100.0]
+        camera = self.Camera(lambda: now[0])
+        camera.capture(99.9)
+        with patch("eai_robot.policy.execution.runner.time.perf_counter", side_effect=lambda: now[0]):
+            self.owner(camera).observe("task")
+        # async_read() would have cleared the event and sat for its full 200 ms timeout: no new frame ever comes.
+        self.assertEqual(camera.waits, [])
+
+    def test_stale_frame_is_still_rejected(self):
+        # Not waiting must not mean accepting anything: a frame older than the camera's limit is refused.
+        now = [100.0]
+        camera = self.Camera(lambda: now[0])
+        camera.capture(99.0)
+        with self.assertRaises(TimeoutError):
+            self.owner(camera).observe("task")
+
+    def test_dead_capture_thread_is_rejected(self):
+        now = [100.0]
+        camera = self.Camera(lambda: now[0])
+        camera.capture(99.9)
+        camera.thread.is_alive = lambda: False
+        with self.assertRaises(RuntimeError):
+            self.owner(camera).observe("task")
 
 
 class RealACTTests(unittest.TestCase):
