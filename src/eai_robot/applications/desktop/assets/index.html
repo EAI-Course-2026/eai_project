@@ -87,6 +87,14 @@
                   <button id="camera-start" class="button button-primary">启动预览</button>
                   <button id="camera-stop" class="button button-ghost" disabled>停止</button>
                 </div>
+                <div class="camera-orientation">
+                  <span class="camera-orientation-label">方向</span>
+                  <button id="camera-rotate-left" class="button button-ghost" type="button" title="逆时针转 90°">↺ 90°</button>
+                  <button id="camera-rotate-right" class="button button-ghost" type="button" title="顺时针转 90°">↻ 90°</button>
+                  <button id="camera-mirror" class="button button-ghost" type="button" title="左右镜像">镜像</button>
+                  <strong id="camera-orientation">0°</strong>
+                  <span class="camera-orientation-hint">转动即时生效，不用停止预览</span>
+                </div>
                 <div class="camera-stage"><img id="camera-feed" alt="相机实时画面" hidden><div id="camera-placeholder">选择相机与模式，点击「启动预览」</div></div>
                 <div class="camera-readout"><span>帧率 <strong id="camera-fps">—</strong></span><span>分辨率 <strong id="camera-resolution">—</strong></span><span>帧龄 <strong id="camera-age">—</strong></span><span>ArUco <strong id="camera-markers">—</strong></span><span id="camera-status" role="status">未启动</span></div>
               </div>

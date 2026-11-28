@@ -31,6 +31,9 @@ from eai_robot.vision.capture.devices import (  # noqa: E402
     open_capture, probe_device, resolve_device,
 )
 from eai_robot.vision.capture.diagnosis import SETTINGS_PANE, diagnose  # noqa: E402
+from eai_robot.vision.capture.orientation import (  # noqa: E402
+    MIRRORS, ROTATIONS, apply_orientation, describe,
+)
 
 EXIT_OK, EXIT_FAILED, EXIT_PERMISSION = 0, 1, 2
 NOISE = ("not authorized", "error", "fail", "cannot", "denied", "warning")
@@ -140,6 +143,7 @@ def preview(index: int, label: str, args) -> int:
             if not ok or frame is None:
                 print("读帧中断（设备被拔掉或被其他程序抢占）")
                 return EXIT_FAILED
+            frame = apply_orientation(frame, args.rotate, args.mirror)
             try:
                 cv2.imshow(window, frame)
             except cv2.error as exc:
@@ -168,6 +172,10 @@ def parse_args(argv):
     parser.add_argument("--frames", type=int, default=30, help="探测时读多少帧")
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=480)
+    parser.add_argument("--rotate", type=int, default=0, choices=list(ROTATIONS),
+                        help="顺时针旋转角度，用于把腕部相机的画面转正")
+    parser.add_argument("--mirror", default="none", choices=list(MIRRORS),
+                        help="镜像方式，安装方向反了时使用")
     parser.add_argument("--preview", action="store_true", help="打开实时预览窗口")
     parser.add_argument("--save", action="store_true", help="把一帧和报告存到 outputs/")
     parser.add_argument("--output-dir", default=str(ROOT / "outputs/camera"))
@@ -215,11 +223,14 @@ def main(argv=None) -> int:
     result = diagnose(report, log, devices, target=target)
 
     if args.json:
-        print(json.dumps({"target": target, "report": report, "diagnosis": result},
+        print(json.dumps({"target": target, "report": report, "diagnosis": result,
+                          "orientation": describe(args.rotate, args.mirror)},
                          ensure_ascii=False, indent=2))
     else:
         print_devices(devices, {"index": index})
         print(f"目标：{target}（序号 {index}）")
+        if args.rotate or args.mirror != "none":
+            print(f"方向：{describe(args.rotate, args.mirror)}")
         print_report(report, result, log)
         if args.verbose and log.strip():
             print(log.strip())
@@ -235,6 +246,7 @@ def main(argv=None) -> int:
         if error:
             print(f"取帧失败：{error}")
             return EXIT_FAILED
+        frame = apply_orientation(frame, args.rotate, args.mirror)
         return EXIT_OK if save_report(frame, report, result, snapshot_dir(args)) else EXIT_FAILED
 
     print("加 --preview 看实时画面，加 --save 存一帧核对成像。")
