@@ -5,6 +5,7 @@ from threading import Thread
 import time
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -274,6 +275,45 @@ class CameraHttpTests(unittest.TestCase):
             service.stop()
             server.server_close()
             server.shutdown()
+
+
+class CameraDeviceListingTests(unittest.TestCase):
+    """The page must not fall back to whichever lens enumerates at index 0."""
+
+    def serve(self, service):
+        desk = SimpleNamespace(snapshot=lambda: {}, submit=lambda *args: None)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(desk, 'FAKE', None, service))
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f'http://127.0.0.1:{server.server_port}'
+
+    def test_unconfigured_machine_prefers_the_external_camera(self):
+        devices = [{'index': 1, 'name': 'MacBook Pro相机'},
+                   {'index': 2, 'name': 'GENERAL WEBCAM'}]
+        service = CameraService(device_resolver=lambda: devices)
+        with mock.patch('eai_robot.applications.desktop.server.default_camera_index',
+                        return_value=None):
+            payload = json.load(urlopen(self.serve(service) + '/api/camera/devices'))
+        self.assertEqual(payload['default_index'], 2)
+
+    def test_configured_index_wins_over_the_ranking(self):
+        devices = [{'index': 1, 'name': 'MacBook Pro相机'},
+                   {'index': 2, 'name': 'GENERAL WEBCAM'}]
+        service = CameraService(device_resolver=lambda: devices)
+        with mock.patch('eai_robot.applications.desktop.server.default_camera_index',
+                        return_value=1):
+            payload = json.load(urlopen(self.serve(service) + '/api/camera/devices'))
+        self.assertEqual(payload['default_index'], 1)
+
+    def test_enumeration_failure_is_reported_not_raised(self):
+        def broken():
+            raise CameraUnavailable('ffmpeg 不可用')
+        service = CameraService(device_resolver=broken)
+        payload = json.load(urlopen(self.serve(service) + '/api/camera/devices'))
+        self.assertEqual(payload['devices'], [])
+        self.assertIsNone(payload['default_index'])
+        self.assertIn('ffmpeg', payload['error'])
 
 
 if __name__ == '__main__':
