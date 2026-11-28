@@ -277,6 +277,32 @@ class CameraHttpTests(unittest.TestCase):
             server.shutdown()
 
 
+    def test_frame_endpoint_returns_one_jpeg_and_refuses_when_idle(self):
+        service = CameraService(capture_factory=lambda index: FakeCapture(index))
+        desk = SimpleNamespace(snapshot=lambda: {}, submit=lambda *args: None)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(desk, 'FAKE', None, service))
+        Thread(target=server.serve_forever, daemon=True).start()
+        base = f'http://127.0.0.1:{server.server_port}'
+        headers = {'Content-Type': 'application/json', 'X-Arm-Desk': '1'}
+        body = json.dumps({'index': 0, 'mode': 'raw', 'width': WIDTH, 'height': HEIGHT}).encode()
+        try:
+            with self.assertRaises(HTTPError) as caught:
+                urlopen(base + '/api/camera/frame.jpg')
+            self.assertEqual(caught.exception.code, 409)
+            urlopen(Request(base + '/api/camera/start', data=body, headers=headers))
+            self.assertIsNotNone(service.wait_frame(0, timeout=2.0)[0])
+            response = urlopen(base + '/api/camera/frame.jpg', timeout=5)
+            payload = response.read()
+            try:
+                self.assertEqual(response.headers.get_content_type(), 'image/jpeg')
+            finally:
+                response.close()
+            self.assertTrue(payload.startswith(b'\xff\xd8'))
+        finally:
+            service.stop()
+            server.server_close()
+
+
 class CameraDeviceListingTests(unittest.TestCase):
     """The page must not fall back to whichever lens enumerates at index 0."""
 

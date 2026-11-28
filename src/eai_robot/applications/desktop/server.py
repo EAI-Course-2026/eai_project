@@ -154,6 +154,15 @@ def make_handler(service, initial_port, agent=None, camera=None):
                     if not camera.snapshot()['running']:
                         return self._send(409, b'{"error":"camera_not_running"}')
                     return self._stream_camera()
+                if path == '/api/camera/frame.jpg':
+                    # One JPEG per request, for clients that accept the multipart
+                    # stream without ever painting it.
+                    if not camera.snapshot()['running']:
+                        return self._send(409, b'{"error":"camera_not_running"}')
+                    jpeg, _ = camera.wait_frame(-1, timeout=0.6)
+                    if jpeg is None:
+                        return self._send(503, b'{"error":"frame_unavailable"}')
+                    return self._send(200, jpeg, 'image/jpeg')
                 return self._send(404, b'{"error":"not found"}')
             if path == '/api/ports':
                 try:
