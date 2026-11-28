@@ -14,6 +14,7 @@ from eai_robot.applications.tools.arm import DEFAULT_CALIBRATION
 from eai_robot.applications.tools.demo import DEFAULT_HOME
 from eai_robot.applications.desktop.camera import CameraBusy, CameraService
 from eai_robot.applications.desktop.service import ArmDeskService
+from eai_robot.vision.capture.devices import CameraUnavailable, default_device
 
 ASSETS = Path(__file__).with_name('assets')
 MIMES = {'/': ('index.html', 'text/html; charset=utf-8'),
@@ -135,8 +136,15 @@ def make_handler(service, initial_port, agent=None, camera=None):
                 if path == '/api/camera/devices':
                     payload = {'devices': [], 'default_index': None, 'error': None}
                     try:
-                        payload['devices'] = camera.devices()
-                        payload['default_index'] = default_camera_index()
+                        payload['devices'] = devices = camera.devices()
+                        # Configured index wins; otherwise the same external-first
+                        # rule the CLI uses, so a fresh machine cannot land on the
+                        # laptop lens just because it enumerates at 0.
+                        configured = default_camera_index()
+                        preferred = next((item for item in devices
+                                          if item['index'] == configured), None)
+                        chosen = preferred or default_device(devices)
+                        payload['default_index'] = chosen['index'] if chosen else None
                     except (CameraUnavailable, ValueError) as exc:
                         payload['error'] = str(exc)
                     return self._send(200, json.dumps(payload, ensure_ascii=False).encode())
