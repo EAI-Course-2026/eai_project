@@ -282,11 +282,13 @@ window.addEventListener('pagehide',()=>{
 document.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>{
   cancelDirection(true);keyboardArmed=false;updateKeyboard();
   activeView=button.dataset.view;
+  const deviceFree=activeView==='agent'||activeView==='camera';
   document.body.classList.toggle('agent-mode',activeView==='agent');
-  document.querySelector('.connection-panel').hidden=activeView==='agent';
-  document.querySelector('.workflow').hidden=activeView==='agent';
-  ['control','cartesian','calibration','agent'].forEach(view=>$(view+'-view').hidden=view!==activeView);
-  $('page-name').textContent=$('page-title').textContent={control:'关节控制',cartesian:'末端控制',calibration:'校准与示教',agent:'Agent'}[activeView];
+  document.querySelector('.connection-panel').hidden=deviceFree;
+  document.querySelector('.workflow').hidden=deviceFree;
+  ['control','cartesian','calibration','camera','agent'].forEach(view=>$(view+'-view').hidden=view!==activeView);
+  $('page-name').textContent=$('page-title').textContent={control:'关节控制',cartesian:'末端控制',calibration:'校准与示教',camera:'相机预览',agent:'Agent'}[activeView];
+  document.dispatchEvent(new CustomEvent('desk:view',{detail:{view:activeView}}));
   document.querySelectorAll('[data-view]').forEach(tab=>{const active=tab===button;tab.classList.toggle('active',active);if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');});
 }));
 let activeView='control';
