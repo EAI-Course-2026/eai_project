@@ -1,6 +1,6 @@
 # 上位机 Agent
 
-2026-10-25。Agent 嵌入机械臂上位机；文字和语音是同一 Agent 的交互模式，
+Agent 嵌入机械臂上位机；文字和语音是同一 Agent 的交互模式，
 共用 AgentSession、prompt、OpenAI 标准工具与停止机制。普通启动仍是 dry-run；显式提供真机参数、
 运动开关和确认短语后，网页可显示腕部相机，并让外部 LLM 调用 ArUco 检测、追踪、查询和停止工具。
 
@@ -16,7 +16,7 @@
 
 ## 一键启动与页面配置
 
-使用项目 Python 3.12 与 uv；云语音 SDK 为可选依赖，不需要端侧模型或 Conda：
+在 macOS 上用 Python 3.12 与 uv 启动。云语音 SDK 由 `speech` 可选依赖提供。
 
 ```sh
 uv run --locked --extra speech python scripts/arm_desk.py --http-port 8765
@@ -157,7 +157,6 @@ uv run --locked --extra speech eai-course speech --config configs/agent/speech.l
 ```
 
 另有 `tts --text TEXT --output FILE.wav` 与 `asr --audio FILE.wav`，显式选择文件才上传。
-已有 Conda 环境的操作见下文；依赖仍由同一锁文件管理，不要求使用 uv 的合作者安装 Conda。
 
 真实测试记录见[云语音报告](reports/2026-10-24-cloud-speech.md)和
 [Windows 麦克风与停止人工验收](reports/2026-10-24-windows-agent-microphone.md)。单次真实麦克风链路通过
@@ -169,7 +168,7 @@ uv run --locked --extra speech eai-course speech --config configs/agent/speech.l
 
 ### 选择正确源码
 
-PR #25 已合并至 develop；本发布候选包含同一实现。日常开发从最新 develop 新建任务分支，不再使用已完成的旧功能分支：
+日常开发从最新 develop 新建任务分支：
 
 ```sh
 git fetch origin
@@ -181,7 +180,7 @@ git switch -c codex/your-task
 使用默认 main 前核对发布 PR 是否已经合并。已有未提交工作时先保存，不强行切换，不使用 reset/clean。评审固定版本时使用对应 PR 的 head，不能把另一终端或另一个端口的服务当成此版本。
 环境与版本固定为 Python 3.12、uv 0.11.7；安装器见[环境指南](environments.md)。
 
-### macOS / Linux 与 Windows
+### macOS 启动
 
 在仓库根目录运行前文一条启动命令即可由 uv 安装并运行可选语音依赖。
 

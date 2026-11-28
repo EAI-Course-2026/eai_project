@@ -1,17 +1,15 @@
 # Agent 开发交接与集成手册
 
-更新：2026-10-24。面向接入服务、优化交互、开发视觉/控制技能及负责评测的协作者。
-日常启动与 API 填写见[使用手册](desktop_agent.md)；本页说明实际源码、契约和后续工作。
-这是实现现状与接入约束，标为「设计目标」的部分不能作为已交付能力。
+本页维护源码、网页协议与接入说明。启动与 API 配置见[使用手册](desktop_agent.md)。新技能的优先级和接口见 [Robot Use Agent 路线图](development_workstreams.md)与[技能契约](robot_use_agent_contract.md)。
 
 ## 1. 接手时先核对版本和验收范围
 
 | 内容 | 当前状态 | 接手入口 |
 |---|---|---|
 | 三层模型/核心/机器人应用 | 已实现，标准 OpenAI SDK 消息和工具 | [三层架构](agent_layers.md)、[标准契约](agent_standard_contract.md) |
-| 网页 Agent 与会话 API 配置 | PR #25 已合并至 develop，不需要网页用户编辑文件 | [PR #25](https://github.com/EAI-Course-2026/eai_project/pull/25) |
+| 网页 Agent 与会话 API 配置 | 浏览器会话支持页面配置 | [PR #25](https://github.com/EAI-Course-2026/eai_project/pull/25) |
 | 文字、按回合云 ASR/TTS | 北京百炼真实请求已验证 | [真实服务报告](reports/2026-10-24-cloud-speech.md) |
-| 更多聊天模型的真实验收 CLI | PR #24 已合并至 develop，提供 agent-config probe | [API 验收手册](agent_api_acceptance.md) |
+| 更多聊天模型的真实验收 CLI | 提供 agent-config probe | [API 验收手册](agent_api_acceptance.md) |
 | 页面内 Chat Completions / Responses | 复用既有适配器；各模型能力要单独验收 | `policy/model_io/` |
 | 持续识别、自然打断、语音双工 | 未实现，页面入口禁用并标注待接入 | 本页第 9 节 |
 | 腕部相机进入 Agent | ArUco 0 共享帧路径已真机验收；通用图像/Omni 尚未接入 | `hardware_visual.py` 与视觉应用 |
@@ -323,27 +321,9 @@ dry-run 与固定 ArUco 硬件适配层已按以下契约实现会话目标和�
 回归需覆盖：取消先到、迟到模型/目标、停止与写入竞争、反馈异常、扭矩故障、租期过期、重启不重放。
 硬件验收记录日期、设备资产、操作者、幅度、边界、任务结果和失败；软件 CI 不能代替这些证据。
 
-## 9. 双工、多模态与优化顺序
+## 9. 语音媒体链路
 
-当前按段录音→ASR→文本工具循环→整段 TTS，串联延迟包含各阶段网络和 spawn。
-浏览器开始录音前停止播放；用户结束录音后才识别。不要把这个流程标为双工。
-
-下一步按可验收切片推进：
-
-| 优先级 | 工作 | 完成条件 |
-|---|---|---|
-| P0 | 真实麦克风输入、回声/噪声、权限失败、取消测试 | 固定口令集含否定/停止，在实际设备留存脱敏结果 |
-| P0 | 服务兼容评测与回归基线 | 选定模型文本/工具/流/取消均有真实证据；脚本与离线 fixture 分开 |
-| P0（公开部署前） | 登录/租户/权限、TLS、限流、endpoint 出站策略 | 不能复用一个操作者 seed 给所有网络用户；密钥与硬件执行权独立 |
-| P1 | 持续 ASR、VAD/端点检测、部分文本事件 | partial 仅展示，final 才创建动作回合；身份与超时覆盖整条媒体流 |
-| P1 | 可打断 TTS 与双工状态机 | 同时收听/播放，回声处理，取消旧播报后旧结果不可回灌；按钮停止独立可靠 |
-| P1 | 腕部视觉与观测绑定 | 帧时间/尺寸/传输预算、坐标系、失效与目标 ID 契约齐全 |
-| P1 | 视觉/IK 工具与控制执行权 | 先仿真，再经授权实物；共享控制门禁而非新增串口线程 |
-| P2 | 路由、prompt 与 harness co-design | 相同固定任务集比较成功率、耗时、成本和停止失败，依据证据选改动 |
-
-双工可以采用原生实时模型或分离 ASR/LLM/TTS，但都必须复用同一工具授权/取消域。
-有界队列、背压、会话重连、断网后的终态、半句不执行、否定词、回声自激和重复转写都要测试。
-相机帧按实际模态能力进入模型；支持 image_url 的类型并不证明支持当前相机、场景理解或任务完成。
+当前采用按段录音、ASR、文本工具循环和整段 TTS。浏览器开始录音前停止播放，用户结束录音后才识别。持续识别与双工仍待接入，首要任务见[工程路线图](development_workstreams.md)。
 
 ### 已知工程取舍
 
@@ -402,11 +382,7 @@ uv build --wheel --all-packages
 `test_agent_configuration.py` 覆盖预设、厂商扩展和跨轮 reasoning；其他 agent/layers 测试验证 JSON/SSE 与核心。
 `test_source_architecture.py` 约束层间依赖和命令入口。不要为了过测删掉运动租期、反馈或取消回归。
 
-当前 develop 本地 602 项离线测试通过，环境、结构与仓库策略一致性检查通过；CI 只跑这一套。
-[PR #25](https://github.com/EAI-Course-2026/eai_project/pull/25) 的检查以**最终 head SHA**为准；
-文档或代码新提交后必须重新看当前检查，不能沿用旧绿色。唯一必需 CI 为 `Offline tests (macos-latest)`；
-Windows 与 CUDA 托管任务已于 2026-11-28 移除，macOS 是唯一支持平台。
-真实服务报告、离线 fixture、浏览器麦克风和实物记录必须分别声明。
+当前必需 CI 为 `Offline tests (macos-latest)`。记录本地、PR 及合并后目标分支 push 检查。真实服务、模拟、GPU 和现场验收分别汇报。详见[协作规则](../CONTRIBUTING.md)。
 
 ### 真实 API 验收
 
@@ -432,5 +408,4 @@ Windows 与 CUDA 托管任务已于 2026-11-28 移除，macOS 是唯一支持平
 合并后核对目标分支 push SHA 的 CI，完成后才删除无独有提交、无人使用的任务分支/worktree。
 清理前检查未提交/未跟踪/忽略文件和运行进程，先保存本机资料，不靠 `git clean -fdx` 或强制删除收尾。
 
-建议接手顺序：先复现只读任务 → 选定模型基线 → 完成麦克风与停止评测 → 补媒体生命周期 →
-再做双工或视觉/控制技能之一。每次输出可审查的小 PR 和任务质量对比，保持真实硬件边界不变。
+新任务从[下一批 PR](development_workstreams.md#下一批可开-pr)选择切片。

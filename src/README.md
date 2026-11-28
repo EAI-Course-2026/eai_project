@@ -80,9 +80,9 @@ eai_robot/
 
 ## 下一阶段的模块约定
 
-[两条开发主线](../docs/development_workstreams.md)共用现有目录与执行门禁。
+[Robot Use Agent 路线图](../docs/development_workstreams.md)中的工作共用现有目录与执行门禁。
 `policy/model_io/` 提供OpenAI SDK 消息/工具类型、Chat/Responses 接入与鉴权；`policy/agents/` 组织上下文、工具和生命周期。
-`applications/agent/` 装配机器人能力、prompt、逐行文本与 dry-run handler；媒体/实物技能仍待接入。
+`applications/agent/` 装配机器人能力、prompt、逐行文本、按回合语音适配、演练和固定 ArUco 真机工具。
 依赖为应用 → 核心 → 模型 I/O，模型适配不得反向导入核心；[三层说明](../docs/agent_layers.md)。
 `policy/inference/` 保持 VLA 动作块推理与传输职责。
 实际配置与运行入口见[Agent 指南](../docs/agent_runtime.md)。

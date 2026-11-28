@@ -1,13 +1,6 @@
 # 架构与 LeRobot 接入状态
 
-动作模仿、外部 LLM 工具调用与视觉语音交互的下一阶段设计见
-[多模态 Agent 开发规划](agent_development_plan.md)。该方案保持六个一级能力目录，
-区分决策方法与云端／端侧部署位置；文本 API 工具循环与 dry-run 已实现，见[运行指南](agent_runtime.md)。
-
-下一阶段的 VLA 模型部署、观测/动作契约与推理执行方案见
-[VLA 部署规划](vla_deployment.md)和[接续 handoff](handoffs/vla_next_session.md)。
-`policy/` 与推理运行器现已实现，当前能力和未验收项见
-[推理基础设施指南](policy/README.md)；早期规划中的“拟新增”表述应按该实现状态理解。
+本页描述仓库当前实现。[Robot Use Agent 路线图](development_workstreams.md)维护开发顺序，[技能与执行契约](robot_use_agent_contract.md)定义目标接口。已有模型推理、工件与执行方式见[学习策略指南](policy/README.md)。
 
 SCS215 适配维护在独立仓库 `EAI-Course-2026/eai_project`，以可安装插件
 `lerobot_robot_scs215` 放在 `plugins/lerobot_robot_scs215/`。直接脚本、网页默认后端、
@@ -20,15 +13,9 @@ Agent 已参照 pi 分为 `policy/model_io`、`policy/agents`、`applications/ag
 模型层统一消息/JSON/SSE/鉴权；核心管理会话、工具、事件和取消；应用声明能力并注入 prompt/技能。
 详细依赖、生命周期和本轮 pi 快照见[三层说明](agent_layers.md)。
 
-## 开发方向与推理归属
+## 现有推理与执行路径
 
-后续工作按[模型与规则控制、学习感知与决策](development_workstreams.md)两条主线推进，
-保留共同 develop 与六个一级能力目录。精度、设备所有权和停止是共同契约。
-仓库已有 `policy/inference` 的本地 VLA 与自有远端 HTTP 服务、`vision/perception` 的检测器接口。
-现有 `policy/model_io` 负责文本 API、`policy/agents` 负责通用工具循环，`applications/agent` 装配机器人能力、prompt、输入与演练技能。
-视觉/语音媒体、Omni 与实物技能会话仍待接入，不能把 dry-run 当作已统一硬件执行。
-本地进程、自有远端、第三方托管 API 与外部权重/框架分别管理；
-具体接口、错误和配置维度以[推理边界决定](inference_boundaries.md)为准。
+`policy/inference` 提供本地学习策略推理和自有 HTTP 服务，`vision/perception` 提供检测器与异步推理接口。上位机 Agent 已装配文字、按回合云语音、演练工具和显式授权的 ArUco 回中。网页手动控制、ArUco 适配层和独立策略 runner 各自持有执行生命周期。三条路径的设备侧调度仍待集成。框架、模型、外部进程和托管 API 见[推理边界](inference_boundaries.md)。
 
 ## Python 包边界
 
