@@ -402,7 +402,7 @@ uv build --wheel --all-packages
 `test_agent_configuration.py` 覆盖预设、厂商扩展和跨轮 reasoning；其他 agent/layers 测试验证 JSON/SSE 与核心。
 `test_source_architecture.py` 约束层间依赖和命令入口。不要为了过测删掉运动租期、反馈或取消回归。
 
-当前集成分支本地 607 项离线测试通过，环境/结构/三个 JS 语法与两个 wheel 构建通过。
+当前 develop 本地 602 项离线测试通过，环境、结构与仓库策略一致性检查通过；CI 只跑这一套。
 [PR #25](https://github.com/EAI-Course-2026/eai_project/pull/25) 的检查以**最终 head SHA**为准；
 文档或代码新提交后必须重新看当前检查，不能沿用旧绿色。唯一必需 CI 为 `Offline tests (macos-latest)`；
 Windows 与 CUDA 托管任务已于 2026-11-28 移除，macOS 是唯一支持平台。
