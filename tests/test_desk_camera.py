@@ -11,10 +11,27 @@ from urllib.request import Request, urlopen
 import cv2
 import numpy as np
 
-from eai_robot.applications.desktop.camera import CameraBusy, CameraService
+from eai_robot.applications.desktop.camera import (
+    CameraBusy, CameraService, CameraUnavailable, parse_device_list,
+)
 from eai_robot.applications.desktop.server import make_handler
 
 WIDTH, HEIGHT = 320, 240
+
+FFMPEG_LISTING = """\
+[AVFoundation indev @ 0x7a1008140] AVFoundation video devices:
+[AVFoundation indev @ 0x7a1008140] [0] GENERAL WEBCAM
+[AVFoundation indev @ 0x7a1008140] [1] MacBook Pro相机
+[AVFoundation indev @ 0x7a1008140] [2] “yellow submarine”的相机
+[AVFoundation indev @ 0x7a1008140] [5] Capture screen 0
+[AVFoundation indev @ 0x7a1008140] AVFoundation audio devices:
+[AVFoundation indev @ 0x7a1008140] [0] GENERAL WEBCAM
+"""
+
+DEVICES = [
+    {'index': 0, 'name': 'GENERAL WEBCAM'},
+    {'index': 1, 'name': 'MacBook Pro相机'},
+]
 
 
 def marker_frame():
@@ -59,8 +76,21 @@ class FakeCapture:
         self.released = True
 
 
+class DeviceListingTests(unittest.TestCase):
+    def test_video_devices_keep_names_and_indices_and_drop_screen_capture(self):
+        self.assertEqual(parse_device_list(FFMPEG_LISTING), [
+            {'index': 0, 'name': 'GENERAL WEBCAM'},
+            {'index': 1, 'name': 'MacBook Pro相机'},
+            {'index': 2, 'name': '“yellow submarine”的相机'},
+        ])
+
+    def test_unrelated_output_yields_no_devices(self):
+        self.assertEqual(parse_device_list('ffmpeg version 8.0\nError opening input file .'), [])
+
+
 class CameraServiceTests(unittest.TestCase):
-    def service(self, **kwargs):
+    def service(self, devices=None, **kwargs):
+        kwargs.setdefault('device_resolver', lambda: list(devices if devices is not None else DEVICES))
         service = CameraService(**kwargs)
         self.addCleanup(service.stop)
         return service
@@ -96,6 +126,33 @@ class CameraServiceTests(unittest.TestCase):
         self.assertFalse(service.stop()['running'])
         self.assertTrue(service.start(1, 'raw', WIDTH, HEIGHT)['running'])
         self.assertIsNotNone(service.wait_frame(0, timeout=2.0)[0])
+
+    def test_start_by_name_resolves_the_listed_index(self):
+        opened = []
+
+        def factory(index):
+            opened.append(index)
+            return FakeCapture(index)
+
+        service = self.service(capture_factory=factory)
+        state = service.start(mode='raw', width=WIDTH, height=HEIGHT, name='MacBook Pro相机')
+        self.assertEqual(state['name'], 'MacBook Pro相机')
+        self.assertEqual(state['index'], 1)
+        self.assertEqual(opened, [1])
+        self.assertIsNotNone(service.wait_frame(0, timeout=2.0)[0])
+
+    def test_unknown_name_is_refused_and_never_falls_back_to_another_camera(self):
+        opened = []
+        service = self.service(capture_factory=lambda index: opened.append(index) or FakeCapture(index))
+        with self.assertRaises(CameraUnavailable) as caught:
+            service.start(name='不存在的相机')
+        self.assertIn('GENERAL WEBCAM', str(caught.exception))
+        self.assertEqual(opened, [])
+
+    def test_missing_selection_is_refused(self):
+        service = self.service(capture_factory=lambda index: FakeCapture(index))
+        with self.assertRaisesRegex(ValueError, '未选择相机'):
+            service.start()
 
     def test_invalid_settings_are_rejected_before_opening_the_device(self):
         opened = []

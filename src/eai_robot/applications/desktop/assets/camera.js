@@ -1,13 +1,18 @@
-/* Camera preview: one capture session, MJPEG pushed by the local service. */
+/* Camera preview: pick a device by name, one capture session, MJPEG from the service. */
 (() => {
   const $ = id => document.getElementById(id);
+  const STORE = 'desk-camera-device';
   let timer = null, streaming = false, busy = false, visible = false, streamFailed = false;
+  let devices = [];
 
   const status = (text, bad = false) => {
     const node = $('camera-status');
     node.textContent = text;
     node.classList.toggle('error', bad);
   };
+
+  const remembered = () => { try { return localStorage.getItem(STORE) || ''; } catch { return ''; } };
+  const remember = name => { try { localStorage.setItem(STORE, name); } catch { /* storage disabled */ } };
 
   function closeStream() {
     streaming = false;
@@ -25,6 +30,36 @@
     image.src = `/api/camera/stream.mjpg?t=${Date.now()}`;
   }
 
+  function fillDevices(list, defaultIndex) {
+    devices = list;
+    const select = $('camera-device');
+    const keep = select.value || remembered();
+    select.replaceChildren();
+    if (!list.length) {
+      select.append(new Option('未检测到相机', ''));
+      return;
+    }
+    list.forEach(device => select.append(new Option(`${device.name} · ${device.index}`, device.name)));
+    const configured = list.find(device => device.index === defaultIndex);
+    const target = list.find(device => device.name === keep) || configured || list[0];
+    select.value = target.name;
+  }
+
+  async function loadDevices() {
+    try {
+      const response = await fetch('/api/camera/devices', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      fillDevices(payload.devices || [], payload.default_index);
+      if (payload.error) status(payload.error, true);
+      return payload;
+    } catch (error) {
+      fillDevices([], null);
+      status(`枚举相机失败：${error.message}`, true);
+      return { devices: [], default_index: null };
+    }
+  }
+
   function render(state) {
     const mode = state.mode === 'aruco' ? 'ArUco 叠加' : '原图';
     $('camera-tag').textContent = state.running ? 'LIVE' : (state.error ? 'ERROR' : 'IDLE');
@@ -33,17 +68,17 @@
     $('camera-age').textContent = state.frame_age_s == null ? '—' : `${state.frame_age_s.toFixed(2)} s`;
     $('camera-markers').textContent = state.mode !== 'aruco' ? '—'
       : (state.markers.length ? state.markers.join(', ') : '未检测到');
-    ['camera-index', 'camera-mode', 'camera-size'].forEach(id => { $(id).disabled = state.running; });
-    $('camera-start').disabled = busy || state.running;
+    ['camera-device', 'camera-mode', 'camera-size'].forEach(id => { $(id).disabled = state.running; });
+    $('camera-start').disabled = busy || state.running || !$('camera-device').value;
     $('camera-stop').disabled = busy || !state.running;
     if (state.error) {
       status(state.error, true);
       if (streaming) closeStream();
     } else if (state.running) {
       if (streamFailed) {
-        status('画面中断；检查相机是否被其他程序占用，或用「停止」后重新启动', true);
+        status('画面中断；检查该相机是否被其他程序占用，或「停止」后重新启动', true);
       } else {
-        status(`运行中 · 相机 ${state.index} · ${mode}`);
+        status(`运行中 · ${state.name || `序号 ${state.index}`} · ${mode}`);
         if (!streaming) openStream();
       }
     } else {
@@ -77,17 +112,15 @@
 
   async function start() {
     if (busy) return;
+    const name = $('camera-device').value;
+    if (!name) { status('先选择一台相机', true); return; }
     busy = true;
     streamFailed = false;
-    render({ running: false, mode: $('camera-mode').value, markers: [], error: null, fps: 0 });
+    remember(name);
     status('正在打开相机…');
     const [width, height] = $('camera-size').value.split('x').map(Number);
     try {
-      render(await request('/api/camera/start', {
-        index: Number($('camera-index').value),
-        mode: $('camera-mode').value,
-        width, height,
-      }));
+      render(await request('/api/camera/start', { name, mode: $('camera-mode').value, width, height }));
       await refresh();
     } catch (error) {
       status(error.message, true);
@@ -114,7 +147,7 @@
   function activate() {
     visible = true;
     if (timer === null) timer = setInterval(refresh, 1000);
-    refresh();
+    loadDevices().then(refresh);
   }
 
   function deactivate() {
@@ -126,6 +159,7 @@
 
   $('camera-start').addEventListener('click', start);
   $('camera-stop').addEventListener('click', stop);
+  $('camera-device').addEventListener('change', () => { remember($('camera-device').value); });
   $('camera-feed').addEventListener('error', () => {
     streamFailed = true;
     closeStream();
