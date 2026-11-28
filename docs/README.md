@@ -12,7 +12,7 @@
 - [推理归属、外部依赖与接口决定](inference_boundaries.md)
 - [三层 Agent 架构与 pi 参考](agent_layers.md)
 - [Agent 标准契约与复用决策](agent_standard_contract.md)
-- [Windows, CUDA and Conda setup](environments.md)
+- [macOS 环境安装](environments.md)
 - [硬件登记](hardware.md)
 - [阶段目标与验收](milestones.md)（规划/待验收）
 - [文档、运行输出与本机材料的边界](workspace.md)

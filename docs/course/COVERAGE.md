@@ -24,7 +24,7 @@ and [environment setup](../environments.md), not their old Conda/COM commands.
 | `README.md` | [`docs/course/source/README.md`](../../docs/course/source/README.md) | Historical document; current commands are in the shared course/environment guides |
 | `calibration/README.md` | [`docs/course/source/calibration/README.md`](../../docs/course/source/calibration/README.md) | Historical document; current commands are in the shared course/environment guides |
 | `calibration/scs215_com5.reference.json` | [`src/eai_robot/control/planning/poses.reference.json`](../../src/eai_robot/control/planning/poses.reference.json) | Original reference retained in the calibration binding; active hardware snapshot is separate |
-| `setup_windows.cmd` | [`scripts/setup_windows.cmd`](../../scripts/setup_windows.cmd) | Replaced by locked uv control setup; CUDA setup has its own installer |
+| `setup_windows.cmd` | 已停用（2026-11-28 删除，仓库改为仅支持 macOS） | Retired; replaced by locked uv control setup on macOS |
 | `vision/README.md` | [`docs/course/source/vision/README.md`](../../docs/course/source/vision/README.md) | Historical document; current commands are in the shared course/environment guides |
 | `vision/REPORT.md` | [`docs/course/source/vision/REPORT.md`](../../docs/course/source/vision/REPORT.md) | Historical document; current commands are in the shared course/environment guides |
 | `vision/detection/ball.py` | [`src/eai_robot/vision/detection/ball.py`](../../src/eai_robot/vision/detection/ball.py) | Migrated detector/math or adapted robot/keyboard imports; camera/motion acceptance pending |

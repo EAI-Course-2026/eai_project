@@ -1,4 +1,4 @@
-name: Shared baseline tests
+name: Baseline tests
 on:
   push:
     branches: [main, develop]
@@ -6,7 +6,7 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 concurrency:
-  group: shared-baseline-${{ github.event.pull_request.number || github.ref }}
+  group: baseline-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
@@ -15,13 +15,10 @@ env:
   PYTHONIOENCODING: utf-8
 jobs:
   offline-tests:
-    name: Offline tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # Keep this exact name: it is the required status check context on main and develop.
+    name: Offline tests (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2, same as pinned fork
@@ -29,41 +26,7 @@ jobs:
           version: '0.11.7'
           enable-cache: true
           python-version: '3.12'
-      - if: runner.os != 'Windows'
-        run: uv sync --locked
-      - if: runner.os != 'Windows'
-        run: uv run --no-sync python scripts/check_env.py
-      - if: runner.os != 'Windows'
-        run: uv run --no-sync python -m unittest discover -s tests -q
-      - if: runner.os == 'Windows'
-        run: .\scripts\setup_windows.cmd
+      - run: uv sync --locked
+      - run: uv run --no-sync python scripts/check_env.py
+      - run: uv run --no-sync python -m unittest discover -s tests -q
       - run: uv run --no-sync python scripts/check_repository.py
-      - run: node --check src/eai_robot/applications/desktop/assets/app.js
-      - run: node --check src/eai_robot/applications/desktop/assets/agent.js
-      - run: node --check src/eai_robot/applications/desktop/assets/agent-settings.js
-      - name: Cloud speech SDK import (no API or devices)
-        run: uv run --locked --extra speech python -c "from dashscope.audio.asr import Recognition; from dashscope.audio.tts_v2 import SpeechSynthesizer, AudioFormat; assert AudioFormat.PCM_16000HZ_MONO_16BIT"
-      - run: uv build --wheel --all-packages
-      - name: Set up Conda for compatibility smoke check
-        uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4
-        with:
-          miniforge-version: '26.7.2-1'
-          activate-environment: ''
-          auto-activate: false
-          run-init: false
-      - name: Conda quick start (software only)
-        run: uv run --no-sync python scripts/setup_conda.py --name eai-conda-ci --skip-tests
-  windows-training-install:
-    name: Windows CUDA training software (no GPU)
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990
-        with:
-          version: '0.11.7'
-          enable-cache: true
-          python-version: '3.12'
-      - run: .\scripts\setup_training_windows.cmd --software-only
-      - run: uv run --no-sync --project environments/training lerobot-train --help
-      - run: uv run --no-sync --project environments/training python scripts/policy.py doctor

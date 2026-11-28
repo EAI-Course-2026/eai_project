@@ -404,7 +404,8 @@ uv build --wheel --all-packages
 
 当前集成分支本地 607 项离线测试通过，环境/结构/三个 JS 语法与两个 wheel 构建通过。
 [PR #25](https://github.com/EAI-Course-2026/eai_project/pull/25) 的检查以**最终 head SHA**为准；
-文档或代码新提交后必须重新看当前检查，不能沿用旧绿色。三项必需 CI 为 macOS/Windows offline 和 Windows CUDA 软件检查。
+文档或代码新提交后必须重新看当前检查，不能沿用旧绿色。唯一必需 CI 为 `Offline tests (macos-latest)`；
+Windows 与 CUDA 托管任务已于 2026-11-28 移除，macOS 是唯一支持平台。
 真实服务报告、离线 fixture、浏览器麦克风和实物记录必须分别声明。
 
 ### 真实 API 验收
@@ -427,7 +428,7 @@ uv build --wheel --all-packages
 维护方式见 [CONTRIBUTING](../CONTRIBUTING.md)。永久 main/develop 保留，功能从最新 develop 新建短期分支。
 先明确本次模块与验收切片，再修改；避免重复通用框架、写第二份 schema 或复制整个应用。
 改标准协议附 fixture，改取消/执行附竞争回归，改供应商附实际服务证据，改 UI 附浏览器核对结果。
-需要另一位 CODEOWNER 批准且三项当前 CI 通过才能合并；代理不代替维护者批准。
+审查可选，当前必需 CI 通过即可合并，不需要另一位 CODEOWNER 批准；代理不代替维护者做判断。
 合并后核对目标分支 push SHA 的 CI，完成后才删除无独有提交、无人使用的任务分支/worktree。
 清理前检查未提交/未跟踪/忽略文件和运行进程，先保存本机资料，不靠 `git clean -fdx` 或强制删除收尾。
 
