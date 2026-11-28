@@ -12,7 +12,7 @@ import numpy as np
 
 from eai_robot.policy.contracts import Manifest
 from eai_robot.policy.observations import fake_observation, load_observation
-from eai_robot.policy.inference.runtime import check_fork, make_runtime
+from eai_robot.policy.inference.runtime import check_framework, make_runtime
 
 
 def emit(data, path=None):
@@ -25,7 +25,7 @@ def emit(data, path=None):
 
 def doctor(require_cuda=False):
     import torch
-    check_fork()
+    check_framework()
     report = {"python": platform.python_version(), "system": platform.system(), "machine": platform.machine(), "torch": torch.__version__, "cuda_runtime": torch.version.cuda, "cuda_available": torch.cuda.is_available(), "mps_available": torch.backends.mps.is_available(), "policies": {}, "hardware_opened": False}
     from lerobot.policies.factory import get_policy_class
     for family in ("act", "smolvla", "pi05"):

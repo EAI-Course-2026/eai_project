@@ -62,7 +62,7 @@ uv run --locked --project environments/training python scripts/verify_checkpoint
 - 新增 `scripts/inspect_dataset.py` 与 `scripts/verify_checkpoint.py`，在训练环境运行。
 - 文档：README、`docs/environments.md`、`docs/architecture.md`、`docs/course/README.md`、`environments/training/README.md`。
 
-根控制环境的锁、`scripts/check_env.py`、`policy/contracts.py` 的 `FORK_SHA` 和 `check_fork()` 在本阶段不变。
+根控制环境的锁、`scripts/check_env.py`、`policy/contracts.py` 的 `FORK_SHA` 和 `check_fork()` 在本阶段不变（第二阶段已改动，见[控制迁移验证](2026-11-28-lerobot-v070-control-migration.md)）。
 
 ## 未验证与后续
 

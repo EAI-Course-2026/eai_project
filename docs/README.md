@@ -90,6 +90,7 @@
 - [Windows 上位机 Agent 麦克风与停止人工验收](reports/2026-10-24-windows-agent-microphone.md)
 - [2026-10-25 网页真机 Agent 模式](reports/2026-10-25-web-hardware-agent.md)
 - [2026-11-28 LeRobot v0.7.0 训练验证](reports/2026-11-28-lerobot-v070-training-verification.md)
+- [2026-11-28 LeRobot v0.7.0 控制迁移验证](reports/2026-11-28-lerobot-v070-control-migration.md)
 
 ### archive
 

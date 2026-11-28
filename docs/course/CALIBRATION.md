@@ -6,7 +6,7 @@ See [the shared contract](../../calibration/README.md).
 
 The user placed the torque-off arm in its normal rest pose, then manually moved
 all six joints through user-confirmed safe ranges. No powered trajectory was
-performed. The fixed LeRobot dependency remains fork commit `6a07790` / 0.6.2.
+performed. The LeRobot dependency is the official 0.7.0 release (fork `6a07790` / 0.6.2 until 2026-11-28).
 
 The range capture recorded 2,240 samples over 237.192 seconds. Models were 1315,
 IDs were 1–6, all torque/status registers were zero before and after, and EEPROM

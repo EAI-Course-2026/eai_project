@@ -5,6 +5,7 @@ import io
 import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -292,23 +293,21 @@ class ArmTests(unittest.TestCase):
 
     def test_lerobot_and_plain_backend_produce_identical_sync_packet(self):
         from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
-        from lerobot.motors.feetech import FeetechMotorsBus
-        from lerobot.motors.feetech.tables import MODEL_NUMBER_TABLE
         bus = SCS215MotorsBus("FAKE")
         self.assertEqual(bus.protocol_version, 1)
-        self.assertEqual(bus.model_number_table["scs_series"], 1315)
-        self.assertNotIn("scs_series", FeetechMotorsBus.model_number_table)
-        self.assertNotIn("scs_series", MODEL_NUMBER_TABLE)
-        self.assertEqual(bus.model_resolution_table["scs_series"], 1024)
-        captured = []
-        bus.port_handler.is_open = True
-        bus.port_handler.writePort = lambda p: captured.append(bytes(p)) or len(p)
-        bus.port_handler.clearPort = lambda: None
+        self.assertEqual(bus.model_number_table, {"scs215": 1315})
+        self.assertEqual(bus.model_resolution_table["scs215"], 1024)
+        captured = FakeSerial()
+        captured.is_open = True
+        bus.port_handler.ser = captured
+        bus._bus = Bus(captured)
         targets = {sid: 0x0100 + sid for sid in range(1, 7)}
         bus.sync_write("Goal_Position", {n: targets[s] for s, n in enumerate(JOINTS, 1)}, normalize=False)
         ser = FakeSerial()
         Bus(ser).sync_positions(targets)
-        self.assertEqual(captured, ser.packets)
+        self.assertEqual(captured.packets, ser.packets)
+        self.assertEqual(captured.packets, [bytes.fromhex(
+            "ff ff fe 16 83 2a 02 01 01 01 02 01 02 03 01 03 04 01 04 05 01 05 06 01 06 0c")])
         with self.assertRaises(NotImplementedError):
             bus.sync_read("Present_Position")
         # Torque management never writes Lock or any EEPROM register.
@@ -316,7 +315,26 @@ class ArmTests(unittest.TestCase):
             bus.disable_torque()
             self.assertEqual([c.args for c in write.call_args_list],
                              [("Torque_Enable", n, 0) for n in JOINTS])
-        bus.port_handler.is_open = False
+        bus.port_handler.ser = None
+
+    def test_plugin_bus_is_not_the_framework_feetech_driver(self):
+        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
+        from lerobot.motors.feetech import FeetechMotorsBus
+        # 0.7.0 turns FeetechMotorsBus into an alias of the rustypot SerialMotorsBus, which has no SCS215.
+        self.assertFalse(issubclass(SCS215MotorsBus, FeetechMotorsBus))
+        self.assertFalse(issubclass(SCS215MotorsBus, FeetechMotorsBus.__mro__[1]))
+        self.assertNotIn("scs215", vars(FeetechMotorsBus).get("model_number_table", {}))
+        self.assertNotIn("scs215", vars(FeetechMotorsBus.__mro__[1]).get("model_number_table", {}))
+        # `lerobot.motors` itself imports rustypot in 0.7.0 for its Motor classes, so the guarantee is
+        # narrower and checked on the source: no register access through rustypot or a servo SDK.
+        code = ("import sys; from lerobot_robot_scs215 import SCS215MotorsBus; "
+                "assert not any(m.startswith('scservo_sdk') for m in sys.modules)")
+        subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+        for package in (ROOT / "plugins/lerobot_robot_scs215/src", ROOT / "src/eai_robot/hardware/drivers"):
+            for source in package.rglob("*.py"):
+                text = source.read_text()
+                for pattern in (r"^\s*(from|import)\s+(rustypot|scservo_sdk)\b", r"FeetechMotorsBus\("):
+                    self.assertIsNone(re.search(pattern, text, re.M), f"{source}: {pattern}")
 
     def test_read_only_control_preserves_torque(self):
         bus = FakeArm()
@@ -404,31 +422,40 @@ class ArmTests(unittest.TestCase):
         from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
         bus = SCS215MotorsBus("FAKE")
         class AckSerial:
+            """Answers the unacknowledged torque/running-time write with a status packet anyway."""
             def __init__(self):
-                self.pending = b"old reply"
+                self.is_open = True
+                self.pending = b"old reply"  # stale bytes left in the buffer before the write
                 self.resets = 0
+                self.frames = []
             def reset_input_buffer(self):
                 self.pending = b""
                 self.resets += 1
             def flush(self):
-                # SDK clearPort has precisely this behavior: TX only.
                 pass
+            def write(self, frame):
+                # Nothing stale is left to be mistaken for a reply.
+                assert self.pending == b"", "frame sent over unread input"
+                self.frames.append(bytes(frame))
+                if frame[4] == 3:
+                    self.pending = bytes.fromhex("ff ff 01 02 00 fc")
+                else:
+                    assert frame == bytes.fromhex("ff ff 01 04 02 2c 02 ca"), frame.hex()
+                    self.pending = bytes.fromhex("ff ff 01 04 00 00 00 fa")
+                return len(frame)
+            def read(self, size):
+                out, self.pending = self.pending[:size], self.pending[size:]
+                return out
         ser = AckSerial()
         bus.port_handler.ser = ser
-        def write_ack(port, sid, address, size, data):
-            self.assertEqual(ser.pending, b"")
-            self.assertEqual((sid, address, size, data), (1, 44, 2, [0, 0]))
-            ser.pending = bytes.fromhex("ff ff 01 02 00 fc")
-            return 0
-        def read_value(register, motor, normalize):
-            self.assertEqual(ser.pending, b"")
-            self.assertEqual((register, motor, normalize), ("Running_Time", JOINTS[0], False))
-            return 0
-        with patch.object(bus.packet_handler, "writeTxOnly", side_effect=write_ack), \
-                patch.object(bus, "read", side_effect=read_value), \
-                patch("lerobot_robot_scs215.bus.time.sleep"):
+        bus._bus = Bus(ser)
+        with patch("lerobot_robot_scs215.bus.time.sleep"):
             bus.write_verified("Running_Time", JOINTS[0], 0)
+        # Stale input and the unsolicited acknowledgement are each dropped before a frame goes out.
         self.assertEqual(ser.resets, 2)
+        self.assertEqual(ser.frames, [bytes.fromhex("ff ff 01 05 03 2c 00 00 ca"),
+                                       bytes.fromhex("ff ff 01 04 02 2c 02 ca")])
+        bus.port_handler.ser = None
 
     def test_direct_control_preserves_speed_and_uses_one_complete_target_frame(self):
         bus = FakeArm()

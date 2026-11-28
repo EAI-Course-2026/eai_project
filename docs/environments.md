@@ -5,8 +5,10 @@
 历史记录见 [Conda 适配报告](reports/2026-10-22-conda-adapter.md) 与
 [Windows 上位机麦克风验收](reports/2026-10-24-windows-agent-microphone.md)。
 
-控制环境的源码框架是课程分支 `6a077907c7989635218969ee78f5436f8faec92b`（LeRobot 0.6.2），不是 PyPI 上同名同版本的包。
-训练环境安装 PyPI 官方发布版 LeRobot **0.7.0**，由 `environments/training/uv.lock` 固定。
+控制环境安装 PyPI 官方发布版 LeRobot **0.7.0** 与本仓库的 `lerobot_robot_scs215` 插件，
+由根目录 `uv.lock` 固定；`scripts/check_env.py` 要求它来自包索引而不是 Git 检出。
+训练环境安装同一个 **0.7.0**，由 `environments/training/uv.lock` 固定。
+课程 fork 0.6.2（`6a07790`）不再被任何锁文件引用。
 固定 **uv 0.11.7** 与 **Python 3.12**。依赖变更走项目文件、锁文件和 PR。
 
 ## 选择环境

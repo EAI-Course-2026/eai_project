@@ -1,8 +1,10 @@
 # SCS215 plugin validation — 2026-10-02
 
 Implementation lives in the independent `eai_project` repository. The installed
-LeRobot remains version 0.6.2 from course fork commit
-`6a077907c7989635218969ee78f5436f8faec92b`. No framework/fork source or active
+At the time of this validation LeRobot was 0.6.2 from course fork commit
+`6a077907c7989635218969ee78f5436f8faec92b` (retired 2026-11-28; see the
+[v0.7.0 control migration report](reports/2026-11-28-lerobot-v070-control-migration.md)).
+No framework/fork source or active
 calibration data was changed by this integration.
 
 ## Software checks on macOS arm64 / Python 3.12.13

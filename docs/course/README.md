@@ -2,8 +2,8 @@
 
 The application repository is `EAI-Course-2026/eai_project`. Control, kinematics,
 vision, scripts and tests are maintained here. LeRobot is a dependency fixed to
-the collaborator fork's commit `6a077907c7989635218969ee78f5436f8faec92b` (package
-version 0.6.2); the commit is essential because PyPI 0.6.2 is not this adaptation.
+the official PyPI release 0.7.0. (Until 2026-11-28 it was the collaborator fork's
+commit `6a077907c7989635218969ee78f5436f8faec92b`, package 0.6.2.)
 Do not edit installed LeRobot files or follow the old Conda/pip setup alongside
 this environment.
 

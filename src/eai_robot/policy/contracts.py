@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import importlib.metadata
 import json
 import math
 from pathlib import Path
@@ -12,9 +13,29 @@ import numpy as np
 
 FORK_SHA = "6a077907c7989635218969ee78f5436f8faec92b"
 FORK_URL = "https://github.com/EAI-Course-2026/eai-course-lerobot.git"
+OFFICIAL_SHA = "410c095eacc0011d998a73383eb94abed2715af0"
+# Each pinned LeRobot build as (package version, install source or None for the package index).
+# A manifest records the build that made it, and a checkpoint only loads under that build.
+FRAMEWORKS = {FORK_SHA: ("0.6.2", FORK_URL), OFFICIAL_SHA: ("0.7.0", None)}
 JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 KEYS = tuple(f"{name}.pos" for name in JOINTS)
 UNITS = "scs215_calibrated_percent"
+
+
+def installed_framework_sha():
+    """The pinned build installed here; anything else (other version, unknown Git checkout) fails."""
+    dist = importlib.metadata.distribution("lerobot")
+    source = json.loads(dist.read_text("direct_url.json") or "{}")
+    url = source.get("url")
+    commit = source.get("vcs_info", {}).get("commit_id")
+    for sha, (version, expected_url) in FRAMEWORKS.items():
+        if dist.version == version and url == expected_url and (commit == sha if expected_url else commit is None):
+            return sha
+    raise RuntimeError(
+        f"LeRobot {dist.version} from {url or 'the package index'}"
+        f"{' at ' + commit if commit else ''} is not a pinned build "
+        f"({', '.join(v for v, _ in FRAMEWORKS.values())}); use the locked environment"
+    )
 
 
 def sha256(path: Path) -> str:
@@ -60,8 +81,8 @@ class Manifest:
         d = self.data
         if d.get("schema_version") != 1 or d.get("policy_type") not in {"act", "smolvla", "pi05", "fake"}:
             raise ValueError("Unsupported manifest version or policy type")
-        if d.get("framework_sha") != FORK_SHA:
-            raise ValueError("Manifest must use the pinned course fork")
+        if d.get("framework_sha") not in FRAMEWORKS:
+            raise ValueError("Manifest must name a pinned LeRobot build: course fork 0.6.2 or official 0.7.0")
         if tuple(d.get("state_order", ())) != JOINTS or tuple(d.get("action_order", ())) != JOINTS:
             raise ValueError("State/action order must explicitly match all six canonical joints")
         if d.get("state_units") not in {UNITS, "unknown"} or d.get("action_units") not in {UNITS, "unknown"}:
