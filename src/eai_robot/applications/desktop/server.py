@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import webbrowser
 
-from eai_robot.config import ROOT, load_config
+from eai_robot.config import ROOT, default_camera_index, load_config
 from eai_robot.applications.tools.arm import DEFAULT_CALIBRATION
 from eai_robot.applications.tools.demo import DEFAULT_HOME
 from eai_robot.applications.desktop.camera import CameraBusy, CameraService
@@ -132,6 +132,14 @@ def make_handler(service, initial_port, agent=None, camera=None):
             if path.startswith('/api/camera'):
                 if not self._local_only():
                     return self._send(403, b'{"error":"forbidden"}')
+                if path == '/api/camera/devices':
+                    payload = {'devices': [], 'default_index': None, 'error': None}
+                    try:
+                        payload['devices'] = camera.devices()
+                        payload['default_index'] = default_camera_index()
+                    except (CameraUnavailable, ValueError) as exc:
+                        payload['error'] = str(exc)
+                    return self._send(200, json.dumps(payload, ensure_ascii=False).encode())
                 if path == '/api/camera/state':
                     return self._send(200, json.dumps(camera.snapshot(), ensure_ascii=False).encode())
                 if path == '/api/camera/stream.mjpg':
@@ -216,6 +224,7 @@ def make_handler(service, initial_port, agent=None, camera=None):
                         result = camera.start(
                             request.get('index'), request.get('mode', 'raw'),
                             request.get('width', 640), request.get('height', 480),
+                            name=request.get('name'),
                         )
                     else:
                         result = camera.stop()

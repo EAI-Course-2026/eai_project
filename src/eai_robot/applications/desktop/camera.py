@@ -7,6 +7,8 @@ serial port, enables torque or moves the arm.
 
 from __future__ import annotations
 
+import re
+import subprocess
 import sys
 import threading
 import time
@@ -20,6 +22,7 @@ MIN_DIMENSION = 160
 MAX_DIMENSION = 1920
 JPEG_QUALITY = 80
 MAX_CONSECUTIVE_FAILURES = 10
+DEVICE_LIST_TIMEOUT_S = 8.0
 
 
 class CameraUnavailable(RuntimeError):
@@ -30,7 +33,41 @@ class CameraBusy(RuntimeError):
     """A capture session is already running."""
 
 
+def parse_device_list(text: str) -> list[dict]:
+    """Parse ffmpeg's AVFoundation device listing into [{index, name}].
+
+    Screen capture is dropped: it is not a camera and cannot be opened as one.
+    """
+    devices: list[dict] = []
+    in_video = False
+    for line in text.splitlines():
+        if "AVFoundation video devices" in line:
+            in_video = True
+            continue
+        if "AVFoundation audio devices" in line:
+            break
+        match = re.search(r"\[(\d+)\]\s+(.+?)\s*$", line)
+        if in_video and match:
+            name = match.group(2).strip()
+            if name.lower().startswith("capture screen"):
+                continue
+            devices.append({"index": int(match.group(1)), "name": name})
+    return devices
+
+
+def list_devices(timeout: float = DEVICE_LIST_TIMEOUT_S) -> list[dict]:
+    """Enumerate camera names in AVFoundation order; never captures a frame."""
+    command = ["ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        raise CameraUnavailable(f"无法列出相机设备：{exc}") from exc
+    return parse_device_list(f"{result.stderr or ''}\n{result.stdout or ''}")
+
+
 def _validate(index, mode, width, height):
+    if index is None:
+        raise ValueError("未选择相机设备")
     if type(index) is not int or not 0 <= index <= MAX_INDEX:
         raise ValueError(f"相机序号需为 0–{MAX_INDEX} 的整数")
     if mode not in MODES:
@@ -75,9 +112,10 @@ class ArucoOverlay:
 class CameraService:
     """Threaded capture with a latest-frame buffer and a stop/start lifecycle."""
 
-    def __init__(self, capture_factory=None, overlay_factory=None) -> None:
+    def __init__(self, capture_factory=None, overlay_factory=None, device_resolver=None) -> None:
         self._capture_factory = capture_factory or cv2.VideoCapture
         self._overlay_factory = overlay_factory or ArucoOverlay
+        self._device_resolver = device_resolver or list_devices
         self._condition = threading.Condition()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -89,9 +127,13 @@ class CameraService:
         self._markers: list[int] = []
         self._error: str | None = None
         self._index: int | None = None
+        self._name: str | None = None
         self._mode: str | None = None
         self._width = 0
         self._height = 0
+
+    def devices(self) -> list[dict]:
+        return self._device_resolver()
 
     def snapshot(self) -> dict:
         with self._condition:
@@ -99,6 +141,7 @@ class CameraService:
             return {
                 "running": running,
                 "index": self._index,
+                "name": self._name,
                 "mode": self._mode,
                 "width": self._width,
                 "height": self._height,
@@ -110,7 +153,15 @@ class CameraService:
                 "modes": list(MODES),
             }
 
-    def start(self, index, mode: str = "raw", width: int = 640, height: int = 480) -> dict:
+    def start(self, index=None, mode: str = "raw", width: int = 640, height: int = 480,
+              name: str | None = None) -> dict:
+        if name is not None:
+            devices = self._device_resolver()
+            match = next((device for device in devices if device["name"] == name), None)
+            if match is None:
+                available = "、".join(device["name"] for device in devices) or "无"
+                raise CameraUnavailable(f"找不到相机「{name}」；当前可用：{available}")
+            index = match["index"]
         index, mode, width, height = _validate(index, mode, width, height)
         with self._condition:
             if self._thread is not None and self._thread.is_alive():
@@ -124,6 +175,7 @@ class CameraService:
             self._markers = []
             self._error = None
             self._index, self._mode = index, mode
+            self._name = name
             self._width, self._height = width, height
             self._thread = threading.Thread(
                 target=self._run, args=(index, mode, width, height),
@@ -172,7 +224,8 @@ class CameraService:
             if capture is None or not capture.isOpened():
                 hint = ('；macOS 未授权该进程访问相机，在“系统设置 → 隐私与安全性 → 相机”里允许终端或编辑器'
                         if sys.platform == 'darwin' else '')
-                raise CameraUnavailable(f"无法打开相机 {index}{hint}")
+                label = self._name or f"序号 {index}"
+                raise CameraUnavailable(f"无法打开相机 {label}{hint}")
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
             with self._condition:

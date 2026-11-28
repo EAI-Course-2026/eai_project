@@ -81,7 +81,7 @@
               <div class="panel camera-panel">
                 <div class="panel-heading"><div><h2>实时相机</h2><p>OpenCV 抓帧，按模式叠加后推送到本页。只开相机，不碰串口与扭矩。</p></div><span class="tag" id="camera-tag">IDLE</span></div>
                 <div class="camera-controls">
-                  <label>相机<select id="camera-index"><option value="0">0 · 默认</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+                  <label>相机<select id="camera-device"><option value="">正在枚举…</option></select></label>
                   <label>模式<select id="camera-mode"><option value="raw">原图</option><option value="aruco">ArUco 标记</option></select></label>
                   <label>分辨率<select id="camera-size"><option value="640x480">640 × 480</option><option value="960x540">960 × 540</option><option value="1280x720">1280 × 720</option></select></label>
                   <button id="camera-start" class="button button-primary">启动预览</button>
