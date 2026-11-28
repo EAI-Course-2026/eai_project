@@ -12,6 +12,7 @@ import webbrowser
 from eai_robot.config import ROOT, load_config
 from eai_robot.applications.tools.arm import DEFAULT_CALIBRATION
 from eai_robot.applications.tools.demo import DEFAULT_HOME
+from eai_robot.applications.desktop.camera import CameraBusy, CameraService
 from eai_robot.applications.desktop.service import ArmDeskService
 
 ASSETS = Path(__file__).with_name('assets')
@@ -21,6 +22,7 @@ MIMES = {'/': ('index.html', 'text/html; charset=utf-8'),
 MIMES['/agent.js'] = ('agent.js', 'text/javascript; charset=utf-8')
 MIMES['/agent.css'] = ('agent.css', 'text/css; charset=utf-8')
 MIMES['/agent-settings.js'] = ('agent-settings.js', 'text/javascript; charset=utf-8')
+MIMES['/camera.js'] = ('camera.js', 'text/javascript; charset=utf-8')
 
 
 def discover_ports():
@@ -31,10 +33,39 @@ def discover_ports():
             for p in sorted(list_ports.comports(), key=lambda p: p.device)]
 
 
-def make_handler(service, initial_port, agent=None):
+def make_handler(service, initial_port, agent=None, camera=None):
+    camera = camera if camera is not None else CameraService()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass
+
+        def _local_only(self):
+            return self.headers.get('Host') in {
+                f'127.0.0.1:{self.server.server_port}',
+                f'localhost:{self.server.server_port}',
+            }
+
+        def _stream_camera(self):
+            """Multipart MJPEG; the only response that cannot carry a length."""
+            self.send_response(200)
+            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            generation = 0
+            try:
+                while True:
+                    jpeg, generation = camera.wait_frame(generation, timeout=1.0)
+                    if jpeg is None:
+                        break
+                    self.wfile.write(
+                        b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
+                        + str(len(jpeg)).encode() + b'\r\n\r\n' + jpeg + b'\r\n'
+                    )
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
 
         def _record(self):
             from .agent_config import AgentHub
@@ -98,6 +129,16 @@ def make_handler(service, initial_port, agent=None):
                     if audio is not None:
                         return self._send(200, audio, 'audio/wav')
                 return self._send(404, b'{"error":"not found"}')
+            if path.startswith('/api/camera'):
+                if not self._local_only():
+                    return self._send(403, b'{"error":"forbidden"}')
+                if path == '/api/camera/state':
+                    return self._send(200, json.dumps(camera.snapshot(), ensure_ascii=False).encode())
+                if path == '/api/camera/stream.mjpg':
+                    if not camera.snapshot()['running']:
+                        return self._send(409, b'{"error":"camera_not_running"}')
+                    return self._stream_camera()
+                return self._send(404, b'{"error":"not found"}')
             if path == '/api/ports':
                 try:
                     return self._send(200, json.dumps({'ports': discover_ports()}, ensure_ascii=False).encode())
@@ -115,7 +156,8 @@ def make_handler(service, initial_port, agent=None):
         def do_POST(self):
             if self.path not in {'/api/action', '/api/agent/turn', '/api/agent/stop',
                                  '/api/agent/config', '/api/agent/clear',
-                                 '/api/agent/preview', '/api/agent/release'}:
+                                 '/api/agent/preview', '/api/agent/release',
+                                 '/api/camera/start', '/api/camera/stop'}:
                 return self._send(404, b'{"error":"not found"}')
             origin = self.headers.get('Origin')
             expected = f'http://{self.headers.get("Host", "")}'
@@ -165,6 +207,19 @@ def make_handler(service, initial_port, agent=None):
                         else:
                             runtime.submit(**arguments)
                     return self._send(202, b'{"accepted":true}')
+                if self.path.startswith('/api/camera'):
+                    if not self._local_only():
+                        return self._send(403, b'{"error":"forbidden"}')
+                    if self.path.endswith('/start'):
+                        if hasattr(agent, 'hardware_snapshot') and agent.hardware_snapshot():
+                            raise ValueError('真机 Agent 模式正在占用相机，请用 Agent 页的预览')
+                        result = camera.start(
+                            request.get('index'), request.get('mode', 'raw'),
+                            request.get('width', 640), request.get('height', 480),
+                        )
+                    else:
+                        result = camera.stop()
+                    return self._send(200, json.dumps(result, ensure_ascii=False).encode())
                 if request.get('action') == 'stop' and agent is not None:
                     agent.stop()
                 if (hasattr(agent, 'hardware_snapshot') and agent.hardware_snapshot()
@@ -172,6 +227,8 @@ def make_handler(service, initial_port, agent=None):
                     raise ValueError('hardware_agent_mode_enabled')
                 service.submit(request.get('action'), request.get('payload'))
                 return self._send(202, b'{"accepted":true}')
+            except CameraBusy as exc:
+                self._send(409, json.dumps({'error': str(exc)}, ensure_ascii=False).encode())
             except (ValueError, RuntimeError) as exc:
                 self._send(400, json.dumps({'error': str(exc)}, ensure_ascii=False).encode())
             except Exception as exc:
@@ -203,6 +260,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     initial_port = args.device_port if args.device_port is not None else load_config()['serial']['port']
     service = ArmDeskService(args.calibration, args.home_file)
+    camera = CameraService()
     agent = None
     try:
         from .agent_config import AgentHub, seed_from_files
@@ -239,7 +297,7 @@ def main(argv=None):
         initial = seed_from_files(args.agent_config, args.agent_env_file, args.speech_config, args.speech_env_file)
         agent = AgentHub(on_stop=stop_connected_robot, initial=initial,
                          hardware_skills=hardware_skills)
-        server = ThreadingHTTPServer(('127.0.0.1', args.http_port), make_handler(service, initial_port, agent))
+        server = ThreadingHTTPServer(('127.0.0.1', args.http_port), make_handler(service, initial_port, agent, camera))
         server.daemon_threads = True
         url = f'http://127.0.0.1:{server.server_port}/'
         print(f'上位机已启动：{url}', flush=True)
@@ -256,6 +314,10 @@ def main(argv=None):
             server.shutdown()
             server.server_close()
     finally:
+        try:
+            camera.stop()
+        except Exception:
+            pass
         try:
             if agent:
                 agent.close()
