@@ -11,7 +11,8 @@ from unittest import mock
 import numpy as np
 
 from eai_robot.vision.capture.devices import (
-    CameraUnavailable, default_device, grab_frame, is_internal, parse_device_list,
+    CameraUnavailable, default_device, grab_frame, is_internal, list_devices,
+    open_capture, out_of_range, parse_avfoundation_listing, parse_device_list,
     permission_denied, probe_device, resolve_device,
 )
 from eai_robot.vision.capture.diagnosis import diagnose
@@ -91,6 +92,82 @@ class DeviceSelectionTests(unittest.TestCase):
                    '[0] GENERAL WEBCAM\n[1] Capture screen 0\n')
         self.assertEqual(parse_device_list(listing), [{'index': 0, 'name': 'GENERAL WEBCAM'}])
 
+    def test_avfoundation_listing_keeps_opencv_order(self):
+        listing = ('0\tGENERAL WEBCAM\t0x11400001b3f2247\n'
+                   '1\tMacBook Pro相机\t6C707041-05AC-0011-0002-000000000001\n'
+                   '2\t“yellow submarine”的相机\tBF883E85-5BA5-4957-91E4-DC5C00000001\n')
+        self.assertEqual(parse_avfoundation_listing(listing), [
+            {'index': 0, 'name': 'GENERAL WEBCAM'},
+            {'index': 1, 'name': 'MacBook Pro相机'},
+            {'index': 2, 'name': '“yellow submarine”的相机'},
+        ])
+
+    def test_avfoundation_listing_ignores_compiler_noise(self):
+        listing = ('swift-frontend@1234: warning: deprecated API\n'
+                   '0\tGENERAL WEBCAM\t0x114\n'
+                   '\n')
+        self.assertEqual(parse_avfoundation_listing(listing), [{'index': 0, 'name': 'GENERAL WEBCAM'}])
+
+
+class ListDevicesTests(unittest.TestCase):
+    """ffmpeg lists desk-view lenses OpenCV cannot open, so its table is not OpenCV's."""
+
+    def run_listing(self, platform, swift=None, ffmpeg=None):
+        """swift/ffmpeg: CompletedProcess-like return, or an exception to raise."""
+        def fake_run(command, **kwargs):
+            if command[0] == 'swift':
+                if isinstance(swift, Exception):
+                    raise swift
+                return swift
+            if isinstance(ffmpeg, Exception):
+                raise ffmpeg
+            return ffmpeg
+        with mock.patch('eai_robot.vision.capture.devices.sys.platform', platform), \
+                 mock.patch('eai_robot.vision.capture.devices.subprocess.run', side_effect=fake_run):
+            return list_devices()
+
+    def completed(self, stdout='', returncode=0, stderr=''):
+        return mock.Mock(stdout=stdout, stderr=stderr, returncode=returncode)
+
+    def test_macos_prefers_the_opencv_table_over_ffmpeg(self):
+        devices = self.run_listing(
+            'darwin',
+            swift=self.completed('0\tGENERAL WEBCAM\tuid0\n1\tMacBook Pro相机\tuid1\n'),
+            ffmpeg=self.completed(stderr='AVFoundation video devices:\n[0] GENERAL WEBCAM\n'
+                                         '[1] MacBook Pro相机\n[2] desk view\n'))
+        self.assertEqual([d['name'] for d in devices], ['GENERAL WEBCAM', 'MacBook Pro相机'])
+
+    def test_macos_empty_swift_listing_is_final_and_does_not_fall_back(self):
+        devices = self.run_listing(
+            'darwin', swift=self.completed(''),
+            ffmpeg=self.completed(stderr='AVFoundation video devices:\n[0] desk view\n'))
+        self.assertEqual(devices, [])
+
+    def test_missing_swift_falls_back_to_ffmpeg(self):
+        devices = self.run_listing(
+            'darwin', swift=FileNotFoundError('swift'),
+            ffmpeg=self.completed(stderr='AVFoundation video devices:\n[0] GENERAL WEBCAM\n'))
+        self.assertEqual(devices, [{'index': 0, 'name': 'GENERAL WEBCAM'}])
+
+    def test_failed_swift_falls_back_to_ffmpeg(self):
+        devices = self.run_listing(
+            'darwin', swift=self.completed('error: no such module', returncode=1),
+            ffmpeg=self.completed(stderr='AVFoundation video devices:\n[0] GENERAL WEBCAM\n'))
+        self.assertEqual(devices, [{'index': 0, 'name': 'GENERAL WEBCAM'}])
+
+    def test_non_macos_never_calls_swift(self):
+        def fake_run(command, **kwargs):
+            self.assertEqual(command[0], 'ffmpeg')
+            return self.completed(stderr='AVFoundation video devices:\n[0] GENERAL WEBCAM\n')
+        with mock.patch('eai_robot.vision.capture.devices.sys.platform', 'linux'), \
+             mock.patch('eai_robot.vision.capture.devices.subprocess.run', side_effect=fake_run):
+            self.assertEqual(list_devices(), [{'index': 0, 'name': 'GENERAL WEBCAM'}])
+
+    def test_both_unavailable_is_reported(self):
+        with self.assertRaisesRegex(CameraUnavailable, '无法列出相机设备'):
+            self.run_listing('darwin', swift=FileNotFoundError('swift'),
+                             ffmpeg=FileNotFoundError('ffmpeg'))
+
 
 class ProbeTests(unittest.TestCase):
     def test_report_counts_frames_and_size(self):
@@ -128,6 +205,11 @@ class ProbeTests(unittest.TestCase):
     def test_permission_warning_is_detected(self):
         self.assertTrue(permission_denied(PERMISSION_LOG))
         self.assertFalse(permission_denied('OpenCV: camera failed to properly initialize!'))
+
+    def test_out_of_range_reports_the_bounds_opencv_saw(self):
+        self.assertEqual(out_of_range('OpenCV: out device of bound (0-2): 4'), (2, 4))
+        self.assertIsNone(out_of_range(PERMISSION_LOG))
+        self.assertIsNone(out_of_range(''))
 
 
 class DiagnosisTests(unittest.TestCase):
@@ -168,6 +250,22 @@ class DiagnosisTests(unittest.TestCase):
                           '', DEVICES, 'GENERAL WEBCAM')
         self.assertEqual(result['verdict'], 'no_frames')
         self.assertTrue(any('arm_desk' in action for action in result['actions']))
+
+    def test_index_past_opencvs_table_is_a_stale_device_list(self):
+        # The ffmpeg listing offered a desk-view lens at 4; OpenCV only has 0-2.
+        result = diagnose(self.failed(index=4), 'OpenCV: out device of bound (0-2): 4',
+                          DEVICES, 'MacBook Pro桌上视角相机')
+        self.assertEqual(result['verdict'], 'out_of_range')
+        self.assertIn('序号 4', result['summary'])
+        self.assertIn('最大 2', result['summary'])
+        self.assertTrue(any('按名字' in action for action in result['actions']))
+        self.assertFalse(any('隐私与安全性' in action for action in result['actions']))
+
+    def test_permission_denial_outranks_an_out_of_range_index(self):
+        result = diagnose(self.failed(index=4),
+                          'OpenCV: out device of bound (0-2): 4\n' + PERMISSION_LOG,
+                          DEVICES, 'MacBook Pro相机')
+        self.assertEqual(result['verdict'], 'permission')
 
     def test_unexplained_failure_lists_checks_in_order(self):
         result = diagnose(self.failed(), '', DEVICES, 'GENERAL WEBCAM')

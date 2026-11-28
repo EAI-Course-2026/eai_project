@@ -36,7 +36,7 @@ from eai_robot.vision.capture.orientation import (  # noqa: E402
 )
 
 EXIT_OK, EXIT_FAILED, EXIT_PERMISSION = 0, 1, 2
-NOISE = ("not authorized", "error", "fail", "cannot", "denied", "warning")
+NOISE = ("not authorized", "error", "fail", "cannot", "denied", "warning", "bound")
 
 
 @contextlib.contextmanager
