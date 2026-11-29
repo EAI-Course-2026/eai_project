@@ -115,6 +115,14 @@ class HardwareOwner:
         values = [float(bus.read("Present_Position", name, num_retry=0)) for name in JOINTS]
         return vector(values)
 
+    def gripper_diagnostics(self):
+        self._thread()
+        bus = self.robot.bus
+        return {
+            "load_raw": bus.read("Present_Load", "gripper", normalize=False, num_retry=0),
+            "voltage_v": bus.read("Present_Voltage", "gripper", normalize=False, num_retry=0) / 10,
+        }
+
     def health(self):
         self._thread()
         bus = self.robot.bus

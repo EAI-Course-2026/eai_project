@@ -143,17 +143,15 @@ class ListDevicesTests(unittest.TestCase):
             ffmpeg=self.completed(stderr='AVFoundation video devices:\n[0] desk view\n'))
         self.assertEqual(devices, [])
 
-    def test_missing_swift_falls_back_to_ffmpeg(self):
-        devices = self.run_listing(
-            'darwin', swift=FileNotFoundError('swift'),
-            ffmpeg=self.completed(stderr='AVFoundation video devices:\n[0] GENERAL WEBCAM\n'))
-        self.assertEqual(devices, [{'index': 0, 'name': 'GENERAL WEBCAM'}])
+    def test_missing_swift_refuses_ffmpeg_indices_on_macos(self):
+        with self.assertRaisesRegex(CameraUnavailable, 'Swift'):
+            self.run_listing('darwin', swift=FileNotFoundError('swift'),
+                             ffmpeg=AssertionError('ffmpeg indices are not safe'))
 
-    def test_failed_swift_falls_back_to_ffmpeg(self):
-        devices = self.run_listing(
-            'darwin', swift=self.completed('error: no such module', returncode=1),
-            ffmpeg=self.completed(stderr='AVFoundation video devices:\n[0] GENERAL WEBCAM\n'))
-        self.assertEqual(devices, [{'index': 0, 'name': 'GENERAL WEBCAM'}])
+    def test_failed_swift_reports_the_error_without_guessing_indices(self):
+        with self.assertRaisesRegex(CameraUnavailable, 'no such module'):
+            self.run_listing('darwin', swift=self.completed(stderr='error: no such module', returncode=1),
+                             ffmpeg=AssertionError('ffmpeg indices are not safe'))
 
     def test_non_macos_never_calls_swift(self):
         def fake_run(command, **kwargs):
@@ -163,10 +161,9 @@ class ListDevicesTests(unittest.TestCase):
              mock.patch('eai_robot.vision.capture.devices.subprocess.run', side_effect=fake_run):
             self.assertEqual(list_devices(), [{'index': 0, 'name': 'GENERAL WEBCAM'}])
 
-    def test_both_unavailable_is_reported(self):
+    def test_ffmpeg_unavailable_on_non_macos_is_reported(self):
         with self.assertRaisesRegex(CameraUnavailable, '无法列出相机设备'):
-            self.run_listing('darwin', swift=FileNotFoundError('swift'),
-                             ffmpeg=FileNotFoundError('ffmpeg'))
+            self.run_listing('linux', ffmpeg=FileNotFoundError('ffmpeg'))
 
 
 class ProbeTests(unittest.TestCase):
@@ -332,6 +329,24 @@ class ScriptTests(unittest.TestCase):
         payload = json.loads(text)
         self.assertEqual(payload['target'], 'GENERAL WEBCAM')
         self.assertEqual(payload['diagnosis']['verdict'], 'open_failed')
+
+    def test_preview_rotation_shortcut_changes_display_and_snapshot(self):
+        frame = np.arange(18, dtype=np.uint8).reshape(2, 3, 3)
+        capture = mock.Mock()
+        capture.read.return_value = (True, frame)
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()), \
+             mock.patch.object(self.script, 'open_capture', return_value=capture), \
+             mock.patch.object(self.script.cv2, 'imshow') as show, \
+             mock.patch.object(self.script.cv2, 'waitKey', side_effect=map(ord, 'rrsq')), \
+             mock.patch.object(self.script.cv2, 'imwrite') as save, \
+             mock.patch.object(self.script.cv2, 'destroyAllWindows'):
+            args = self.script.parse_args(['--preview', '--output-dir', directory])
+            self.assertEqual(self.script.preview(1, 'GENERAL WEBCAM', args), 0)
+        np.testing.assert_array_equal(show.call_args_list[0].args[1], frame)
+        np.testing.assert_array_equal(show.call_args_list[1].args[1], np.rot90(frame, -1))
+        np.testing.assert_array_equal(show.call_args_list[2].args[1], np.rot90(frame, 2))
+        np.testing.assert_array_equal(save.call_args.args[1], np.rot90(frame, 2))
+        capture.release.assert_called_once()
 
 
 if __name__ == '__main__':

@@ -48,7 +48,7 @@ def diagnose(report: dict, log: str = "", devices: Iterable[dict] | None = None,
                 "确认腕部相机 USB 线插在机械臂一端和电脑一端，重插一次",
                 "换一个 USB 口或换一根线，再运行 --list",
                 "`system_profiler SPCameraDataType` 看系统层面是否认到设备",
-                "确认 ffmpeg 已安装：`ffmpeg -version`（本仓库用它枚举设备名）",
+                "重插后运行 `camera_probe.py --list`，核对 AVFoundation 设备列表",
             ],
         }
 

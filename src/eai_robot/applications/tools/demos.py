@@ -22,13 +22,15 @@ from eai_robot.config import ROOT, load_config
 from eai_robot.policy.contracts import JOINTS, UNITS, Manifest, installed_framework_sha, sha256
 from eai_robot.policy.data.recording import Journal, validate_episode
 from eai_robot.policy.execution.leader_follower import (
-    check_camera_samples, follow, leader_state, passive_state,
+    alignment, follow, fresh_observation, leader_state, passive_state,
 )
 from eai_robot.policy.execution.runner import HardwareOwner
 from eai_robot.policy.execution.safety import Budgets
+from eai_robot.vision.capture.orientation import normalize_rotation
 
 SPLITS = ("train", "evaluation")
-DEFAULT_SESSION = ROOT / "outputs/demos/ab-pnp"
+DEFAULT_SESSION = ROOT / "outputs/demos/ab-pnp-direct"
+ALIGNMENT_TOLERANCE = 1.0
 
 
 def read_json(path):
@@ -54,10 +56,19 @@ def arm_config(config, arm):
     }
 
 
-def capture_manifest(path, a, b, cameras, action_hz):
+def capture_manifest(path, a, b, cameras, action_hz, *, invert_joints=()):
     fps = min(camera["fps"] for camera in cameras.values())
     if type(action_hz) is not int or not 0 < action_hz <= fps:
         raise ValueError("采样频率必须为正整数，且不超过最慢的相机帧率")
+    capture_modes = {}
+    for name, camera in cameras.items():
+        mode = {key: camera[key] for key in ("width", "height", "fps")}
+        rotation = camera.get("rotation", 0) % 360
+        if rotation in (90, 270):
+            mode["width"], mode["height"] = mode["height"], mode["width"]
+        if rotation:
+            mode["rotation"] = rotation
+        capture_modes[name] = mode
     data = {
         "schema_version": 1,
         "policy_type": "fake",
@@ -77,11 +88,9 @@ def capture_manifest(path, a, b, cameras, action_hz):
         "leader_calibration_sha256": sha256(Path(b["calibration"])),
         "motion_verified": False,
         "compatibility_evidence": "Human-operated B leader and A follower",
-        "collection_mapping": "relative_scs215_counts_and_gripper_opening",
-        "capture_modes": {
-            name: {key: camera[key] for key in ("width", "height", "fps")}
-            for name, camera in cameras.items()
-        },
+        "collection_mapping": "direct_relative_scs215_counts_and_gripper_opening",
+        "leader_inverted_joints": list(invert_joints),
+        "capture_modes": capture_modes,
     }
     manifest = Manifest(path, data)
     manifest.validate()
@@ -91,7 +100,7 @@ def capture_manifest(path, a, b, cameras, action_hz):
 def setup_manifest(session, manifest):
     if session.exists():
         if Manifest.load(manifest.path).fingerprint != manifest.fingerprint:
-            raise ValueError("设备标定、相机尺寸或采样配置已改变，请另开一个录制目录")
+            raise ValueError("设备标定、跟随映射、相机尺寸或朝向、采样配置已改变，请另开一个录制目录")
         return manifest
     session.mkdir(parents=True)
     for bucket in ("episodes", "discarded"):
@@ -102,16 +111,24 @@ def setup_manifest(session, manifest):
     return manifest
 
 
-def follower_cameras(settings):
+def follower_cameras(settings, *, require_dual=False):
     from eai_robot.vision.capture.devices import list_devices
 
     specs = settings.get("cameras") or {"top": {"width": 640, "height": 480, "fps": 60}}
+    if require_dual and not {"top", "wrist"} <= specs.keys():
+        raise ValueError("双视角采集要求本机同时配置 [teleop.cameras.top] 和 [teleop.cameras.wrist]")
     devices = None
     result = {}
     for name, spec in specs.items():
         numbers = {key: spec.get(key, default) for key, default in (("width", 640), ("height", 480), ("fps", 60))}
         if any(type(value) is not int or value <= 0 for value in numbers.values()):
             raise ValueError(f"A 侧相机 {name} 的分辨率和帧率必须为正整数")
+        rotation = normalize_rotation(spec.get("rotation", 0))
+        if rotation in (90, 270):
+            # LeRobot's width and height describe the image after rotation.
+            numbers["width"], numbers["height"] = numbers["height"], numbers["width"]
+        if rotation:
+            numbers["rotation"] = -90 if rotation == 270 else rotation
         index = spec.get("index_or_path")
         if index is None:
             if devices is None:
@@ -122,7 +139,8 @@ def follower_cameras(settings):
             matches = [device for device in devices if wanted and device["name"] == wanted]
             if len(matches) == 1:
                 index = matches[0]["index"]
-                print(f"A 侧 {name}：{matches[0]['name']}（{index}）")
+                print(f"A 侧 {name}：{matches[0]['name']}（{index}），"
+                      f"写盘 {numbers['width']}×{numbers['height']}，顺时针 {rotation}°")
             else:
                 print(f"请选择 A 工位的 {name} 相机")
                 for device in devices:
@@ -153,6 +171,20 @@ def episodes(session, bucket):
         for path in sorted((session / bucket / split).iterdir()):
             if path.is_dir() and not path.is_symlink():
                 yield split, path
+
+
+def print_progress(session, role):
+    active = [path for split, path in episodes(session, "episodes") if split == role]
+    discarded = sum(split == role for split, _ in episodes(session, "discarded"))
+    saved = 0
+    for path in active:
+        try:
+            header = read_json(path / "episode.json")
+            saved += header["complete"] is True and header["outcome"] == "success"
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    print(f"{role} 进度 · 已录制 {len(active) + discarded} 条 · 已放弃 {discarded} 条"
+          f" · 已保存 {saved} 条 · 待处理 {len(active) - saved} 条", flush=True)
 
 
 def move_episode(session, episode_id, *, restore=False):
@@ -200,17 +232,60 @@ def keep_episode(path, manifest):
     print(f"已保留 {path.name}（{header['frames']} 帧）")
 
 
-def capture_episode(session, role, scene, task, leader, follower, manifest, budgets, read_key, *, recording):
+def capture_alignment(leader, follower, *, invert_joints=(), sleep=time.sleep):
+    import numpy as np
+
+    a, b = [], []
+    for index in range(4):
+        if index:
+            sleep(0.1)
+        b.append(leader_state(leader))
+        a.append(follower.feedback())
+    if max(np.ptp(a, axis=0).max(), np.ptp(b, axis=0).max()) > ALIGNMENT_TOLERANCE:
+        return None
+    return alignment(leader, follower, b[-1], a[-1], invert_joints=invert_joints)
+
+
+def capture_episode(session, role, scene, task, leader, follower, manifest, read_key, *, recording, reference):
+    episode_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
     journal = None
+    trace = None
     if recording:
-        episode_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
         path = session / "episodes" / role / episode_id
         journal = Journal(path, manifest, mode="demonstration", scene_id=scene)
+    else:
+        directory = session / "diagnostics"
+        directory.mkdir(exist_ok=True)
+        path = directory / f"follow-{episode_id}.jsonl"
+        trace = path.open("x", encoding="utf-8", buffering=1)
     complete = False
     error = None
+    timings = []
+
+    def log(event):
+        trace.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
+
+    def sample(row):
+        log({"event": "tick", **row})
+        if "a_feedback_at" in row:
+            start, write, verified, feedback_at = (row[key] for key in (
+                "b_read_started_at", "a_write_started_at", "a_verified_at", "a_feedback_at",
+            ))
+            desired, target, feedback = (row[key] for key in ("a_desired", "a_target", "a_feedback"))
+            gap = max(abs(a - b) for a, b in zip(desired, row["a_bounded"]))
+            tracking = max(abs(a - b) for a, b in zip(target, feedback))
+            timings.append((1000 * (write - start), 1000 * (verified - write),
+                            1000 * (feedback_at - start), gap, tracking))
+
     try:
+        if trace is not None:
+            print(f"逐轴日志：{path}", flush=True)
+            log({"event": "start", "joints": JOINTS, "action_hz": manifest.data["action_hz"],
+                 "a_reference": reference.a.tolist(), "b_reference": reference.b.tolist(),
+                 "scale": reference.scale.tolist(), "gripper_control": "contact_hold"})
         print("正在录制，s 停止本条" if recording else "正在试跟随，s 停止", flush=True)
-        follow(leader, follower, manifest, journal, budgets, task, read_key=read_key)
+        follow(leader, follower, manifest, journal, task, read_key=read_key,
+               reference=reference, on_sample=sample if not recording else None)
         complete = journal is None or journal.index >= 2
         if not complete:
             error = "本条至少需要两帧"
@@ -220,6 +295,17 @@ def capture_episode(session, role, scene, task, leader, follower, manifest, budg
     finally:
         if journal is not None:
             journal.close(complete=complete, error=error)
+        if trace is not None:
+            with trace:
+                log({"event": "end", "complete": complete, "error": error})
+    if timings:
+        import numpy as np
+
+        write, verify, total, gap, tracking = np.asarray(timings).T
+        print(f"试跟随 {len(timings)} 拍 · P95 B 读起到 A 写前 {np.percentile(write, 95):.1f} ms"
+              f" · 写入及回读 {np.percentile(verify, 95):.1f} ms"
+              f" · 含 A 反馈 {np.percentile(total, 95):.1f} ms")
+        print(f"最大行程裁剪量 {gap.max():.1f}，最大指令与反馈差 {tracking.max():.1f}（归一化单位）")
     return journal
 
 
@@ -260,7 +346,7 @@ def preview_recording(session, journal, manifest):
     preview(session, images)
 
 
-def operate(session, leader, follower, manifest, budgets, task, role, scene, read_key):
+def operate(session, leader, follower, manifest, task, role, scene, read_key):
     leader.connect()
     leader_state(leader)
     follower.connect()
@@ -273,19 +359,35 @@ def operate(session, leader, follower, manifest, budgets, task, role, scene, rea
             preview(session, follower.observe(task).images)
     leader_state(leader)
     follower.robot.enable_motion()
+    reference = None
+    invert_joints = manifest.data.get("leader_inverted_joints", ())
     try:
         while True:
-            print("就绪：r 开始录制，t 试跟随，q 退出。A 保持最后目标。", flush=True)
+            if reference is None:
+                print("A 保持。手动将 B 摆到与 A 对应的姿态及夹爪开度，保持不动并按 a 登记，q 退出。", flush=True)
+            else:
+                print("已登记对齐：t 试跟随，r 录制，a 重新对齐，q 退出。", flush=True)
             key = read_key()
             if key in {"q", "\x1b"}:
                 return
-            if key not in {"r", "t"}:
+            if key == "a":
+                reference = capture_alignment(leader, follower, invert_joints=invert_joints)
+                if reference is None:
+                    print("姿态仍在变化。托稳 B 后再按 a。", flush=True)
                 continue
-            journal = capture_episode(session, role, scene, task, leader, follower, manifest, budgets, read_key, recording=key == "r")
+            if key not in {"r", "t"} or reference is None:
+                continue
+            goal = reference.target(leader_state(leader))
+            if abs(goal - follower.feedback()).max() > ALIGNMENT_TOLERANCE:
+                print("B 的映射目标与 A 当前姿态不一致。请将 B 移回 A 对应的姿态，或重新按 a 登记。", flush=True)
+                continue
+            journal = capture_episode(session, role, scene, task, leader, follower, manifest,
+                                      read_key, recording=key == "r", reference=reference)
             if journal is None:
                 continue
             if journal.index < 2:
                 print("本条帧数不足。", flush=True)
+            print_progress(session, role)
             print(f"本条 {journal.index} 帧，A 保持最后目标。v 看本条，k 保留，d 废弃，q 退出。", flush=True)
             while True:
                 key = read_key()
@@ -295,6 +397,7 @@ def operate(session, leader, follower, manifest, budgets, task, role, scene, rea
                     preview_recording(session, journal, manifest)
                 if key == "d":
                     move_episode(session, journal.directory.name)
+                    print_progress(session, role)
                     break
                 if key == "k":
                     try:
@@ -302,6 +405,7 @@ def operate(session, leader, follower, manifest, budgets, task, role, scene, rea
                     except (OSError, ValueError) as exc:
                         print(f"无法保留：{exc}；可按 d 废弃。")
                     else:
+                        print_progress(session, role)
                         break
     except BaseException as exc:
         print(f"跟随已中止：{exc or type(exc).__name__}", file=sys.stderr, flush=True)
@@ -334,6 +438,37 @@ def require_serial_pair(a, b):
         raise ValueError("A 和 B 必须使用不同的串口")
 
 
+def probe_b(seconds):
+    config = load_config()
+    settings = config.get("teleop", {})
+    arm = arm_config(config, settings.get("leader", "arm_02"))
+    owner = HardwareOwner(None, arm)
+    joints = ("shoulder_lift", "elbow_flex", "gripper")
+    try:
+        owner.connect()
+        bus = owner.robot.bus
+        if any(bus.read("Torque_Enable", name, normalize=False, num_retry=0) for name in JOINTS):
+            raise RuntimeError("B 有舵机仍处于带扭矩状态，请先在上一会话退出释放")
+        print("B 零扭矩。依次轻摆 2 号、3 号和夹爪。每列显示原始计数 / 遥操输入。", flush=True)
+        for name in joints:
+            c = owner.robot.calibration[name]
+            print(f"{c.id} {name} 软件范围 {c.range_min}–{c.range_max}", flush=True)
+        print(" 秒  |    2 肩抬    |    3 肘      |    6 夹爪    | ID 1 电压", flush=True)
+        start = time.monotonic()
+        while (elapsed := time.monotonic() - start) < seconds:
+            raw = {}
+            for name in joints:
+                c = owner.robot.calibration[name]
+                raw[c.id] = bus.read("Present_Position", name, normalize=False, num_retry=0)
+            normalized = bus._normalize(raw)
+            voltage = bus.read("Present_Voltage", "shoulder_pan", normalize=False, num_retry=0)
+            cells = " | ".join(f"{count:4d}/{normalized[sid]:6.1f}" for sid, count in raw.items())
+            print(f"{elapsed:4.1f} | {cells} | {voltage / 10:.1f} V", flush=True)
+            time.sleep(0.2)
+    finally:
+        owner.close()
+
+
 def preflight(args):
     config = load_config()
     settings = config.get("teleop", {})
@@ -345,8 +480,8 @@ def preflight(args):
         print("仅检查文件与设备节点。两臂接好后，可加 --devices 验证只读采样。")
         return
     require_serial_pair(a, b)
-    a["cameras"] = follower_cameras(settings)
-    manifest = capture_manifest(Path("manifest.json"), a, b, a["cameras"], settings.get("action_hz", 15))
+    a["cameras"] = follower_cameras(settings, require_dual=getattr(args, "dual_camera", False))
+    manifest = capture_manifest(Path("manifest.json"), a, b, a["cameras"], getattr(args, "hz", None) or settings.get("action_hz", 15))
     budgets = Budgets(**settings.get("budgets", {}))
     leader, follower = HardwareOwner(None, b), HardwareOwner(manifest, a)
     with ExitStack() as devices:
@@ -371,16 +506,27 @@ def check_read_timing(leader, follower, manifest, budgets, *, clock=time.perf_co
     for index in range(10):
         started = clock()
         leader_state(leader)
-        observation = follower.observe("AB 只读采样检查")
+        observation, stale = fresh_observation(
+            follower, "AB 只读采样检查", manifest, camera_times,
+            until=started + period, wait=sleep, clock=clock,
+        )
+        if observation is None:
+            raise RuntimeError(f"A 侧 {stale} 相机在一个采样周期内未交付新帧")
         now = clock()
         observation.validate(manifest, now=now, max_age_s=budgets.max_observation_age_s,
                              max_skew_s=budgets.max_acquisition_skew_s)
-        check_camera_samples(observation, manifest, camera_times)
         camera_times = observation.camera_times
         times.append(now - started)
         if index < 9:
             sleep(max(0.0, period - times[-1]))
     return times
+
+
+def configured_inversions(settings):
+    names = settings.get("invert_joints", [])
+    if not isinstance(names, list) or any(name not in JOINTS for name in names):
+        raise ValueError("teleop.invert_joints 必须是有效关节名的列表")
+    return [joint for joint in JOINTS if joint in names]
 
 
 def record(args, session):
@@ -394,17 +540,23 @@ def record(args, session):
         raise ValueError("任务文字和场景名称不能为空")
     a, b = configured_pair(config, settings)
     require_serial_pair(a, b)
-    a["cameras"] = follower_cameras(settings)
-    manifest = capture_manifest(session / "manifest.json", a, b, a["cameras"], settings.get("action_hz", 15))
+    a["cameras"] = follower_cameras(settings, require_dual=getattr(args, "dual_camera", False))
+    invert_joints = configured_inversions(settings)
+    manifest = capture_manifest(
+        session / "manifest.json", a, b, a["cameras"], args.hz or settings.get("action_hz", 15),
+        invert_joints=invert_joints,
+    )
     manifest = setup_manifest(session, manifest)
-    budgets = Budgets(**settings.get("budgets", {}))
     print(f"B → A | A 侧相机：{', '.join(a['cameras'])} | {task} | {scene}")
     print(f"B（手动输入）：{b['port']}；A（执行）：{a['port']}")
+    if invert_joints:
+        print(f"本机跟随方向修正：{', '.join(invert_joints)}")
     leader = HardwareOwner(None, b)
     follower = HardwareOwner(manifest, a)
     with session_lock(session), single_keys() as read_key:
+        print_progress(session, args.split)
         try:
-            operate(session, leader, follower, manifest, budgets, task, args.split, scene, read_key)
+            operate(session, leader, follower, manifest, task, args.split, scene, read_key)
         finally:
             try:
                 follower.close()
@@ -422,13 +574,17 @@ def list_episodes(session):
                 print(f"{path.name}  {bucket}/{split}  {header.get('scene_id')}  {status}  {header.get('frames', 0)} samples{detail}")
             except (OSError, KeyError, ValueError) as exc:
                 print(f"{path.name}  {bucket}/{split}  unreadable: {exc}")
+    for role in SPLITS:
+        print_progress(session, role)
 
 
 def check(session, manifest, *, require_split=False):
     selected, problems = [], []
     for split, path in episodes(session, "episodes"):
         try:
-            report = validate_episode(path, manifest, demonstrations=True)
+            report = validate_episode(path, manifest, demonstrations=True, require_success=False)
+            if report["header"]["outcome"] != "success":
+                raise ValueError("通过数据校验，等待确认保留")
             scene = report["header"].get("scene_id")
             if not isinstance(scene, str) or not scene.strip():
                 raise ValueError("Missing scene ID")
@@ -484,7 +640,12 @@ def main(argv=None):
     capture.add_argument("--scene-id")
     capture.add_argument("--split", choices=SPLITS, default="train")
     preflight_parser = commands.add_parser("preflight", help="检查 A/B 配置和可选的只读采样")
+    for command in (capture, preflight_parser):
+        command.add_argument("--hz", type=int, help="覆盖本次 AB 控制频率，默认取本机配置")
+        command.add_argument("--dual-camera", action="store_true", help="要求同时配置顶视 top 和腕部 wrist")
     preflight_parser.add_argument("--devices", action="store_true", help="读取两臂和 A 工位相机，保持扭矩关闭")
+    probe = commands.add_parser("probe-b", help="零扭矩只读采样 B 的肩抬、肘和夹爪")
+    probe.add_argument("--seconds", type=int, default=15)
     commands.add_parser("list", help="List active and discarded episodes")
     commands.add_parser("check", help="Report episode errors and check the train/evaluation split")
     for name in ("keep", "discard", "restore"):
@@ -497,8 +658,15 @@ def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     args = parser.parse_args(argv or ["record"])
+    if getattr(args, "hz", None) is not None and args.hz <= 0:
+        parser.error("--hz 必须是正整数")
     session = args.session.resolve()
     try:
+        if args.command == "probe-b":
+            if args.seconds <= 0:
+                parser.error("--seconds 必须是正整数")
+            probe_b(args.seconds)
+            return 0
         if args.command == "preflight":
             preflight(args)
             return 0

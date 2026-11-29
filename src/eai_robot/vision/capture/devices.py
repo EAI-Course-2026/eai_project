@@ -1,10 +1,7 @@
 """Camera enumeration and OpenCV capture probing.
 
-On macOS the list is taken from the same AVFoundation call OpenCV's capture
-backend uses, so a listed index is the index OpenCV opens. ffmpeg's listing is
-a different table: it also reports Continuity "desk view" lenses that OpenCV
-refuses with "out device of bound", and its order is not OpenCV's.
-ffmpeg stays as the fallback where swift is absent.
+On macOS the list mirrors OpenCV's AVFoundation backend, including muxed
+devices and its unique-ID ordering. ffmpeg's listing uses different indices.
 
 Names are the selection key because indices shift when a camera is plugged,
 unplugged or handed over to another app, and a silent index fallback opens the
@@ -24,12 +21,14 @@ DEVICE_LIST_TIMEOUT_S = 8.0
 DEVICE_LIST_COMMAND = (
     "ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "",
 )
-# OpenCV's cap_avfoundation_mac.mm enumerates with devicesWithMediaType: and
-# indexes into that array, so the same call is the only table whose numbers
-# OpenCV will accept.
+# Match OpenCV 4.13.0's CvCaptureCAM::startCaptureDevice in cap_avfoundation_mac.mm.
 AVFOUNDATION_LISTING = """
 import AVFoundation
-for (i, d) in AVCaptureDevice.devices(for: .video).enumerated() {
+let devices = AVCaptureDevice.devices(for: .video) + AVCaptureDevice.devices(for: .muxed)
+let ordered = devices.sorted {
+    ($0.uniqueID as NSString).compare($1.uniqueID) == .orderedAscending
+}
+for (i, d) in ordered.enumerated() {
     print("\\(i)\\t\\(d.localizedName)\\t\\(d.uniqueID)")
 }
 """
@@ -92,11 +91,12 @@ def list_devices(timeout: float = DEVICE_LIST_TIMEOUT_S) -> list[dict]:
                 list(AVFOUNDATION_LIST_COMMAND), input=AVFOUNDATION_LISTING,
                 capture_output=True, text=True, timeout=timeout,
             )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-        else:
-            if result.returncode == 0:
-                return parse_avfoundation_listing(result.stdout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise CameraUnavailable(f"无法用 Swift 列出 AVFoundation 相机：{exc}") from exc
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            raise CameraUnavailable(f"Swift 无法列出 AVFoundation 相机：{detail}")
+        return parse_avfoundation_listing(result.stdout)
     try:
         result = subprocess.run(list(DEVICE_LIST_COMMAND), capture_output=True,
                                 text=True, timeout=timeout)

@@ -17,7 +17,7 @@ class Journal:
         self.stream = (self.directory / "frames.jsonl").open("x", encoding="utf-8")
         self.index = 0
 
-    def append(self, observation, *, requested=None, sent=None, feedback=None, feedback_at=None, rejection=None, leader_state=None, leader_at=None):
+    def append(self, observation, *, requested=None, sent=None, feedback=None, feedback_at=None, rejection=None, leader_state=None, leader_at=None, gripper=None, control_slot=None):
         observation.validate(self.manifest)
         requested = None if requested is None else vector(requested, bounded=False).tolist()
         if sent is not None and set(sent) != set(KEYS):
@@ -30,6 +30,10 @@ class Journal:
         if leader_state is not None:
             row["leader_state"] = vector(leader_state).tolist()
             row["leader_at"] = leader_at
+        if gripper is not None:
+            row["gripper"] = gripper
+        if control_slot is not None:
+            row["control_slot"] = control_slot
         self.stream.write(json.dumps(row, allow_nan=False) + "\n")
         self.stream.flush()
         self.index += 1
@@ -55,10 +59,12 @@ def validate_episode(directory, manifest, *, demonstrations=False, budgets=None,
         accepted = not require_success or header["outcome"] == "success"
         if not header["complete"] or header["mode"] != "demonstration" or not accepted:
             raise ValueError("Only complete, explicitly successful demonstrations are trainable")
+        max_gap = 2.0 / header["action_hz"]
     rows = [json.loads(line) for line in (directory / "frames.jsonl").read_text().splitlines()]
     if (not rows and not allow_empty) or (header["complete"] and header.get("frames") != len(rows)):
         raise ValueError("Empty or truncated episode")
     previous = None
+    previous_slot = None
     for index, row in enumerate(rows):
         if row["index"] != index or row["frame"] != f"frame-{index:06d}.npz":
             raise ValueError("Episode sequence/frame mismatch")
@@ -73,9 +79,20 @@ def validate_episode(directory, manifest, *, demonstrations=False, budgets=None,
                 raise ValueError("Demonstration requires actual sent action and subsequent feedback")
             vector(row["sent"])
             vector(row["feedback"])
-            if previous is not None and row["captured_at"] - previous > 2.0 / header["action_hz"]:
-                raise ValueError("Demonstration timing gap exceeds two action periods")
+            if previous is not None:
+                gap = row["captured_at"] - previous
+                limit = max_gap
+                slot = row.get("control_slot")
+                if type(slot) is int and type(previous_slot) is int and slot - previous_slot == 2:
+                    # An isolated skipped slot has a two-period gap plus capture jitter.
+                    limit = 2.5 / header["action_hz"]
+                if gap > limit:
+                    raise ValueError(
+                        f"Demonstration timing gap exceeds two action periods "
+                        f"(frames {index - 1}–{index}: {gap * 1000:.2f} ms > {limit * 1000:.2f} ms)"
+                    )
         previous = row["captured_at"]
+        previous_slot = row.get("control_slot")
         for field in ("requested", "sent", "feedback"):
             if row.get(field) is not None:
                 vector(row[field], bounded=field != "requested")
