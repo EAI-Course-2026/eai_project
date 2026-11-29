@@ -18,6 +18,7 @@ from eai_robot.applications.tools import demos
 from eai_robot.policy.contracts import JOINTS, KEYS, Manifest
 from eai_robot.policy.data.recording import Journal, validate_episode
 from eai_robot.policy.execution.leader_follower import follow, leader_state
+from eai_robot.policy.execution.runner import HardwareOwner
 from eai_robot.policy.execution.safety import Budgets
 from eai_robot.policy.observations import Observation
 
@@ -129,6 +130,25 @@ class ABTeleoperationTests(unittest.TestCase):
             leader_state(self.leader)
         self.leader.robot.bus.write.assert_not_called()
         self.leader.robot.enable_motion.assert_not_called()
+
+    def test_readonly_owner_connects_without_camera_config(self):
+        owner = HardwareOwner(None, {"port": "/dev/ab-test", "calibration": "unused.json"})
+        owner.lease = Mock()
+        fake_robot = Mock()
+        idle_port = SimpleNamespace(stdout="", returncode=1)
+        with (
+            patch("eai_robot.policy.execution.runner.subprocess.run", return_value=idle_port),
+            patch("fcntl.ioctl"),
+            patch("lerobot_robot_scs215.SCS215SO101Follower", return_value=fake_robot) as make_robot,
+        ):
+            owner.connect()
+            self.assertEqual(make_robot.call_args.args[0].cameras, {})
+            self.assertFalse(make_robot.call_args.args[0].enable_motion)
+            fake_robot.connect.assert_called_once_with()
+            fake_robot.enable_motion.assert_not_called()
+            owner.close()
+        fake_robot.disconnect.assert_called_once_with()
+        owner.lease.release.assert_called_once_with()
 
     def test_preflight_is_read_only_and_closes_both_devices(self):
         a, b = {"port": "a"}, {"port": "b"}

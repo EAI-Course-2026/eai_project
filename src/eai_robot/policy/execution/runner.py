@@ -73,9 +73,10 @@ class HardwareOwner:
         else:
             self.manifest.require_robot_semantics(calibration, motion=motion and not operator_collection)
             required = {s["source"] for s in self.manifest.data["cameras"].values()}
-        if set(self.config.get("cameras", {})) != required:
+        camera_configs = self.config.get("cameras", {})
+        if set(camera_configs) != required:
             raise ValueError("Hardware config must supply each distinct required real camera")
-        devices = [str(c["index_or_path"]) for c in self.config.get("cameras", {}).values()]
+        devices = [str(c["index_or_path"]) for c in camera_configs.values()]
         if len(set(devices)) != len(devices):
             raise ValueError("Duplicate physical camera device")
         self.lease.acquire()
@@ -89,7 +90,7 @@ class HardwareOwner:
                     raise RuntimeError("Cannot inspect existing serial ownership")
             from lerobot.cameras.opencv import OpenCVCameraConfig
             from lerobot_robot_scs215 import SCS215SO101Follower, SCS215SO101FollowerConfig
-            cameras = {name: OpenCVCameraConfig(**camera) for name, camera in self.config["cameras"].items()}
+            cameras = {name: OpenCVCameraConfig(**camera) for name, camera in camera_configs.items()}
             robot = SCS215SO101Follower(SCS215SO101FollowerConfig(port=self.config["port"], baudrate=self.config.get("baudrate", 1_000_000), calibration_path=calibration, cameras=cameras, enable_motion=False))
             self.robot = robot
             self.thread_id = threading.get_ident()
