@@ -135,7 +135,9 @@ def preview(index: int, label: str, args) -> int:
         print(f"无法打开 {label}，先不加 --preview 跑一次看诊断")
         return EXIT_FAILED
     window = f"camera {index} {label}"[:60]
-    print(f"预览 {label}；按 q 或 Esc 退出，按 s 存一帧")
+    print(f"预览 {label}；点一下预览窗口，按 r 顺时针转 90°，按 s 存一帧，"
+          "按 q 或 Esc 退出。也可回到终端按 Ctrl+C 退出。", flush=True)
+    rotation = args.rotate
     saved = 0
     try:
         while True:
@@ -143,7 +145,7 @@ def preview(index: int, label: str, args) -> int:
             if not ok or frame is None:
                 print("读帧中断（设备被拔掉或被其他程序抢占）")
                 return EXIT_FAILED
-            frame = apply_orientation(frame, args.rotate, args.mirror)
+            frame = apply_orientation(frame, rotation, args.mirror)
             try:
                 cv2.imshow(window, frame)
             except cv2.error as exc:
@@ -152,12 +154,17 @@ def preview(index: int, label: str, args) -> int:
             key = cv2.waitKey(1) & 0xFF
             if key in (27, ord("q")):
                 return EXIT_OK
-            if key == ord("s"):
+            if key == ord("r"):
+                rotation = (rotation + 90) % 360
+                print(f"预览方向：{describe(rotation, args.mirror)}", flush=True)
+            elif key == ord("s"):
                 saved += 1
                 target = snapshot_dir(args) / f"key-{saved}.jpg"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 cv2.imwrite(str(target), frame)
                 print(f"已保存：{target}")
+    except KeyboardInterrupt:
+        return 130
     finally:
         capture.release()
         cv2.destroyAllWindows()
@@ -204,7 +211,7 @@ def main(argv=None) -> int:
         devices = list_devices()
     except CameraUnavailable as exc:
         if args.index is None:
-            print(f"{exc}\n先装 ffmpeg 或改用 --index 指定序号")
+            print(f"{exc}\n修复枚举后重试，或用已通过实际画面核对的 --index 序号")
             return EXIT_FAILED
         devices = []
 
