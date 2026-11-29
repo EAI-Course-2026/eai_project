@@ -130,6 +130,41 @@ class ABTeleoperationTests(unittest.TestCase):
         self.leader.robot.bus.write.assert_not_called()
         self.leader.robot.enable_motion.assert_not_called()
 
+    def test_preflight_is_read_only_and_closes_both_devices(self):
+        a, b = {"port": "a"}, {"port": "b"}
+        camera = {"top": {"width": 32, "height": 32, "fps": 60, "index_or_path": 0}}
+        follower = Mock()
+        leader = Mock()
+        with (
+            patch.object(demos, "configured_pair", return_value=(a, b)),
+            patch.object(demos, "serial_present", return_value=True),
+            patch.object(demos, "require_serial_pair"),
+            patch.object(demos, "follower_cameras", return_value=camera),
+            patch.object(demos, "capture_manifest", return_value=self.manifest),
+            patch.object(demos, "HardwareOwner", side_effect=[leader, follower]) as owner,
+            patch.object(demos, "leader_state"),
+            patch.object(demos, "passive_state"),
+            patch.object(demos, "check_read_timing", return_value=[.01] * 10),
+            redirect_stdout(io.StringIO()),
+        ):
+            demos.preflight(SimpleNamespace(devices=False))
+            owner.assert_not_called()
+            demos.preflight(SimpleNamespace(devices=True))
+        for device in (leader, follower):
+            device.connect.assert_called_once_with()
+            device.close.assert_called_once_with()
+            device.send.assert_not_called()
+            device.robot.enable_motion.assert_not_called()
+
+    def test_preflight_rejects_duplicate_camera_frame(self):
+        frozen_observation = self.follower.observe("test")
+        with patch.object(demos, "leader_state"), patch.object(
+            self.follower, "observe", return_value=frozen_observation
+        ):
+            with self.assertRaisesRegex(RuntimeError, "停帧"):
+                demos.check_read_timing(self.leader, self.follower, self.manifest, Budgets(),
+                                        clock=self.clock, sleep=lambda _: None)
+
     def test_single_key_without_enter_and_terminal_restoration(self):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)

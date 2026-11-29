@@ -1,7 +1,7 @@
 """用 B 臂遥操 A 臂，录制和导出本地 LeRobot 数据集。"""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 import fcntl
 import json
@@ -14,12 +14,16 @@ import subprocess
 import termios
 import tty
 from tempfile import TemporaryDirectory
+import time
 import uuid
 
+from eai_robot.calibration.servo.results import load as load_calibration
 from eai_robot.config import ROOT, load_config
 from eai_robot.policy.contracts import JOINTS, UNITS, Manifest, installed_framework_sha, sha256
 from eai_robot.policy.data.recording import Journal, validate_episode
-from eai_robot.policy.execution.leader_follower import follow, leader_state
+from eai_robot.policy.execution.leader_follower import (
+    check_camera_samples, follow, leader_state, passive_state,
+)
 from eai_robot.policy.execution.runner import HardwareOwner
 from eai_robot.policy.execution.safety import Budgets
 
@@ -42,6 +46,7 @@ def arm_config(config, arm):
     calibration = ROOT / settings["calibration"]
     if not calibration.is_file():
         raise ValueError(f"{arm} 的标定文件不存在：{calibration}")
+    load_calibration(calibration)
     return {
         "port": settings.get("port") or "",
         "baudrate": settings.get("baudrate", 1_000_000),
@@ -49,7 +54,7 @@ def arm_config(config, arm):
     }
 
 
-def setup_manifest(session, a, b, cameras, action_hz):
+def capture_manifest(path, a, b, cameras, action_hz):
     fps = min(camera["fps"] for camera in cameras.values())
     if type(action_hz) is not int or not 0 < action_hz <= fps:
         raise ValueError("采样频率必须为正整数，且不超过最慢的相机帧率")
@@ -78,8 +83,12 @@ def setup_manifest(session, a, b, cameras, action_hz):
             for name, camera in cameras.items()
         },
     }
-    manifest = Manifest(session / "manifest.json", data)
+    manifest = Manifest(path, data)
     manifest.validate()
+    return manifest
+
+
+def setup_manifest(session, manifest):
     if session.exists():
         if Manifest.load(manifest.path).fingerprint != manifest.fingerprint:
             raise ValueError("设备标定、相机尺寸或采样配置已改变，请另开一个录制目录")
@@ -303,6 +312,77 @@ def operate(session, leader, follower, manifest, budgets, task, role, scene, rea
             pass
 
 
+def configured_pair(config, settings):
+    return (
+        arm_config(config, settings.get("follower", "arm_01")),
+        arm_config(config, settings.get("leader", "arm_02")),
+    )
+
+
+def serial_present(arm):
+    return bool(arm["port"] and Path(arm["port"]).is_char_device())
+
+
+def require_serial_pair(a, b):
+    for role, arm in (("A", a), ("B", b)):
+        if not serial_present(arm):
+            raise ValueError(f"未找到 {role} 臂串口，请接线并更新本机设备登记")
+    ports = [Path(arm["port"]).resolve() for arm in (a, b)]
+    # macOS exposes the same serial adapter as both a callout and a tty device.
+    device_names = {path.name.removeprefix("cu.").removeprefix("tty.") for path in ports}
+    if len(device_names) != 2 or ports[0].samefile(ports[1]):
+        raise ValueError("A 和 B 必须使用不同的串口")
+
+
+def preflight(args):
+    config = load_config()
+    settings = config.get("teleop", {})
+    a, b = configured_pair(config, settings)
+    for role, arm in (("A 执行臂", a), ("B 输入臂", b)):
+        serial = "存在" if serial_present(arm) else "未找到"
+        print(f"{role}：六轴标定格式有效，登记的串口节点{serial}")
+    if not args.devices:
+        print("仅检查文件与设备节点。两臂接好后，可加 --devices 验证只读采样。")
+        return
+    require_serial_pair(a, b)
+    a["cameras"] = follower_cameras(settings)
+    manifest = capture_manifest(Path("manifest.json"), a, b, a["cameras"], settings.get("action_hz", 15))
+    budgets = Budgets(**settings.get("budgets", {}))
+    leader, follower = HardwareOwner(None, b), HardwareOwner(manifest, a)
+    with ExitStack() as devices:
+        devices.callback(leader.close)
+        leader.connect()
+        leader_state(leader)
+        devices.callback(follower.close)
+        follower.connect()
+        passive_state(follower, "A")
+        elapsed = check_read_timing(leader, follower, manifest, budgets)
+        passive_state(follower, "A")
+    period_ms = 1000 / manifest.data["action_hz"]
+    print(f"A/B 只读采样：{len(elapsed)} 次，最长 {1000 * max(elapsed):.1f} ms，采样周期 {period_ms:.1f} ms。")
+    if max(elapsed) >= period_ms / 1000:
+        raise RuntimeError("只读采样曾超过一个周期，请检查相机和串口，或调低采样频率再测")
+    print("两臂保持零扭矩。此检查只覆盖读取，跟随方向和带动力时序需用 t 现场试跟随。")
+
+
+def check_read_timing(leader, follower, manifest, budgets, *, clock=time.perf_counter, sleep=time.sleep):
+    times, camera_times = [], {}
+    period = 1 / manifest.data["action_hz"]
+    for index in range(10):
+        started = clock()
+        leader_state(leader)
+        observation = follower.observe("AB 只读采样检查")
+        now = clock()
+        observation.validate(manifest, now=now, max_age_s=budgets.max_observation_age_s,
+                             max_skew_s=budgets.max_acquisition_skew_s)
+        check_camera_samples(observation, manifest, camera_times)
+        camera_times = observation.camera_times
+        times.append(now - started)
+        if index < 9:
+            sleep(max(0.0, period - times[-1]))
+    return times
+
+
 def record(args, session):
     if not sys.stdin.isatty():
         raise ValueError("请在终端直接启动录制")
@@ -312,18 +392,11 @@ def record(args, session):
     scene = (args.scene_id or settings.get("scene_id", "table-01")).strip()
     if not task or len(task) > 4096 or not scene:
         raise ValueError("任务文字和场景名称不能为空")
-    a = arm_config(config, settings.get("follower", "arm_01"))
-    b = arm_config(config, settings.get("leader", "arm_02"))
-    for role, arm in (("A", a), ("B", b)):
-        if not arm["port"] or not Path(arm["port"]).is_char_device():
-            raise ValueError(f"未找到 {role} 臂串口，请接线并更新本机设备登记")
-    ports = [Path(arm["port"]).resolve() for arm in (a, b)]
-    # macOS exposes the same serial adapter as both a callout and a tty device.
-    device_names = {path.name.removeprefix("cu.").removeprefix("tty.") for path in ports}
-    if len(device_names) != 2 or ports[0].samefile(ports[1]):
-        raise ValueError("A 和 B 必须使用不同的串口")
+    a, b = configured_pair(config, settings)
+    require_serial_pair(a, b)
     a["cameras"] = follower_cameras(settings)
-    manifest = setup_manifest(session, a, b, a["cameras"], settings.get("action_hz", 15))
+    manifest = capture_manifest(session / "manifest.json", a, b, a["cameras"], settings.get("action_hz", 15))
+    manifest = setup_manifest(session, manifest)
     budgets = Budgets(**settings.get("budgets", {}))
     print(f"B → A | A 侧相机：{', '.join(a['cameras'])} | {task} | {scene}")
     print(f"B（手动输入）：{b['port']}；A（执行）：{a['port']}")
@@ -410,6 +483,8 @@ def main(argv=None):
     capture.add_argument("--task")
     capture.add_argument("--scene-id")
     capture.add_argument("--split", choices=SPLITS, default="train")
+    preflight_parser = commands.add_parser("preflight", help="检查 A/B 配置和可选的只读采样")
+    preflight_parser.add_argument("--devices", action="store_true", help="读取两臂和 A 工位相机，保持扭矩关闭")
     commands.add_parser("list", help="List active and discarded episodes")
     commands.add_parser("check", help="Report episode errors and check the train/evaluation split")
     for name in ("keep", "discard", "restore"):
@@ -424,6 +499,9 @@ def main(argv=None):
     args = parser.parse_args(argv or ["record"])
     session = args.session.resolve()
     try:
+        if args.command == "preflight":
+            preflight(args)
+            return 0
         if args.command == "record":
             record(args, session)
             return 0

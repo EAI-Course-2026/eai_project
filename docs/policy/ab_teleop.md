@@ -28,6 +28,15 @@ fps = 60
 
 `[teleop.cameras.top]` 默认按 640×480 请求 60 fps，数据采样为 15 Hz。相机若无法提供该模式，按实际支持的尺寸和帧率更新本机配置。添加其它视角时，为各路使用独立的 `[teleop.cameras.<名称>]`。关节遥操和 RGB 采集无需 B 侧相机或手眼标定。
 
+## 接线检查
+
+```sh
+uv run --locked python scripts/demos.py preflight
+uv run --locked python scripts/demos.py preflight --devices
+```
+
+第一条只检查两份标定和登记的串口节点，设备未接时也可运行。第二条在接齐后用只读连接检查两臂保持零扭矩，并从 A 工位相机取十个采样点，报告读取是否超过采样周期。它不生成示范，也不发送动作。
+
 ## 单键操作
 
 | 状态 | 按键 |

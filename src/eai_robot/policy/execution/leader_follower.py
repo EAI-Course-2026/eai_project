@@ -12,24 +12,38 @@ class TeleoperationStopped(Exception):
     """The operator stopped before the next synchronous write."""
 
 
-def leader_state(owner):
+def passive_state(owner, role):
     owner._thread()
     if owner.robot.motion_enabled:
-        raise RuntimeError("B 臂必须以只读方式打开")
+        raise RuntimeError(f"{role} 臂必须以只读方式打开")
     raw = {}
     bus = owner.robot.bus
     for name in JOINTS:
         calibration = owner.robot.calibration[name]
         if bus.read("Torque_Enable", name, normalize=False, num_retry=0) != 0:
-            raise RuntimeError(f"B 臂 {name} 仍有扭矩")
+            raise RuntimeError(f"{role} 臂 {name} 仍有扭矩")
         if bus.read("Status", name, normalize=False, num_retry=0) != 0:
-            raise RuntimeError(f"B 臂 {name} 舵机报警")
+            raise RuntimeError(f"{role} 臂 {name} 舵机报警")
         count = bus.read("Present_Position", name, normalize=False, num_retry=0)
         if not calibration.range_min <= count <= calibration.range_max:
-            raise RuntimeError(f"B 臂 {name} 反馈 {count} 超出标定")
+            raise RuntimeError(f"{role} 臂 {name} 反馈 {count} 超出标定")
         raw[calibration.id] = count
     normalized = bus._normalize(raw)
     return vector([normalized[owner.robot.calibration[name].id] for name in JOINTS])
+
+
+def leader_state(owner):
+    return passive_state(owner, "B")
+
+
+def check_camera_samples(observation, manifest, previous):
+    for spec in manifest.data["cameras"].values():
+        source = spec["source"]
+        _, height, width = spec["shape"]
+        if observation.images[source].shape != (height, width, 3):
+            raise RuntimeError(f"A 侧 {source} 相机实际尺寸与配置不同")
+        if observation.camera_times[source] <= previous.get(source, float("-inf")):
+            raise RuntimeError(f"A 侧 {source} 相机停帧")
 
 
 def follow(leader, follower, manifest, journal, budgets, task, *, read_key, duration_s=60,
@@ -68,13 +82,7 @@ def follow(leader, follower, manifest, journal, budgets, task, *, read_key, dura
             observation = follower.observe(task)
             ticket = gate.request(observation)
             if journal is not None:
-                for spec in manifest.data["cameras"].values():
-                    source = spec["source"]
-                    _, height, width = spec["shape"]
-                    if observation.images[source].shape != (height, width, 3):
-                        raise RuntimeError(f"A 侧 {source} 相机实际尺寸与配置不同")
-                    if observation.camera_times[source] <= camera_times.get(source, float("-inf")):
-                        raise RuntimeError(f"A 侧 {source} 相机停帧，停止录制")
+                check_camera_samples(observation, manifest, camera_times)
                 camera_times = observation.camera_times
             input_started = clock()
             b_state = leader_state(leader)
