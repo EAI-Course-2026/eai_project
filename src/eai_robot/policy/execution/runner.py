@@ -50,7 +50,10 @@ class PortLease:
 class HardwareOwner:
     def __init__(self, manifest, hardware_config):
         self.manifest = manifest
-        self.config = json.loads(Path(hardware_config).read_text())
+        if isinstance(hardware_config, dict):
+            self.config = dict(hardware_config)
+        else:
+            self.config = json.loads(Path(hardware_config).read_text())
         self.robot = None
         self.thread_id = None
         self.lease = PortLease(self.config["port"])
@@ -63,11 +66,16 @@ class HardwareOwner:
         if self.robot is not None:
             raise RuntimeError("Already connected")
         calibration = Path(self.config["calibration"])
-        self.manifest.require_robot_semantics(calibration, motion=motion and not operator_collection)
-        required = {s["source"] for s in self.manifest.data["cameras"].values()}
+        if self.manifest is None:
+            if motion:
+                raise ValueError("A read-only leader cannot enable motion")
+            required = set()
+        else:
+            self.manifest.require_robot_semantics(calibration, motion=motion and not operator_collection)
+            required = {s["source"] for s in self.manifest.data["cameras"].values()}
         if set(self.config.get("cameras", {})) != required:
             raise ValueError("Hardware config must supply each distinct required real camera")
-        devices = [str(c["index_or_path"]) for c in self.config["cameras"].values()]
+        devices = [str(c["index_or_path"]) for c in self.config.get("cameras", {}).values()]
         if len(set(devices)) != len(devices):
             raise ValueError("Duplicate physical camera device")
         self.lease.acquire()

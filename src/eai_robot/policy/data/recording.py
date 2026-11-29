@@ -17,7 +17,7 @@ class Journal:
         self.stream = (self.directory / "frames.jsonl").open("x", encoding="utf-8")
         self.index = 0
 
-    def append(self, observation, *, requested=None, sent=None, feedback=None, feedback_at=None, rejection=None):
+    def append(self, observation, *, requested=None, sent=None, feedback=None, feedback_at=None, rejection=None, leader_state=None, leader_at=None):
         observation.validate(self.manifest)
         requested = None if requested is None else vector(requested, bounded=False).tolist()
         if sent is not None and set(sent) != set(KEYS):
@@ -27,27 +27,34 @@ class Journal:
         filename = f"frame-{self.index:06d}.npz"
         np.savez_compressed(self.directory / filename, state=observation.state, **observation.images)
         row = {"index": self.index, "frame": filename, "task": observation.task, "captured_at": observation.captured_at, "completed_at": observation.completed_at, "camera_times": observation.camera_times, "requested": requested, "sent": sent, "feedback": feedback, "feedback_at": feedback_at, "rejection": rejection}
+        if leader_state is not None:
+            row["leader_state"] = vector(leader_state).tolist()
+            row["leader_at"] = leader_at
         self.stream.write(json.dumps(row, allow_nan=False) + "\n")
         self.stream.flush()
         self.index += 1
 
-    def close(self, *, complete=False, outcome="unlabeled"):
+    def close(self, *, complete=False, outcome="unlabeled", error=None):
         self.stream.close()
         path = self.directory / "episode.json"
         header = json.loads(path.read_text())
         header.update(complete=complete, outcome=outcome, frames=self.index)
+        if error is not None:
+            header["error"] = error
         path.write_text(json.dumps(header, indent=2) + "\n")
 
 
-def validate_episode(directory, manifest, *, demonstrations=False, budgets=None, allow_empty=False):
+def validate_episode(directory, manifest, *, demonstrations=False, budgets=None, allow_empty=False, require_success=True):
     from eai_robot.policy.execution.safety import Budgets
     budgets = budgets or Budgets()
     directory = Path(directory)
     header = json.loads((directory / "episode.json").read_text())
     if header["manifest_fingerprint"] != manifest.fingerprint or header["action_hz"] != manifest.data["action_hz"]:
         raise ValueError("Episode model/frequency mismatch")
-    if demonstrations and (not header["complete"] or header["mode"] != "demonstration" or header["outcome"] != "success"):
-        raise ValueError("Only complete, explicitly successful demonstrations are trainable")
+    if demonstrations:
+        accepted = not require_success or header["outcome"] == "success"
+        if not header["complete"] or header["mode"] != "demonstration" or not accepted:
+            raise ValueError("Only complete, explicitly successful demonstrations are trainable")
     rows = [json.loads(line) for line in (directory / "frames.jsonl").read_text().splitlines()]
     if (not rows and not allow_empty) or (header["complete"] and header.get("frames") != len(rows)):
         raise ValueError("Empty or truncated episode")
