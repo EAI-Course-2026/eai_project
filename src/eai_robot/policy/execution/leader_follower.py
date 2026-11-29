@@ -4,6 +4,7 @@ import time
 
 import numpy as np
 
+from eai_robot.calibration.servo.results import feedback_in_range
 from eai_robot.policy.contracts import JOINTS, vector
 from eai_robot.policy.execution.safety import Gate
 
@@ -25,7 +26,7 @@ def passive_state(owner, role):
         if bus.read("Status", name, normalize=False, num_retry=0) != 0:
             raise RuntimeError(f"{role} 臂 {name} 舵机报警")
         count = bus.read("Present_Position", name, normalize=False, num_retry=0)
-        if not calibration.range_min <= count <= calibration.range_max:
+        if not feedback_in_range(count, calibration.range_min, calibration.range_max):
             raise RuntimeError(f"{role} 臂 {name} 反馈 {count} 超出标定")
         raw[calibration.id] = count
     normalized = bus._normalize(raw)

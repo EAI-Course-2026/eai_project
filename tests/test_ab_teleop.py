@@ -17,7 +17,7 @@ import numpy as np
 from eai_robot.applications.tools import demos
 from eai_robot.policy.contracts import JOINTS, KEYS, Manifest
 from eai_robot.policy.data.recording import Journal, validate_episode
-from eai_robot.policy.execution.leader_follower import follow, leader_state
+from eai_robot.policy.execution.leader_follower import follow, leader_state, passive_state
 from eai_robot.policy.execution.runner import HardwareOwner
 from eai_robot.policy.execution.safety import Budgets
 from eai_robot.policy.observations import Observation
@@ -130,6 +130,31 @@ class ABTeleoperationTests(unittest.TestCase):
             leader_state(self.leader)
         self.leader.robot.bus.write.assert_not_called()
         self.leader.robot.enable_motion.assert_not_called()
+
+    def test_passive_feedback_uses_existing_encoder_tolerance(self):
+        robot = self.leader.robot
+        robot.motion_enabled = False
+        for motor_id, calibration in enumerate(robot.calibration.values(), start=1):
+            calibration.id = motor_id
+            calibration.range_min = 60
+            calibration.range_max = 740
+
+        position = 0
+
+        def read(register, name, **kwargs):
+            return position if register == "Present_Position" else 0
+
+        robot.bus.read.side_effect = read
+        robot.bus._normalize.return_value = dict.fromkeys(range(1, 7), 0.0)
+        for position in (57, 743):
+            with self.subTest(position=position):
+                np.testing.assert_array_equal(passive_state(self.leader, "A"), np.zeros(6))
+                robot.bus._normalize.assert_called_with(dict.fromkeys(range(1, 7), position))
+        for position in (56, 744):
+            with self.subTest(position=position):
+                with self.assertRaisesRegex(RuntimeError, "超出标定"):
+                    leader_state(self.leader)
+        robot.bus.write.assert_not_called()
 
     def test_readonly_owner_connects_without_camera_config(self):
         owner = HardwareOwner(None, {"port": "/dev/ab-test", "calibration": "unused.json"})
