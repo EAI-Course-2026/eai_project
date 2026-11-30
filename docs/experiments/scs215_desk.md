@@ -43,6 +43,38 @@ uv run --locked python scripts/arm_desk.py
 
 ## 相机预览
 
+### 两路或三路同屏
+
+用 `camera_probe.py --list` 核对设备名称，再把它们交给同屏预览脚本。
+腕部和顶视用两路。双臂有两个腕部相机时，再加入第三路。
+
+```sh
+uv run --locked python scripts/camera_preview.py \
+  --camera '腕部=腕部设备名' --camera '顶视=顶视设备名'
+```
+
+每路显示实际分辨率、读帧率、帧龄、旋转角度和故障状态。点击画面或按数字选中一路，
+按 `R` 顺时针旋转 90°。按 `Esc` 或关闭窗口退出，录制前先关闭预览以释放相机。
+
+常用组合可写入本机 `configs/hardware.local.toml`，然后直接运行
+`uv run --locked python scripts/camera_preview.py`。
+
+```toml
+[[camera_preview.views]]
+label = "腕部"
+device = "腕部设备名"
+rotation = 180
+
+[[camera_preview.views]]
+label = "顶视"
+device = "顶视设备名"
+```
+
+两台相机同名时，逐台核对画面后用 `index = N` 代替该路的 `device`，或用
+`--camera '腕部 A=#N'` 显式指定序号。重新插拔后再次核对序号。
+
+### 上位机单路预览
+
 左侧「相机预览」用 OpenCV 抓帧并把 MJPEG 推到页面。它不打开串口、不上扭矩，未连接机械臂也能用。
 
 页面之前反复失败的原因不在代码，而在权限：抓帧要求运行进程的宿主 App 被 macOS 授权，而设备枚举不需要授权，所以「能看到相机名字、一启动就报无法打开」是权限被拒的典型形状。先用命令行把设备、权限、占用三件事分开确认：
