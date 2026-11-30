@@ -154,6 +154,8 @@ uv run --locked python scripts/policy.py run \
 
 ## 人工示范、导出与训练
 
+两支机械臂主从采集见 [B 臂遥操 A 臂与录制](ab_teleop.md)。
+
 只有 follower 时，可用 `record-demo` 进行关节键盘采集。不是现有 Cartesian 键盘或 GUI
 的旁路 recorder，也不要求购买 leader。它复用唯一 Robot 与动作门禁；键盘线程仅更新
 意图，实际 I/O 在硬件线程。按键租期 300 ms，不续期即清除方向；可能需要重复按键。
