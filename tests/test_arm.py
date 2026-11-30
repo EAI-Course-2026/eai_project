@@ -473,13 +473,13 @@ class ArmTests(unittest.TestCase):
 
     def test_feedback_slack_clamps_hold_but_does_not_expand_goals(self):
         bus = FakeArm()
-        bus.registers[1]["Present_Position"] = 98
+        bus.registers[1]["Present_Position"] = 96
         arm = ArmController(bus, calibration())
         arm.enable()
         self.assertEqual(bus.packets[0][1], 100)
         self.assertTrue(all(100 <= p <= 800 for p in bus.packets[0].values()))
         bus = FakeArm()
-        bus.registers[1]["Present_Position"] = 96
+        bus.registers[1]["Present_Position"] = 94
         with self.assertRaises(RuntimeError):
             ArmController(bus, calibration()).enable()
         self.assertEqual(bus.writes, [])

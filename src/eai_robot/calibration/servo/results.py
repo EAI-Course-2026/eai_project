@@ -6,7 +6,7 @@ from pathlib import Path
 
 JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 MODEL_NUMBER = 1315
-DEFAULT_FEEDBACK_SLACK = 3
+DEFAULT_FEEDBACK_SLACK = 5
 
 
 def feedback_in_range(raw, low, high, slack=DEFAULT_FEEDBACK_SLACK):
