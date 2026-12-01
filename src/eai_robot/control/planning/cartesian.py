@@ -3,6 +3,7 @@ from eai_robot.config import ROOT
 import math
 import numpy as np
 
+from eai_robot.calibration.servo.results import feedback_in_range
 from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper
 from eai_robot.control.kinematics.urdf_fk import URDFFK
 from eai_robot.control.kinematics.position_ik import DampedLeastSquaresIK
@@ -39,9 +40,9 @@ class DeskCartesian:
     def angles(self, raw):
         for name in ARM_JOINT_NAMES:
             c = self.calibration[name]
-            if not c.range_min <= raw[c.id] <= c.range_max:
+            if not feedback_in_range(raw[c.id], c.range_min, c.range_max):
                 raise ValueError(f'{name} 反馈 {raw[c.id]} 超出标定范围')
-        return np.array([self.mapper.raw_to_urdf_degrees(n, raw[self.calibration[n].id], clip=False)
+        return np.array([self.mapper.raw_to_urdf_degrees(n, raw[self.calibration[n].id])
                          for n in ARM_JOINT_NAMES])
 
     def pose(self, raw):
@@ -50,13 +51,14 @@ class DeskCartesian:
                 'rotation': transform[:3, :3].tolist()}
 
     def raw_targets(self, angles, previous):
-        result = dict(previous)  # In particular, preserve the independent gripper.
+        result = {c.id: max(c.range_min, min(c.range_max, previous[c.id]))
+                  for c in self.calibration.values()}
         for name, angle in zip(ARM_JOINT_NAMES, angles, strict=True):
             c = self.calibration[name]
             normalized = self.mapper.urdf_degrees_to_normalized(name, float(angle), clip=False)
             raw = c.position((normalized + 100) / 200)
             low, high = c.bounds(self.margin)
-            old = previous[c.id]
+            old = result[c.id]
             inward = c.range_min <= old < low and old <= raw <= high or high < old <= c.range_max and low <= raw <= old
             if not c.range_min <= raw <= c.range_max or not (low <= raw <= high or inward):
                 raise ValueError(f'{name} 接近关节端点；请反向移动或用关节控制调整姿态')
@@ -70,7 +72,7 @@ class DeskCartesian:
         for i, name in enumerate(ARM_JOINT_NAMES):
             c = self.calibration[name]
             angles = [self.mapper.raw_to_urdf_degrees(name, r, clip=False) for r in c.bounds(self.margin)]
-            here = self.mapper.raw_to_urdf_degrees(name, start[c.id], clip=False)
+            here = self.mapper.raw_to_urdf_degrees(name, start[c.id])
             ik.lower_deg[i] = min(*angles, here)
             ik.upper_deg[i] = max(*angles, here)
         return CartesianLinePlanner(self.fk, ik, max_cartesian_step_m=velocity * PERIOD / 1000,

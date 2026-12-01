@@ -93,6 +93,21 @@ class Steps3To5Test(unittest.TestCase):
                     5.0,
                 )
 
+    def test_differential_jog_makes_progress_at_elbow_limit(self) -> None:
+        ik = DampedLeastSquaresIK(self.fk, tolerance_m=0.00015, joint_margin_deg=2.0)
+        seed = np.array([18.9909738, 63.7903953, ik.upper_deg[2], 35.9807849, -145.882771])
+        start = self.fk.forward_kinematics(seed)[:3, 3]
+        displacement = np.array([-0.00075, 0.0, 0.0])
+
+        step = ik.differential_step(seed, displacement, max_joint_step_deg=5.0)
+
+        self.assertTrue(step.success, step.message)
+        self.assertLess(step.achieved_position[0], start[0] - 0.0003)
+        self.assertLess(step.position_error_m, np.linalg.norm(displacement))
+        self.assertTrue(np.all(step.joint_degrees >= ik.lower_deg - 1e-9))
+        self.assertTrue(np.all(step.joint_degrees <= ik.upper_deg + 1e-9))
+        self.assertLessEqual(np.max(np.abs(step.joint_degrees - seed)), 5.0)
+
 
 if __name__ == "__main__":
     unittest.main()

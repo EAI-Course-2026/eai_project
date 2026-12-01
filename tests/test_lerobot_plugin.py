@@ -83,15 +83,31 @@ class PluginTests(unittest.TestCase):
                 max_joint_step_deg=5,
                 joint_margin_deg=2,
                 max_tracking_error_deg=12,
+                ramp_s=0,
+                gripper_speed_pct_s=30,
+                gripper_reversed=False,
             ),
         )()
 
     def test_keyboard_does_not_seed_goals_before_robot_preflight(self):
         hardware = SimulatedArm()
+        elbow_endpoint = hardware.calibration["elbow_flex"].range_max
+        hardware.positions["elbow_flex"] = elbow_endpoint + 1
         state = keyboard_controller.KeyboardState()
-        state.quit_requested.set()
-        state.emergency_requested.set()
         enable = SCS215SO101Follower.enable_motion
+        args = self.keyboard_args()
+        args.speed_mm_s = 15
+        trace = io.StringIO()
+
+        keys = iter(({"w", "o"}, {"w"}, {"w"}, {"w"}, {"c"}, {"o", "c"}, set(), set()))
+
+        def press_then_release():
+            pressed = next(keys, None)
+            if pressed is None:
+                state.quit_requested.set()
+                state.emergency_requested.set()
+                return set()
+            return pressed
 
         def checked_enable(robot, motors):
             self.assertEqual(hardware.writes, [])
@@ -105,15 +121,82 @@ class PluginTests(unittest.TestCase):
                 autospec=True,
                 side_effect=checked_enable,
             ),
+            patch.object(state, "snapshot", side_effect=press_then_release),
             patch.object(keyboard_controller, "KeyboardState", return_value=state),
             patch.object(keyboard_controller, "keyboard", Mock()),
             patch("builtins.input", return_value="START KEYBOARD CONTROL"),
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(
-                keyboard_controller.run_controller(self.keyboard_args()), 0
+                keyboard_controller.run_controller(args, trace), 0
             )
-        self.assertEqual(sum(r == "Goal_Position" for r, _, _ in hardware.writes), 5)
+        elbow_goals = [value for register, joint, value in hardware.writes
+                       if register == "Goal_Position" and joint == "elbow_flex"]
+        self.assertEqual(elbow_goals[0], elbow_endpoint)
+        self.assertEqual(elbow_goals, sorted(elbow_goals, reverse=True))
+        self.assertEqual(set(hardware.torque.values()), {0})
+        start, *ticks = map(json.loads, trace.getvalue().splitlines())
+        tick, *_, last_move = [row for row in ticks if row["sent"]]
+        self.assertEqual(start["pre_enable_position_counts"]["elbow_flex"], elbow_endpoint + 1)
+        self.assertEqual(start["position_counts"]["elbow_flex"], elbow_endpoint)
+        self.assertEqual(tick["keys"], ["o", "w"])
+        self.assertEqual(last_move["goal_counts"]["elbow_flex"], elbow_goals[-1])
+        self.assertGreater(last_move["goal_tcp_mm"][0], start["goal_tcp_mm"][0])
+        self.assertEqual(tick["pre_send_goal_counts"]["elbow_flex"], elbow_endpoint)
+        self.assertEqual(tick["pre_send_position_counts"]["elbow_flex"], elbow_endpoint)
+        self.assertTrue(tick["sent"])
+        gripper = start["goal_counts"]["gripper"]
+        self.assertGreater(tick["goal_counts"]["gripper"], gripper)
+        close, = [row for row in ticks if row["keys"] == ["c"]]
+        self.assertLess(close["goal_counts"]["gripper"], tick["goal_counts"]["gripper"])
+        self.assertEqual(close["gripper_feedback"]["voltage_v"], 7.4)
+        self.assertEqual(close["gripper_feedback"]["load_raw"], 0)
+        self.assertEqual(close["goal_tcp_mm"], ticks[3]["goal_tcp_mm"])
+        both, = [row for row in ticks if row["keys"] == ["c", "o"]]
+        self.assertFalse(both["sent"])
+        idle = [row for row in ticks if not row["keys"]]
+        self.assertEqual(len(idle), 3)
+        self.assertTrue(all(not row["sent"] and not row["keys"] for row in idle))
+
+    def test_keyboard_rechecks_feedback_tolerance_after_confirmation(self):
+        hardware = SimulatedArm()
+        elbow_endpoint = hardware.calibration["elbow_flex"].range_max
+        hardware.positions["elbow_flex"] = elbow_endpoint + 5
+
+        def confirm(_prompt):
+            hardware.positions["elbow_flex"] = elbow_endpoint + 6
+            return "START KEYBOARD CONTROL"
+
+        with hardware.active(), patch("builtins.input", side_effect=confirm), \
+             redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "exceeds calibration tolerance.*elbow_flex=778"):
+                keyboard_controller.run_controller(self.keyboard_args())
+        self.assertEqual(hardware.writes, [])
+        self.assertEqual(set(hardware.torque.values()), {0})
+
+    def test_keyboard_can_open_a_reversed_gripper_without_moving_the_arm(self):
+        hardware = SimulatedArm()
+        initial = dict(hardware.positions)
+        state = keyboard_controller.KeyboardState()
+        args = self.keyboard_args()
+        args.gripper_reversed = True
+
+        def press_open():
+            state.quit_requested.set()
+            return {"o"}
+
+        with (
+            hardware.active(),
+            patch.object(state, "snapshot", side_effect=press_open),
+            patch.object(keyboard_controller, "KeyboardState", return_value=state),
+            patch.object(keyboard_controller, "keyboard", Mock()),
+            patch("builtins.input", side_effect=["START KEYBOARD CONTROL", ""]),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(keyboard_controller.run_controller(args), 0)
+        self.assertLess(hardware.positions["gripper"], initial["gripper"])
+        self.assertEqual({n: hardware.positions[n] for n in JOINTS[:-1]},
+                         {n: initial[n] for n in JOINTS[:-1]})
         self.assertEqual(set(hardware.torque.values()), {0})
 
     def test_keyboard_rejects_existing_torque_without_writes_or_release(self):
@@ -437,7 +520,7 @@ assert not robot.is_connected
         with hardware.active():
             robot = make_robot_from_config(self.config())
             robot.connect()
-            hardware.positions["shoulder_lift"] = 56
+            hardware.positions["shoulder_lift"] = hardware.calibration["shoulder_lift"].range_min - 6
             with self.assertRaisesRegex(RuntimeError, "observation outside"):
                 robot.get_observation()
             robot.disconnect()

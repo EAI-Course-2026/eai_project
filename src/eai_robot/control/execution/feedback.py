@@ -55,10 +55,11 @@ def ensure_execution_start_is_safe(q_degrees: np.ndarray, margin_deg: float = 2.
     for name, value in zip(ARM_JOINT_NAMES, q_degrees, strict=True):
         limit = URDF_LIMITS[name]
         if value <= limit.lower_deg + margin_deg or value >= limit.upper_deg - margin_deg:
-            unsafe.append(f"{name}={value:.2f} deg")
+            unsafe.append(f"{name}={value:.2f} deg (limits {limit.lower_deg:.2f}..{limit.upper_deg:.2f} deg)")
     if unsafe:
         raise RuntimeError(
-            "Refusing execution because the start pose is within 2 degrees of a joint limit: "
+            f"Refusing execution: start pose must be more than {margin_deg:g} degrees "
+            "inside each joint limit. "
             + ", ".join(unsafe)
         )
 

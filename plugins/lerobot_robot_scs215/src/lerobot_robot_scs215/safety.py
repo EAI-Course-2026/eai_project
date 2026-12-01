@@ -9,7 +9,7 @@ JOINTS = (
     "gripper",
 )
 MODEL_NUMBER = 1315
-DEFAULT_FEEDBACK_SLACK = 3
+DEFAULT_FEEDBACK_SLACK = 5
 
 
 def feedback_in_range(raw, low, high, slack=DEFAULT_FEEDBACK_SLACK):

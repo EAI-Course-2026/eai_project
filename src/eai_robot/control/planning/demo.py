@@ -3,11 +3,11 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 from eai_robot.config import ROOT
-from eai_robot.calibration.servo.results import JOINTS, DEFAULT_FEEDBACK_SLACK
+from eai_robot.calibration.servo.results import JOINTS
 
 DEFAULT_HOME = ROOT / 'configs/demo_home.json'
 # Match ArmController.feedback_slack for torque-off gravity drift at the entry boundary.
-START_FEEDBACK_SLACK = DEFAULT_FEEDBACK_SLACK
+START_FEEDBACK_SLACK = 3  # Fixed demo start envelope.
 # Fixed offsets from the saved home, never from the current measured pose.
 # Grip excursions total 310 counts on this arm, with 1.2 s photographic dwell.
 PROFILES = {
