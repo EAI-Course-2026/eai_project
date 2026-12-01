@@ -97,7 +97,11 @@ ArUco 视觉伺服可用 `uv run --locked eai-course visual-servo --image PATH_T
 下一阶段见[精细伺服计划](docs/experiments/visual_servo_precision.md)。
 离线复盘使用 `scripts/summarize_visual_servo.py --log LOG --output-dir OUTPUT`，不访问设备。
 
-终端键盘控制使用 `uv run --locked eai-course keyboard --port PORT --speed-mm-s 15`，明确确认后才会开始运动。图形上位机必须先断开连接。标准命令 `lerobot-calibrate`、`lerobot-teleoperate`、`lerobot-record` 使用 `--robot.type=scs215_so101_follower`；实际运动还需要设置 `--robot.enable_motion=true`。完整示例见[插件指南](docs/lerobot_plugin.md)。
+终端键盘控制使用 `uv run --locked eai-course keyboard --port PORT`，默认请求末端速度 50 mm/s，可用 `--speed-mm-s` 调整。明确确认后才会开始运动，图形上位机必须先断开连接。标准命令 `lerobot-calibrate`、`lerobot-teleoperate`、`lerobot-record` 使用 `--robot.type=scs215_so101_follower`；实际运动还需要设置 `--robot.enable_motion=true`。完整示例见[插件指南](docs/lerobot_plugin.md)。
+
+键盘控制默认在起步和换向时用 0.15 秒加速，可用 `--ramp-s` 调整。运动中复用命令下发前的编码器读数，按跟随误差调整末端速度和关节分配。采样可加 `--trace outputs/keyboard/SESSION.jsonl`，记录按键、目标刻度和反馈。
+
+按住 `C` 闭合夹爪。检测到接触后，状态栏显示 `HOLD` 并保持夹持。按住 `O` 张开并解除保持。夹爪可以和 XYZ 按键同时操作，默认速度为每秒 30% 标定行程。采样时同时记录夹爪的负载与电压。若实物装配的开合方向相反，启动时加 `--gripper-reversed`。
 
 语音命令调度默认处于演练模式，只进行白名单解析、姿态规划和 `stop` 抢占，不打开串口：
 

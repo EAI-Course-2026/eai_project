@@ -22,7 +22,7 @@ MODEL_NUMBER, LOCK, TORQUE = 3, 48, 40
 MIN_LIMIT, MAX_LIMIT = 9, 11
 SERVO_ID, GOAL, RUNNING_TIME, GOAL_VELOCITY = 5, 42, 44, 46
 BAUD_RATE, RESPONSE_LEVEL = 6, 8
-PRESENT_POSITION, STATUS = 56, 65
+PRESENT_POSITION, PRESENT_LOAD, PRESENT_VOLTAGE, STATUS = 56, 60, 62, 65
 REGISTER_NAMES = {
     MODEL_NUMBER: "Model_Number", SERVO_ID: "ID", BAUD_RATE: "Baud_Rate",
     RESPONSE_LEVEL: "Response_Status_Level", MIN_LIMIT: "Min_Position_Limit",
@@ -116,6 +116,10 @@ class SimulatedArm:
             data = b"\x00\x00"
         elif address == PRESENT_POSITION:
             data = self.positions[joint].to_bytes(2, "big")
+        elif address == PRESENT_LOAD:
+            data = b"\x00\x00"
+        elif address == PRESENT_VOLTAGE:
+            data = bytes([74])
         elif address == STATUS:
             data = bytes([self.status[joint]])
         else:

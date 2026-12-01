@@ -54,6 +54,54 @@ class DampedLeastSquaresIK:
         if np.any(self.lower_deg >= self.upper_deg):
             raise ValueError("joint_margin_deg leaves an empty joint range")
 
+    def differential_step(
+        self, seed_degrees, displacement_m, max_joint_step_deg, *,
+        joint_weights=None, preferred_step_deg=None,
+    ) -> IKResult:
+        """Take one bounded Cartesian jog step and check its actual FK progress."""
+        seed = np.deg2rad(seed_degrees)
+        step_limit = np.deg2rad(max_joint_step_deg)
+        lower = np.maximum(np.deg2rad(self.lower_deg), seed - step_limit)
+        upper = np.minimum(np.deg2rad(self.upper_deg), seed + step_limit)
+        position = self._position(seed)
+        target = position + displacement_m
+        error = float(np.linalg.norm(displacement_m))
+        if np.any(lower > upper):
+            return IKResult(False, np.rad2deg(seed), position, error, 1,
+                            "Joint bounds cannot be reached in one jog step")
+        q = np.clip(seed, lower, upper)
+        local_displacement = displacement_m if np.array_equal(q, seed) else target - self._position(q)
+        minimum, maximum = lower - q, upper - q
+        jacobian = self._numerical_jacobian(q, lower, upper)
+        delta = np.zeros_like(q)
+        preferred = delta.copy() if preferred_step_deg is None else np.deg2rad(preferred_step_deg)
+        inverse_weights = np.ones_like(q) if joint_weights is None else 1 / np.sqrt(joint_weights)
+        free = np.ones(q.size, dtype=bool)
+        for _ in range(q.size + 1):
+            available = jacobian[:, free]
+            weighted = available * inverse_weights[free]
+            residual = (local_displacement - jacobian[:, ~free] @ delta[~free]
+                        - available @ preferred[free])
+            correction = weighted.T @ np.linalg.solve(
+                weighted @ weighted.T + self.damping**2 * np.eye(3), residual
+            )
+            step = preferred[free] + inverse_weights[free] * correction
+            bounded = np.clip(step, minimum[free], maximum[free])
+            delta[free] = bounded
+            if np.array_equal(step, bounded):
+                break
+            free[free] = step == bounded
+
+        for scale in (1.0, 0.5, 0.25, 0.1):
+            candidate = np.clip(q + scale * delta, lower, upper)
+            achieved = self._position(candidate)
+            residual = float(np.linalg.norm(target - achieved))
+            if residual + 1e-9 < error:
+                return IKResult(True, np.rad2deg(candidate), achieved, residual, 1,
+                                "Cartesian jog advanced")
+        return IKResult(False, np.rad2deg(seed), position, error, 1,
+                        "Cartesian jog made no progress in this direction")
+
     def solve(self, target_position: Sequence[float], seed_degrees: Sequence[float]) -> IKResult:
         target = np.asarray(target_position, dtype=float).reshape(3)
         seed = np.asarray(seed_degrees, dtype=float).reshape(len(ARM_JOINT_NAMES))

@@ -10,16 +10,16 @@ from eai_robot.applications.tools.cartesian_plan import raw_outside_calibration
 
 class RestFeedbackTests(unittest.TestCase):
     def test_course_start_clamps_small_drift_without_expanding_goals(self):
-        for boundary, drift in (("range_min", -3), ("range_max", 3)):
+        for boundary, drift in (("range_min", -4), ("range_min", -5), ("range_max", 5)):
             with self.subTest(boundary=boundary):
                 robot = make_robot("FAKE")
                 robot.bus.hardware_limits={n:(c.range_min,c.range_max) for n,c in robot.calibration.items()}
-                cal = robot.calibration["shoulder_lift"]
+                cal = robot.calibration["wrist_flex"]
                 raw = getattr(cal, boundary) + drift
                 def read(register, name, **kw):
                     if register == "Present_Position":
                         c = robot.calibration[name]
-                        return raw if name == "shoulder_lift" else (c.range_min+c.range_max)//2
+                        return raw if name == "wrist_flex" else (c.range_min+c.range_max)//2
                     return 0
                 with patch.object(SCS215MotorsBus,"is_connected",new_callable=PropertyMock,return_value=True), \
                      patch.object(robot.bus,"read",side_effect=read), \
@@ -29,13 +29,13 @@ class RestFeedbackTests(unittest.TestCase):
                     robot.enable_motion()
                     self.assertTrue(robot.motion_enabled)
                     goals = sync.call_args.args[1]
-                    self.assertEqual(goals["shoulder_lift"], getattr(cal,boundary))
+                    self.assertEqual(goals["wrist_flex"], getattr(cal,boundary))
                     for name, goal in goals.items():
                         c=robot.calibration[name]
                         self.assertTrue(c.range_min <= goal <= c.range_max)
 
     def test_excess_drift_rejected_before_any_motor_write(self):
-        for drift in (-4,4):
+        for drift in (-6,6):
             robot = make_robot("FAKE")
             robot.bus.hardware_limits={n:(c.range_min,c.range_max) for n,c in robot.calibration.items()}
             def read(register,name,**kw):
@@ -58,8 +58,8 @@ class RestFeedbackTests(unittest.TestCase):
         robot=make_robot("FAKE")
         mapper=SO101JointMapper(robot.calibration)
         c=robot.calibration["shoulder_lift"]
-        self.assertEqual(raw_outside_calibration(mapper,{"shoulder_lift":c.range_min-3}),[])
-        self.assertEqual(raw_outside_calibration(mapper,{"shoulder_lift":c.range_min-4}),["shoulder_lift"])
+        self.assertEqual(raw_outside_calibration(mapper,{"shoulder_lift":c.range_min-5}),[])
+        self.assertEqual(raw_outside_calibration(mapper,{"shoulder_lift":c.range_min-6}),["shoulder_lift"])
         self.assertEqual(raw_outside_calibration(mapper,{"shoulder_lift":-1}),["shoulder_lift"])
 
     def test_invalid_encoder_values_are_never_accepted_as_slack(self):

@@ -150,14 +150,27 @@ class DeskTests(unittest.TestCase):
 
     def test_takeover_rejects_outside_calibration_without_goal_write(self):
         service,bus=self.make_desk()
-        bus.registers[5]['Present_Position']=46
+        bus.registers[4]['Present_Position']=61
         self.connect(service)
         service.submit('enable_control')
         state=self.settle(service)
-        self.assertIn('接管范围',state['error'])
+        self.assertIn('wrist_flex 当前刻度 61',state['error'])
         self.assertFalse(state['control_enabled'])
         self.assertEqual(bus.packets,[])
         self.assertEqual(bus.writes,[])
+
+    def test_takeover_and_cartesian_state_accept_wrist_feedback_just_past_endpoint(self):
+        service,bus=self.make_desk()
+        bus.registers[4]['Present_Position']=63
+        self.connect(service)
+        self.assertIsNotNone(service.snapshot()['cartesian']['actual'])
+        service.submit('enable_control')
+        state=self.settle(service)
+        self.assertTrue(state['control_enabled'], state['error'])
+        self.assertEqual(bus.packets[0][4], 67)
+        feedback = {sid: bus.read(sid, 'Present_Position') for sid in range(1, 7)}
+        feedback[4] = 63
+        self.assertEqual(service.cartesian.raw_targets(service.cartesian.angles(feedback), feedback)[4], 67)
 
     def test_takeover_checks_fault_and_cleans_up_partial_enable(self):
         service,bus=self.make_desk()

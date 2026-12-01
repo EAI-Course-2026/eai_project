@@ -195,12 +195,13 @@ class SCS215SO101Follower(Robot):
             observation[name] = cam.async_read()
         return observation
 
-    def send_action(self, action, *, before_write=None):
+    def send_action(self, action, *, before_write=None, on_position_read=None):
         if not self.motion_enabled or not self.bus.is_connected:
             raise RuntimeError(
                 "Motion requires explicit enable_motion() or --robot.enable_motion=true"
             )
         goals = {}
+        positions = {}
         for key, value in action.items():
             name = key.removesuffix(".pos")
             low = 0 if name == "gripper" else -100
@@ -241,7 +242,11 @@ class SCS215SO101Follower(Robot):
                 if abs(value - current) > cap:
                     raise ValueError(f"{name}: action exceeds max_relative_target")
             goals[name] = float(value)
+            if on_position_read is not None:
+                positions[name] = int(raw)
         if goals:
+            if on_position_read is not None:
+                on_position_read(positions)
             if before_write is not None:
                 before_write()
             self.bus.sync_write("Goal_Position", goals)

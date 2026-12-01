@@ -18,7 +18,7 @@ import secrets
 import numpy as np
 
 from eai_robot.config import ROOT
-from eai_robot.calibration.servo.results import JOINTS, load
+from eai_robot.calibration.servo.results import JOINTS, feedback_in_range, load
 from eai_robot.calibration.servo.workflow import save_manual_candidate
 from eai_robot.control.execution.arm import ArmController, MotionPaused, inspect_hardware
 from eai_robot.control.planning.demo import DEFAULT_HOME, PROFILES, build_plan, check_start, load_home
@@ -176,6 +176,9 @@ class ArmDeskService:
     def _jog_target(self, name, current, delta):
         cal = self.calibration[name]
         low, high = cal.bounds(MARGIN)
+        if not feedback_in_range(current, cal.range_min, cal.range_max):
+            raise ValueError(f'{name} 反馈 {current} 超出标定反馈容差')
+        current = max(cal.range_min, min(cal.range_max, current))
         target = current + delta
         inward = (cal.range_min <= current < low and delta > 0 and target <= high or
                   high < current <= cal.range_max and delta < 0 and target >= low)
@@ -461,11 +464,6 @@ class ArmDeskService:
             self._refresh()
         elif action == 'enable_control':
             self._refresh()
-            positions = self.arm.inspect()
-            for name, cal in self.calibration.items():
-                raw = positions[cal.id]
-                if not cal.range_min <= raw <= cal.range_max:
-                    raise RuntimeError(f'{name} 当前 {raw} 不在接管范围 {cal.range_min}..{cal.range_max}；保持支撑并在扭矩关闭时手动调整')
             self.arm.enable()
             self._refresh()
             self._set(control_enabled=True, torque_on=True,
@@ -477,14 +475,15 @@ class ArmDeskService:
         elif action in ('move', 'jog'):
             if not self.arm.enabled:
                 raise RuntimeError('请重新启用控制')
+            positions = self.arm.positions()
+            targets = {cal.id: max(cal.range_min, min(cal.range_max, positions[cal.id]))
+                       for cal in self.calibration.values()}
             if action == 'move':
-                targets = self.arm.positions()
                 targets.update(self._targets(payload['values'], payload.get('joints')))
             else:
                 # Point jogging starts from measured feedback, never unsent UI targets.
-                targets = self.arm.positions()
                 cal = self.calibration[payload['joint']]
-                targets[cal.id] = self._jog_target(payload['joint'], targets[cal.id], payload['delta'])
+                targets[cal.id] = self._jog_target(payload['joint'], positions[cal.id], payload['delta'])
             self._set(targets=targets, homed=False)
             self.homed = False
             self._event('正在分段执行关节目标…')
