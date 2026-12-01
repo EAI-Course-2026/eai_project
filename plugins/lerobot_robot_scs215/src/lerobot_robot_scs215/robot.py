@@ -264,7 +264,7 @@ class SCS215SO101Follower(Robot):
                 self.bus.disconnect(disable_torque=False)
             except Exception as e:
                 errors.append(e)
-                self.bus.port_handler.closePort()
+                self.bus.disconnect()
         self.motion_enabled = False
         for cam in self.cameras.values():
             if cam.is_connected:

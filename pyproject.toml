@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Shared SCS215 arm control, Cartesian kinematics and visual servo course project"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "lerobot_robot_scs215==0.1.0",
-    "lerobot[core_scripts,feetech]==0.6.2",
+    "lerobot_robot_scs215==0.2.0",
+    "lerobot[core_scripts,feetech]==0.7.0",
     "pyserial>=3.5,<4",
     "numpy>=2,<2.3",
     "pynput>=1.8,<2",
@@ -35,7 +35,7 @@ exclude = ["environments/training"]
 
 [tool.uv.sources]
 lerobot_robot_scs215 = { workspace = true }
-lerobot = { git = "https://github.com/EAI-Course-2026/eai-course-lerobot.git", rev = "6a077907c7989635218969ee78f5436f8faec92b" }
+# lerobot resolves to the official PyPI release; the exact artifact hash is in uv.lock.
 # Windows control stays on CPU. CUDA belongs to environments/training/.
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'win32'" }]
 torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'win32'" }]

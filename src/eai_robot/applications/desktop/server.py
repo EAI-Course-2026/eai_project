@@ -6,21 +6,42 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
 import json
 from pathlib import Path
+import subprocess
 import sys
 import webbrowser
 
-from eai_robot.config import ROOT, load_config
+from eai_robot.config import ROOT, default_camera_index, load_config
 from eai_robot.applications.tools.arm import DEFAULT_CALIBRATION
 from eai_robot.applications.tools.demo import DEFAULT_HOME
+from eai_robot.applications.desktop.camera import CameraBusy, CameraService
 from eai_robot.applications.desktop.service import ArmDeskService
+from eai_robot.vision.capture.devices import CameraUnavailable, default_device
 
 ASSETS = Path(__file__).with_name('assets')
+
+
+def build_stamp() -> str:
+    """Commit the running process loaded; '-' when git cannot answer.
+
+    Asset files are read from disk per request while routes are fixed at import,
+    so a long-running process can serve new pages that call routes it never
+    registered. Printing the commit makes "which version is this?" answerable.
+    """
+    try:
+        result = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT,
+                                capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return '-'
+    return result.stdout.strip() if result.returncode == 0 else '-'
+
+
 MIMES = {'/': ('index.html', 'text/html; charset=utf-8'),
          '/app.css': ('app.css', 'text/css; charset=utf-8'),
          '/app.js': ('app.js', 'text/javascript; charset=utf-8')}
 MIMES['/agent.js'] = ('agent.js', 'text/javascript; charset=utf-8')
 MIMES['/agent.css'] = ('agent.css', 'text/css; charset=utf-8')
 MIMES['/agent-settings.js'] = ('agent-settings.js', 'text/javascript; charset=utf-8')
+MIMES['/camera.js'] = ('camera.js', 'text/javascript; charset=utf-8')
 
 
 def discover_ports():
@@ -31,10 +52,39 @@ def discover_ports():
             for p in sorted(list_ports.comports(), key=lambda p: p.device)]
 
 
-def make_handler(service, initial_port, agent=None):
+def make_handler(service, initial_port, agent=None, camera=None):
+    camera = camera if camera is not None else CameraService()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass
+
+        def _local_only(self):
+            return self.headers.get('Host') in {
+                f'127.0.0.1:{self.server.server_port}',
+                f'localhost:{self.server.server_port}',
+            }
+
+        def _stream_camera(self):
+            """Multipart MJPEG; the only response that cannot carry a length."""
+            self.send_response(200)
+            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            generation = 0
+            try:
+                while True:
+                    jpeg, generation = camera.wait_frame(generation, timeout=1.0)
+                    if jpeg is None:
+                        break
+                    self.wfile.write(
+                        b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
+                        + str(len(jpeg)).encode() + b'\r\n\r\n' + jpeg + b'\r\n'
+                    )
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
 
         def _record(self):
             from .agent_config import AgentHub
@@ -98,6 +148,40 @@ def make_handler(service, initial_port, agent=None):
                     if audio is not None:
                         return self._send(200, audio, 'audio/wav')
                 return self._send(404, b'{"error":"not found"}')
+            if path.startswith('/api/camera'):
+                if not self._local_only():
+                    return self._send(403, b'{"error":"forbidden"}')
+                if path == '/api/camera/devices':
+                    payload = {'devices': [], 'default_index': None, 'error': None}
+                    try:
+                        payload['devices'] = devices = camera.devices()
+                        # Configured index wins; otherwise the same external-first
+                        # rule the CLI uses, so a fresh machine cannot land on the
+                        # laptop lens just because it enumerates at 0.
+                        configured = default_camera_index()
+                        preferred = next((item for item in devices
+                                          if item['index'] == configured), None)
+                        chosen = preferred or default_device(devices)
+                        payload['default_index'] = chosen['index'] if chosen else None
+                    except (CameraUnavailable, ValueError) as exc:
+                        payload['error'] = str(exc)
+                    return self._send(200, json.dumps(payload, ensure_ascii=False).encode())
+                if path == '/api/camera/state':
+                    return self._send(200, json.dumps(camera.snapshot(), ensure_ascii=False).encode())
+                if path == '/api/camera/stream.mjpg':
+                    if not camera.snapshot()['running']:
+                        return self._send(409, b'{"error":"camera_not_running"}')
+                    return self._stream_camera()
+                if path == '/api/camera/frame.jpg':
+                    # One JPEG per request, for clients that accept the multipart
+                    # stream without ever painting it.
+                    if not camera.snapshot()['running']:
+                        return self._send(409, b'{"error":"camera_not_running"}')
+                    jpeg, _ = camera.wait_frame(-1, timeout=0.6)
+                    if jpeg is None:
+                        return self._send(503, b'{"error":"frame_unavailable"}')
+                    return self._send(200, jpeg, 'image/jpeg')
+                return self._send(404, b'{"error":"not found"}')
             if path == '/api/ports':
                 try:
                     return self._send(200, json.dumps({'ports': discover_ports()}, ensure_ascii=False).encode())
@@ -115,7 +199,9 @@ def make_handler(service, initial_port, agent=None):
         def do_POST(self):
             if self.path not in {'/api/action', '/api/agent/turn', '/api/agent/stop',
                                  '/api/agent/config', '/api/agent/clear',
-                                 '/api/agent/preview', '/api/agent/release'}:
+                                 '/api/agent/preview', '/api/agent/release',
+                                 '/api/camera/start', '/api/camera/stop',
+                                 '/api/camera/orientation'}:
                 return self._send(404, b'{"error":"not found"}')
             origin = self.headers.get('Origin')
             expected = f'http://{self.headers.get("Host", "")}'
@@ -165,6 +251,24 @@ def make_handler(service, initial_port, agent=None):
                         else:
                             runtime.submit(**arguments)
                     return self._send(202, b'{"accepted":true}')
+                if self.path.startswith('/api/camera'):
+                    if not self._local_only():
+                        return self._send(403, b'{"error":"forbidden"}')
+                    if self.path.endswith('/start'):
+                        if hasattr(agent, 'hardware_snapshot') and agent.hardware_snapshot():
+                            raise ValueError('真机 Agent 模式正在占用相机，请用 Agent 页的预览')
+                        result = camera.start(
+                            request.get('index'), request.get('mode', 'raw'),
+                            request.get('width', 640), request.get('height', 480),
+                            name=request.get('name'), rotation=request.get('rotation'),
+                            mirror=request.get('mirror'),
+                        )
+                    elif self.path.endswith('/orientation'):
+                        result = camera.set_orientation(
+                            request.get('rotation'), request.get('mirror'))
+                    else:
+                        result = camera.stop()
+                    return self._send(200, json.dumps(result, ensure_ascii=False).encode())
                 if request.get('action') == 'stop' and agent is not None:
                     agent.stop()
                 if (hasattr(agent, 'hardware_snapshot') and agent.hardware_snapshot()
@@ -172,6 +276,8 @@ def make_handler(service, initial_port, agent=None):
                     raise ValueError('hardware_agent_mode_enabled')
                 service.submit(request.get('action'), request.get('payload'))
                 return self._send(202, b'{"accepted":true}')
+            except CameraBusy as exc:
+                self._send(409, json.dumps({'error': str(exc)}, ensure_ascii=False).encode())
             except (ValueError, RuntimeError) as exc:
                 self._send(400, json.dumps({'error': str(exc)}, ensure_ascii=False).encode())
             except Exception as exc:
@@ -203,6 +309,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     initial_port = args.device_port if args.device_port is not None else load_config()['serial']['port']
     service = ArmDeskService(args.calibration, args.home_file)
+    camera = CameraService()
     agent = None
     try:
         from .agent_config import AgentHub, seed_from_files
@@ -239,10 +346,10 @@ def main(argv=None):
         initial = seed_from_files(args.agent_config, args.agent_env_file, args.speech_config, args.speech_env_file)
         agent = AgentHub(on_stop=stop_connected_robot, initial=initial,
                          hardware_skills=hardware_skills)
-        server = ThreadingHTTPServer(('127.0.0.1', args.http_port), make_handler(service, initial_port, agent))
+        server = ThreadingHTTPServer(('127.0.0.1', args.http_port), make_handler(service, initial_port, agent, camera))
         server.daemon_threads = True
         url = f'http://127.0.0.1:{server.server_port}/'
-        print(f'上位机已启动：{url}', flush=True)
+        print(f'上位机已启动：{url}（版本 {build_stamp()}）', flush=True)
         if hardware_skills:
             source = '共享相机帧' if args.shared_frame else '直接相机'
             print(f'网页 Agent 真机模式已启用（{source}）；网页预览默认关闭，按需开启。', flush=True)
@@ -256,6 +363,10 @@ def main(argv=None):
             server.shutdown()
             server.server_close()
     finally:
+        try:
+            camera.stop()
+        except Exception:
+            pass
         try:
             if agent:
                 agent.close()

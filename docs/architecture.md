@@ -1,13 +1,6 @@
 # 架构与 LeRobot 接入状态
 
-动作模仿、外部 LLM 工具调用与视觉语音交互的下一阶段设计见
-[多模态 Agent 开发规划](agent_development_plan.md)。该方案保持六个一级能力目录，
-区分决策方法与云端／端侧部署位置；文本 API 工具循环与 dry-run 已实现，见[运行指南](agent_runtime.md)。
-
-下一阶段的 VLA 模型部署、观测/动作契约与推理执行方案见
-[VLA 部署规划](vla_deployment.md)和[接续 handoff](handoffs/vla_next_session.md)。
-`policy/` 与推理运行器现已实现，当前能力和未验收项见
-[推理基础设施指南](policy/README.md)；早期规划中的“拟新增”表述应按该实现状态理解。
+本页描述仓库当前实现。[Robot Use Agent 路线图](development_workstreams.md)维护开发顺序，[技能与执行契约](robot_use_agent_contract.md)定义目标接口。已有模型推理、工件与执行方式见[学习策略指南](policy/README.md)。
 
 SCS215 适配维护在独立仓库 `EAI-Course-2026/eai_project`，以可安装插件
 `lerobot_robot_scs215` 放在 `plugins/lerobot_robot_scs215/`。直接脚本、网页默认后端、
@@ -20,15 +13,9 @@ Agent 已参照 pi 分为 `policy/model_io`、`policy/agents`、`applications/ag
 模型层统一消息/JSON/SSE/鉴权；核心管理会话、工具、事件和取消；应用声明能力并注入 prompt/技能。
 详细依赖、生命周期和本轮 pi 快照见[三层说明](agent_layers.md)。
 
-## 开发方向与推理归属
+## 现有推理与执行路径
 
-后续工作按[模型与规则控制、学习感知与决策](development_workstreams.md)两条主线推进，
-保留共同 develop 与六个一级能力目录。精度、设备所有权和停止是共同契约。
-仓库已有 `policy/inference` 的本地 VLA 与自有远端 HTTP 服务、`vision/perception` 的检测器接口。
-现有 `policy/model_io` 负责文本 API、`policy/agents` 负责通用工具循环，`applications/agent` 装配机器人能力、prompt、输入与演练技能。
-视觉/语音媒体、Omni 与实物技能会话仍待接入，不能把 dry-run 当作已统一硬件执行。
-本地进程、自有远端、第三方托管 API 与外部权重/框架分别管理；
-具体接口、错误和配置维度以[推理边界决定](inference_boundaries.md)为准。
+`policy/inference` 提供本地学习策略推理和自有 HTTP 服务，`vision/perception` 提供检测器与异步推理接口。上位机 Agent 已装配文字、按回合云语音、演练工具和显式授权的 ArUco 回中。网页手动控制、ArUco 适配层和独立策略 runner 各自持有执行生命周期。三条路径的设备侧调度仍待集成。框架、模型、外部进程和托管 API 见[推理边界](inference_boundaries.md)。
 
 ## Python 包边界
 
@@ -54,9 +41,9 @@ arm_lerobot.py / 网页 / demo / 姿态工作流
     → get_observation / send_action ───────┤
                                           ▼
                           SCS215MotorsBus（同一个类）
-                              → Feetech SDK → 舵机
+                              → eai_scs215（SCS 协议）+ pyserial → 舵机
 
-arm_serial.py / 原生诊断选项 → SerialBackend → 项目内 SCS 协议 → 舵机
+arm_serial.py / 原生诊断选项 → SerialBackend → eai_scs215（同一份协议）→ 舵机
 ```
 
 `eai_robot.hardware.robots.so101` 提供应用侧构造器，仍使用同一个注册插件，没有第二份通信或机器人实现。
@@ -67,21 +54,26 @@ arm_serial.py / 原生诊断选项 → SerialBackend → 项目内 SCS 协议 �
 
 ## 框架源码边界
 
-仍安装团队 **0.6.2 fork 的 `6a077907c7989635218969ee78f5436f8faec92b`**。
-这个固定快照包含协作者此前的源码修改（早于 `6a07790` 的 `fe81d5e`）。
-本次集成没有新增 fork 修改，也不编辑 `.venv/site-packages/lerobot`。旧 0.6.1 环境
-保留作迁移对照；控制环境与 CUDA 训练环境各有独立锁文件。
+控制环境与 `environments/training` 都安装 PyPI 官方发布版 **LeRobot 0.7.0**
+（tag `410c095eacc0011d998a73383eb94abed2715af0`），由各自的 `uv.lock` 固定；只有控制环境
+安装 `lerobot_robot_scs215` 插件。课程 fork 0.6.2（`6a07790`）自 2026-11-28 起不再被任何
+锁文件引用，不编辑 `.venv/site-packages/lerobot`。仍停在 fork 的旧环境只作回退：
+用旧版录出的数据集可被 0.7.0 读取，用 fork 训练的模型清单在 0.7.0 下拒绝加载。
+控制环境与 CUDA 训练环境各有独立锁文件。
 
 框架的 `register_third_party_plugins()` 自动导入插件，`RobotConfig` 注册
 `scs215_so101_follower`，通用工厂创建插件 Robot。标准 `lerobot-calibrate`、
 `lerobot-teleoperate`、`lerobot-record` 因此能调用同一适配层，无需改命令源码。
-必须指定 `--robot.type=scs215_so101_follower`；内置 `so101_follower` 仍选择旧 fork 类。
+必须指定 `--robot.type=scs215_so101_follower`；内置 `so101_follower` 走框架自带的
+STS3215 驱动，不认识 SCS215。
 
-插件继承 `FeetechMotorsBus` 扩展型号 1315、协议 1、1024 刻度、大端字节序、写应答清理
-和回读确认。型号表仅在插件类中复制扩展，不修改框架全局表。连接验证 ID、型号与 EEPROM
-范围，不执行 STS3215 的 PID、模式、4095 刻度或 Homing Offset 初始化。日常控制和
-扭矩释放不解锁 EEPROM。将来只有扩展接口无法表达必要功能时，才做最小 fork 补丁并更新
-锁定提交。切换官方版本需要另行验证，不能仅凭相同版本号替换依赖。
+0.7.0 把 `FeetechMotorsBus` 变成 rustypot 驱动的废弃别名，其型号表没有 SCS215，也没有
+可继承的寄存器序列化接口。因此插件自带独立总线 `SCS215MotorsBus`，只依赖 pyserial 和
+随插件 wheel 发布的协议包 `eai_scs215`；寄存器访问不经过 rustypot 或任何舵机 SDK。
+语义与 fork 版逐项一致：型号 1315、协议 1、1024 刻度、大端字节序、写入前丢弃输入残留、
+无应答写以回读确认，归一化与符号编码在 0.6.2 与 0.7.0 两个环境下 624 个数值全部相同。
+连接只读验证 ID、型号与 EEPROM 范围，不执行 STS3215 的 PID、模式、4095 刻度或
+Homing Offset 初始化。日常控制和扭矩释放不解锁 EEPROM。
 
 ## 标定、动作与验收
 
@@ -103,7 +95,7 @@ arm_serial.py / 原生诊断选项 → SerialBackend → 项目内 SCS 协议 �
 更改硬件限位仍使用明确的维护流程。重新标定会使旧 home 的标定绑定失效，需要重新示教，
 并复核 FK/IK 物理对齐。
 
-`max_relative_target` 超出时拒绝动作，不静默裁剪。固定 fork 的录制循环保存请求动作，
+`max_relative_target` 超出时拒绝动作，不静默裁剪。0.7.0 的录制循环同样保存请求动作，
 因此成功发送的动作必须与请求一致。位置限位与单步限制不能代替避碰验证。
 
 | 层次 | 当前验收范围 |

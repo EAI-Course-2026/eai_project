@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 
-from eai_robot.policy.contracts import FORK_SHA, JOINTS, Manifest, sha256
+from eai_robot.policy.contracts import JOINTS, Manifest, installed_framework_sha, sha256
 
 
 def checkpoint_info(root):
@@ -44,7 +44,7 @@ def freeze_checkpoint(checkpoint, destination, *, revision, model_id="local", ac
     cameras = {key: {"source": key.rsplit(".", 1)[-1], "shape": feature["shape"]} for key, feature in cfg["input_features"].items() if feature["type"] == "VISUAL"}
     import os
     files = {str(p.relative_to(root)): sha256(p) for p in sorted(root.rglob("*")) if p.is_file() and ".cache" not in p.relative_to(root).parts}
-    data = {"schema_version": 1, "policy_type": cfg["type"], "framework_sha": FORK_SHA, "model_id": model_id, "revision": revision, "checkpoint": os.path.relpath(root, destination.parent), "files": files, "assets": assets or {}, "state_order": list(JOINTS), "action_order": list(JOINTS), "state_units": "unknown", "action_units": "unknown", "action_mode": "unknown", "action_hz": action_hz, "max_chunk_steps": cfg.get("n_action_steps", cfg["chunk_size"]), "cameras": cameras, "calibration_sha256": "", "motion_verified": False, "compatibility_evidence": ""}
+    data = {"schema_version": 1, "policy_type": cfg["type"], "framework_sha": installed_framework_sha(), "model_id": model_id, "revision": revision, "checkpoint": os.path.relpath(root, destination.parent), "files": files, "assets": assets or {}, "state_order": list(JOINTS), "action_order": list(JOINTS), "state_units": "unknown", "action_units": "unknown", "action_mode": "unknown", "action_hz": action_hz, "max_chunk_steps": cfg.get("n_action_steps", cfg["chunk_size"]), "cameras": cameras, "calibration_sha256": "", "motion_verified": False, "compatibility_evidence": ""}
     manifest = Manifest(destination, data)
     manifest.validate()
     manifest.check_model_config(cfg)
@@ -58,7 +58,7 @@ def freeze_bundle(checkpoint, destination, *, revision, model_id, assets):
     import os
     root, destination = Path(checkpoint).resolve(), Path(destination).resolve()
     cfg = json.loads((root / "config.json").read_text())
-    data = {"schema_version": 1, "kind": "training_base_bundle", "policy_type": cfg["type"], "framework_sha": FORK_SHA, "model_id": model_id, "revision": revision, "checkpoint": os.path.relpath(root, destination.parent), "files": {str(p.relative_to(root)): sha256(p) for p in sorted(root.rglob("*")) if p.is_file() and ".cache" not in p.relative_to(root).parts}, "assets": assets}
+    data = {"schema_version": 1, "kind": "training_base_bundle", "policy_type": cfg["type"], "framework_sha": installed_framework_sha(), "model_id": model_id, "revision": revision, "checkpoint": os.path.relpath(root, destination.parent), "files": {str(p.relative_to(root)): sha256(p) for p in sorted(root.rglob("*")) if p.is_file() and ".cache" not in p.relative_to(root).parts}, "assets": assets}
     destination.write_text(json.dumps(data, indent=2) + "\n")
     return destination
 

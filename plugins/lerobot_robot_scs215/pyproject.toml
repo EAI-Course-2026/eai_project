@@ -1,13 +1,15 @@
 [project]
 name = "lerobot_robot_scs215"
-version = "0.1.0"
-description = "SCS215 SO101 robot plugin and shared verified motor bus for LeRobot"
+version = "0.2.0"
+description = "SCS215 SO101 robot plugin, its pyserial motor bus and the shared SCS protocol"
 requires-python = ">=3.12,<3.13"
-dependencies = ["lerobot[feetech]==0.6.2"]
+# The bus speaks SCS through pyserial only: no Feetech SDK and no rustypot on this path.
+dependencies = ["lerobot==0.7.0", "pyserial>=3.5,<4"]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lerobot_robot_scs215"]
+# eai_scs215 is the pure-protocol package shared with the application's native diagnostics.
+packages = ["src/lerobot_robot_scs215", "src/eai_scs215"]

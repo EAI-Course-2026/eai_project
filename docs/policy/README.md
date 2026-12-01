@@ -2,24 +2,23 @@
 
 应用层实现位于 `src/eai_robot/policy/`，入口为 `python scripts/policy.py`。本页维护当前命令和能力边界；导入、诊断、下载、离线推理和服务器不连接硬件。
 
-接手前补齐的任务、设备与数据条件见[接续条件](next_session.md)。2026-10-03 的测量及当时 PR 状态保存在[历史交接](../archive/2026-10-03-policy-infrastructure.md)，不据此宣称新版本通过 GPU 或实物验收。Agent 的独立路线见[两条主线](../development_workstreams.md)和[推理边界](../inference_boundaries.md)。
+接手前补齐的任务、设备与数据条件见[接续条件](next_session.md)。2026-10-03 的测量及当时 PR 状态保存在[历史交接](../archive/2026-10-03-policy-infrastructure.md)，不据此宣称新版本通过 GPU 或实物验收。Agent 集成阶段见[路线图](../development_workstreams.md)和[推理边界](../inference_boundaries.md)。
 
 ## 当前可用范围
 
 | 路径 | 实现和证据 | 下一道真实门槛 |
 |---|---|---|
-| ACT | 真实框架构造、保存、严格重载、官方处理器及有限动作块的回归 | 本机任务示范及训练 checkpoint；随机权重测试不代表任务能力 |
-| SmolVLA | 固定基础 checkpoint、冻结 VLM/tokenizer、Mac MPS 离线推理 | 本机视角、单位/顺序/标定证据及任务适配 |
-| π0.5 | 固定 fork 模型导入、元数据审计、严格加载适配器 | NVIDIA 主机、模型访问许可、本机数据和匹配 checkpoint |
+| ACT | 0.7.0 模拟数据 CPU/MPS 短训与严格重载，有官方处理器与有限动作块回归 | 本机任务示范及训练 checkpoint；随机权重测试不代表任务能力 |
+| SmolVLA | 历史 fork 环境固定基础 checkpoint、冻结 VLM/tokenizer、Mac MPS 离线推理 | 本机视角、单位/顺序/标定证据及任务适配 |
+| π0.5 | 已有模型导入、元数据审计和严格加载适配器 | NVIDIA 主机、模型访问许可、本机数据和匹配 checkpoint |
 | 跨机 | 回环 HTTP、身份校验、限长 JSON、客户端；实际 SmolVLA 服务检查 | GPU 主机和 SSH 隧道实测；网络指标不能由本机替代 |
 | 执行 | 有限 headless runner、会话/时序/步长/健康/反馈门禁、写前复查 | 真实只读 shadow、操作者和明确运动授权 |
 | 数据 | 键盘人工录制、请求/实际发送/反馈分离、标准本地 LeRobot 导出 | 相机、具体任务、操作者成功标注和独立评估场景 |
-| 训练 | 隔离依赖锁、GPU 诊断、经数据检查生成三种模型的训练参数 | GPU/显存和有效数据；本轮不宣称微调成功 |
+| 训练 | 隔离依赖锁、GPU 诊断、经数据检查生成三种模型的训练参数 | NVIDIA/CUDA、本机有效 RGB 数据和配对权重 |
 
 ## 环境和离线入口
 
-控制根项目的依赖和锁保持原样。训练项目在固定 fork 上增加 `smolvla,pi` extras；
-ACT 无单独 extra。首次同步及纯软件诊断：
+控制和训练环境分别锁定 PyPI LeRobot 0.7.0。训练环境安装 `smolvla,pi` 等 extras。首次同步及纯软件诊断：
 
 ```sh
 uv sync --locked
@@ -31,8 +30,7 @@ uv run --locked python scripts/policy.py dry-run --manifest configs/policy/fake.
 ```
 
 训练环境不安装第二份应用；脚本从该 checkout 的 `src/` 加载应用模块。
-框架工厂、pre/post processors 和 Robot 仍是固定 fork 的代码。实际权重加载前检查
-安装来源 SHA、checkpoint 配置、全文件 SHA256 和外部资产。
+框架工厂与 pre/post processors 来自锁定安装。加载权重前检查框架来源、checkpoint 配置、全文件 SHA256 与外部资产。旧 fork 模型清单需要对应框架，0.7.0 下拒绝加载。迁移证据见[训练验证](../reports/2026-11-28-lerobot-v070-training-verification.md)和[控制验证](../reports/2026-11-28-lerobot-v070-control-migration.md)。
 
 ```sh
 # 元数据即可发现单位、维度、视角或统计缺口
@@ -75,8 +73,7 @@ deployment manifest；需在六维本机数据上适配，再导出匹配的推�
 当前只支持单帧 observation、普通 chunk；RTC、ACT temporal ensemble、MEM 和
 ALOHA 单位变换需另行实现调度/适配。
 
-π0.5 固定 fork 的 `from_pretrained` 会捕获权重错误后返回模型。应用的严格加载适配器
-复用官方 key remapping，但任何文件/键错误都会失败，防止随机或部分权重进入部署。
+π0.5 使用严格加载适配器和框架 key remapping，文件或权重键错误时终止加载。
 不修改 site-packages。π0.5 的量化统计要求以 checkpoint 的实际处理器为准；本项目
 训练配方默认检查 `q01/q99`，缺失时阻断，不偷偷改 normalization mode。
 
@@ -145,9 +142,7 @@ uv run --locked python scripts/policy.py run \
   --enable-motion --acknowledge MATCHED_CHECKPOINT_WITH_OPERATOR_STOP
 ```
 
-同一硬件线程拥有 Robot，先检查进程占用，策略进程之间用进程锁排他；Unix 还设置
-TIOCEXCL 与 serial exclusive，Windows 使用串口原生独占。GUI 没有被迁入新 runner，
-部署时仍必须先断开 GUI。执行前检查首步/块内变化、范围、扭矩、报警、跟踪误差与
+同一硬件线程拥有 Robot，策略进程之间用进程锁排他，macOS 还设置 TIOCEXCL 与 serial exclusive。运行独立策略 runner 前先断开上位机。执行前检查首步/块内变化、范围、扭矩、报警、跟踪误差与
 期限；串口逐轴核验后、真正同步写目标前再检查期限。目标寄存器回读与编码器反馈
 分别验证，超时不会 burst-send 追赶。错误停止本次运行，不自动启用或恢复旧任务。
 步长约束不提供避碰，也不验证几何模型精度。
@@ -158,6 +153,8 @@ TIOCEXCL 与 serial exclusive，Windows 使用串口原生独占。GUI 没有被
 重规划范围。不得通过盲目延长 deadline 消除陈旧观测问题。
 
 ## 人工示范、导出与训练
+
+两支机械臂主从采集见 [B 臂遥操 A 臂与录制](ab_teleop.md)。
 
 只有 follower 时，可用 `record-demo` 进行关节键盘采集。不是现有 Cartesian 键盘或 GUI
 的旁路 recorder，也不要求购买 leader。它复用唯一 Robot 与动作门禁；键盘线程仅更新
@@ -235,10 +232,7 @@ uv run --locked --project environments/training python scripts/check_training_en
 ```
 
 离线测试包含真实 ACT checkpoint、官方标准化一次、真实回环 HTTP、门禁故障、
-模拟人工录制、标准 LeRobot 本地数据导出和 π0.5 加载错误。托管 Windows 训练软件
-检查也导入三种模型；它没有 GPU。本项目没有 CUDA 性能、真实同步数据、模型任务
-成功率或运动验收证据。Mac OpenCV/PyAV 会输出已有 AVFoundation 类重复告警，本轮
-无硬件捕获；保留日志，在真实相机验收时核验，未通过改安装文件掩盖它。
+模拟人工录制、标准 LeRobot 本地数据导出和 π0.5 加载错误。ACT CPU/MPS 模拟短训见[训练验证](../reports/2026-11-28-lerobot-v070-training-verification.md)。真实 RGB 同步录制、NVIDIA/CUDA 和任务策略 rollout 待验。
 
 设计依据按固定源码优先，动态官方文档作参考：
 [ACT](https://huggingface.co/docs/lerobot/main/act)、

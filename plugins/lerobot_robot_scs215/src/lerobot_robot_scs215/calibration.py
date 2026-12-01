@@ -74,6 +74,8 @@ def calibrate_robot(robot):
             robot.calibration_fpath,
             robot.calibration_fpath.with_suffix(f".{stamp}.bak.json"),
         )
+    # LeRobot 0.7.0 no longer creates the calibration directory when the robot is built.
+    robot.calibration_fpath.parent.mkdir(parents=True, exist_ok=True)
     temporary = robot.calibration_fpath.with_suffix(".json.tmp")
     try:
         temporary.write_text(

@@ -50,7 +50,10 @@ class PortLease:
 class HardwareOwner:
     def __init__(self, manifest, hardware_config):
         self.manifest = manifest
-        self.config = json.loads(Path(hardware_config).read_text())
+        if isinstance(hardware_config, dict):
+            self.config = dict(hardware_config)
+        else:
+            self.config = json.loads(Path(hardware_config).read_text())
         self.robot = None
         self.thread_id = None
         self.lease = PortLease(self.config["port"])
@@ -63,11 +66,17 @@ class HardwareOwner:
         if self.robot is not None:
             raise RuntimeError("Already connected")
         calibration = Path(self.config["calibration"])
-        self.manifest.require_robot_semantics(calibration, motion=motion and not operator_collection)
-        required = {s["source"] for s in self.manifest.data["cameras"].values()}
-        if set(self.config.get("cameras", {})) != required:
+        if self.manifest is None:
+            if motion:
+                raise ValueError("A read-only leader cannot enable motion")
+            required = set()
+        else:
+            self.manifest.require_robot_semantics(calibration, motion=motion and not operator_collection)
+            required = {s["source"] for s in self.manifest.data["cameras"].values()}
+        camera_configs = self.config.get("cameras", {})
+        if set(camera_configs) != required:
             raise ValueError("Hardware config must supply each distinct required real camera")
-        devices = [str(c["index_or_path"]) for c in self.config["cameras"].values()]
+        devices = [str(c["index_or_path"]) for c in camera_configs.values()]
         if len(set(devices)) != len(devices):
             raise ValueError("Duplicate physical camera device")
         self.lease.acquire()
@@ -81,7 +90,7 @@ class HardwareOwner:
                     raise RuntimeError("Cannot inspect existing serial ownership")
             from lerobot.cameras.opencv import OpenCVCameraConfig
             from lerobot_robot_scs215 import SCS215SO101Follower, SCS215SO101FollowerConfig
-            cameras = {name: OpenCVCameraConfig(**camera) for name, camera in self.config["cameras"].items()}
+            cameras = {name: OpenCVCameraConfig(**camera) for name, camera in camera_configs.items()}
             robot = SCS215SO101Follower(SCS215SO101FollowerConfig(port=self.config["port"], baudrate=self.config.get("baudrate", 1_000_000), calibration_path=calibration, cameras=cameras, enable_motion=False))
             self.robot = robot
             self.thread_id = threading.get_ident()
@@ -106,6 +115,14 @@ class HardwareOwner:
         values = [float(bus.read("Present_Position", name, num_retry=0)) for name in JOINTS]
         return vector(values)
 
+    def gripper_diagnostics(self):
+        self._thread()
+        bus = self.robot.bus
+        return {
+            "load_raw": bus.read("Present_Load", "gripper", normalize=False, num_retry=0),
+            "voltage_v": bus.read("Present_Voltage", "gripper", normalize=False, num_retry=0) / 10,
+        }
+
     def health(self):
         self._thread()
         bus = self.robot.bus
@@ -119,7 +136,11 @@ class HardwareOwner:
         state = self.feedback()
         images, camera_times = {}, {}
         for name, camera in self.robot.cameras.items():
-            camera.async_read()  # Starts the upstream background capture if needed.
+            # Take the newest frame already captured; never wait for the next one. async_read() blocks until
+            # a new frame arrives, and with the camera at the control rate that wait can be a whole frame
+            # period, which busts the per-tick cadence. read_latest() still refuses a dead capture thread
+            # and a frame older than its limit; the gate applies its own, tighter observation-age budget.
+            camera.read_latest()
             with camera.frame_lock:
                 frame, stamp = camera.latest_frame, camera.latest_timestamp
                 if frame is None or stamp is None:

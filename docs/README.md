@@ -4,17 +4,22 @@
 
 当前指南负责运行行为，架构/契约负责边界，规划负责未来目标，日期报告只负责当时的证据。本页做导航，不再重复命令。
 
+## Robot Use Agent
+
+- [工程路线图与下一批 PR](development_workstreams.md)
+- [技能与执行契约](robot_use_agent_contract.md)
+- [任务评测与 Episode](robot_use_agent_evaluation.md)
+- [当前集成基线与验收证据](milestones.md)
+
 ## 项目与架构
 
 - [项目定位、硬件边界与任务质量](project_scope.md)
-- [架构与 LeRobot 接入状态](architecture.md)
-- [开发主线与接下来的工作](development_workstreams.md)（当前待办）
+- [当前架构与 LeRobot 接入](architecture.md)
 - [推理归属、外部依赖与接口决定](inference_boundaries.md)
 - [三层 Agent 架构与 pi 参考](agent_layers.md)
 - [Agent 标准契约与复用决策](agent_standard_contract.md)
 - [macOS 环境安装](environments.md)
 - [硬件登记](hardware.md)
-- [阶段目标与验收](milestones.md)（规划/待验收）
 - [文档、运行输出与本机材料的边界](workspace.md)
 - [源码路径迁移对照](source_layout_migration.md)
 
@@ -27,7 +32,6 @@
 - [多服务 API 配置](agent_providers.md)
 - [聊天 API 接入与验收](agent_api_acceptance.md)
 - [Agent ArUco 真实机械臂验收](agent_hardware_acceptance.md)
-- [多模态 Agent 与动作模仿开发规划](agent_development_plan.md)（规划/待验收）
 
 ## 机械臂、感知与实验
 
@@ -50,8 +54,6 @@
 
 - [ACT、SmolVLA、π0.5 推理基建](policy/README.md)
 - [推理基建接续条件](policy/next_session.md)
-- [VLA 部署方案入口](vla_deployment.md)（历史入口）
-- [VLA 交接入口](handoffs/vla_next_session.md)（历史入口）
 
 ## 课程与迁移
 
@@ -89,9 +91,12 @@
 - [2026-10-24 Agent ArUco 真机适配层软件记录](reports/2026-10-24-agent-hardware-adapter.md)
 - [Windows 上位机 Agent 麦克风与停止人工验收](reports/2026-10-24-windows-agent-microphone.md)
 - [2026-10-25 网页真机 Agent 模式](reports/2026-10-25-web-hardware-agent.md)
+- [2026-11-28 LeRobot v0.7.0 训练验证](reports/2026-11-28-lerobot-v070-training-verification.md)
+- [2026-11-28 LeRobot v0.7.0 控制迁移验证](reports/2026-11-28-lerobot-v070-control-migration.md)
 
 ### archive
 
+- [多模态 Agent 与动作模仿开发规划](archive/2026-10-19-agent-development-plan.md)
 - [推理基建交接与待用户输入](archive/2026-10-03-policy-infrastructure.md)
 - [VLA 部署与适配推理阶段](archive/2026-10-03-vla-deployment.md)
 - [下一 session：VLA 部署与适配推理 Handoff](archive/2026-10-03-vla-handoff.md)
@@ -108,12 +113,3 @@
 - [Week 4](course/source/week4/README.md)
 - [Week 4：预设姿态与动作序列](course/source/week4/task1/README.md)
 - [Week4 Task 2](course/source/week4/task2/README.md)
-
-## 集成状态
-
-2026-11-28：PR #30–#33 已合并，`develop` 是唯一开发主线，`main` 由它单向发布。
-平台收敛为 macOS，托管检查收敛为 `Offline tests (macos-latest)` 一项，临时分支已清空。
-待办与判据见[开发主线](development_workstreams.md)；日期报告与血缘 CSV 保留各自快照时刻的状态，
-不代表当前分支。
-
-新文档先选明确职责，再从本页或所属能力入口链接。
