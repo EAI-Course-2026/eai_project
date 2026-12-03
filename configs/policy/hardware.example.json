@@ -3,6 +3,7 @@
   "baudrate": 1000000,
   "calibration": "calibration/scs215_so101.json",
   "cameras": {
-    "front": {"index_or_path": "", "width": 640, "height": 480, "fps": 30}
+    "top": {"index_or_path": "", "width": 640, "height": 480, "fps": null},
+    "wrist": {"index_or_path": "", "width": 640, "height": 480, "fps": null}
   }
 }

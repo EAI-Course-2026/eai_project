@@ -26,7 +26,7 @@
 | 语音命令调度（可替换识别端 + 演练模式） | 7 条固定命令的解析、姿态计划、`stop` 抢占与 27 项离线回归；标准输入可接任意转写生产端；默认演练模式不打开串口 | 真机逐条命令验收、夹爪姿态记录、其他识别提供方接入与真实文本覆盖率 |
 | ArUco 中央区域伺服 | 2026-10-18 腕部相机真机 10 次纠偏、27 步反馈确认 | 已有短程前伸日志；完整停靠、精密四角点及任意物体真机跟随待验收 |
 | Agent 调用 ArUco 视觉伺服 | 2026-10-25 Windows 上位机语音输入、LLM 工具选择、共享相机、编码器确认回中与语音回复端到端通过 | 合并版 0.7.0 的视觉复验、完整抓放、持续语音双工 |
-| 学习策略 | 模拟 RGB 数据完成 ACT CPU/MPS 短训和重载，已有本地与远端推理接口 | NVIDIA/CUDA、真实 RGB 示范及任务策略 rollout |
+| 学习策略 | A 组双相机示范完成 ACT 与 SmolVLA 的 MPS 训练和留出回放 | NVIDIA/CUDA 与真机闭环抓放 |
 
 软件、模拟、GPU 和现场验收的细项见[当前集成基线](docs/milestones.md)。
 
@@ -166,7 +166,7 @@ git switch -c codex/your-task
 
 ACT、SmolVLA、π0.5 的模型加载、跨机器推理、本地执行门禁与示范数据工具见
 [推理基础设施指南](docs/policy/README.md)及[后续工作交接](docs/policy/next_session.md)。
-ACT 已在 0.7.0 用模拟 RGB 数据完成 CPU/MPS 短训与重载。SmolVLA 的 MPS 动作块证据来自历史环境。本机任务适配、NVIDIA/CUDA 和自主实物执行待验。
+ACT 和 SmolVLA 已用 A 组真实双相机示范在本机 MPS 训练并完成留出回放。SmolVLA 的 LeRobot RTC 队列已有离线时序验证。自主抓放以及 NVIDIA/CUDA 部署待验。
 
 **作业成品统一放在 `deliverables/`。** 第三次作业已提交的成品位于 `deliverables/assignment-03/2026-10-02-r01/`，报告、视频、固定源码和提交 ZIP 放在一起；旧版本放该作业的 `archive/`。目录指南提交 Git，作业正文、附件和 ZIP 保留本机。见[作业目录](deliverables/README.md)与[工作区规则](docs/workspace.md)。
 

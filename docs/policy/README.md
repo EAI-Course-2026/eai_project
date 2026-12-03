@@ -8,13 +8,13 @@
 
 | 路径 | 实现和证据 | 下一道真实门槛 |
 |---|---|---|
-| ACT | 0.7.0 模拟数据 CPU/MPS 短训与严格重载，有官方处理器与有限动作块回归 | 本机任务示范及训练 checkpoint；随机权重测试不代表任务能力 |
-| SmolVLA | 历史 fork 环境固定基础 checkpoint、冻结 VLM/tokenizer、Mac MPS 离线推理 | 本机视角、单位/顺序/标定证据及任务适配 |
+| ACT | A 组双相机示范训练到 10k，完成 8 条留出回放 | 真机只读 shadow 和闭环抓放 |
+| SmolVLA | A 组双相机微调到累计 18k，15k 的留出动作误差最低；RTC 队列完成离线时序模拟 | guided RTC 与硬件适配验收、闭环抓放 |
 | π0.5 | 已有模型导入、元数据审计和严格加载适配器 | NVIDIA 主机、模型访问许可、本机数据和匹配 checkpoint |
 | 跨机 | 回环 HTTP、身份校验、限长 JSON、客户端；实际 SmolVLA 服务检查 | GPU 主机和 SSH 隧道实测；网络指标不能由本机替代 |
 | 执行 | 有限 headless runner、会话/时序/步长/健康/反馈门禁、写前复查 | 真实只读 shadow、操作者和明确运动授权 |
-| 数据 | 键盘人工录制、请求/实际发送/反馈分离、标准本地 LeRobot 导出 | 相机、具体任务、操作者成功标注和独立评估场景 |
-| 训练 | 隔离依赖锁、GPU 诊断、经数据检查生成三种模型的训练参数 | NVIDIA/CUDA、本机有效 RGB 数据和配对权重 |
+| 数据 | 键盘人工录制、请求/实际发送/反馈分离、标准本地 LeRobot 导出 | 实物闭环成功率与跨工位泛化 |
+| 训练 | 隔离依赖锁、GPU 诊断、经数据检查生成三种模型的训练参数 | NVIDIA/CUDA 实测 |
 
 ## 环境和离线入口
 
@@ -26,7 +26,7 @@ uv sync --locked --project environments/training
 uv run --locked --project environments/training python scripts/policy.py doctor
 # NVIDIA 主机必须执行；没有 CUDA 时返回失败，不退化成 GPU 验收通过
 uv run --locked --project environments/training python scripts/policy.py doctor --require-cuda
-uv run --locked python scripts/policy.py dry-run --manifest configs/policy/fake.json
+uv run --locked python scripts/policy.py dry-run --manifest tests/fixtures/policy_fake_manifest.json
 ```
 
 训练环境不安装第二份应用；脚本从该 checkout 的 `src/` 加载应用模块。
@@ -109,18 +109,17 @@ machine hardware config 是另一份本机文件。图像以有界 RGB bytes 的
 本轮没有打开串口/相机、启用扭矩或执行模型运动。先补本机配置与经过审查的契约：
 
 1. 复制 `configs/policy/hardware.example.json` 为同目录 `hardware.local.json`，填写
-   serial、共享 calibration 路径及 camera source → 实际设备映射。
+   串口、共享标定路径以及 manifest 中各相机来源对应的实际设备。A 组使用顶视 `top` 和腕部 `wrist`。
 2. 逐一确认真实视角、RGB、分辨率、帧率及夹爪方向；不能把同一物理相机映射成两路。
 3. 核对模型/data 的归一化单位与标定摘要。基础模型未知契约不能开启真实 shadow。
-4. 复制 `budgets.example.json` 为本地文件，用实际采集/网络/GPU/控制证据确定预算。
-   示例数值只用于软件防护演示，未做实物验收，不能为消除错误任意放宽。
+4. 只读 HTTP shadow 的本机预算文件填写 `response_timeout_s`。历史同步运动入口使用另一个本机文件，由实测与任务验收确定观测年龄、采集时间差、回复超时、动作有效期、单步变化和跟踪误差。同步运动文件名为 `sync-motion.local.json`，可用字段见 [Budgets](../../src/eai_robot/policy/execution/safety.py)。
 5. GUI 与其他进程先断开。只有明确运行 `shadow/run/record-demo` 才连接设备。
 
 ```sh
 uv run --locked python scripts/policy.py shadow \
   --manifest configs/policy/model.local.json \
   --hardware-config configs/policy/hardware.local.json \
-  --budgets configs/policy/budgets.local.json --task 'TASK' --duration-s 10 \
+  --budgets configs/policy/shadow-budgets.local.json --task 'TASK' --duration-s 10 \
   --remote http://127.0.0.1:8081 --output outputs/policy/shadow-001
 ```
 
@@ -137,7 +136,7 @@ shadow 仅反馈/图像读取，connect 使用 `enable_motion=false`，退出不
 uv run --locked python scripts/policy.py run \
   --manifest configs/policy/model.local.json \
   --hardware-config configs/policy/hardware.local.json \
-  --budgets configs/policy/budgets.local.json --task 'TASK' --duration-s 5 \
+  --budgets configs/policy/sync-motion.local.json --task 'TASK' --duration-s 5 \
   --remote http://127.0.0.1:8081 --output outputs/policy/rollout-001 \
   --enable-motion --acknowledge MATCHED_CHECKPOINT_WITH_OPERATOR_STOP
 ```
@@ -147,10 +146,21 @@ uv run --locked python scripts/policy.py run \
 分别验证，超时不会 burst-send 追赶。错误停止本次运行，不自动启用或恢复旧任务。
 步长约束不提供避碰，也不验证几何模型精度。
 
-完整 50 步/30 Hz SmolVLA 动作块跨度约 1.67 秒，不能通过 0.5 秒的示例有效期。
-本机 MPS 离线 p95 约 440 ms，也超过 250 ms 示例 response timeout。当前 runner
-会如实拒绝它；后续用匹配 checkpoint 的短 `n_action_steps`、GPU 测量和任务评审选择
-重规划范围。不得通过盲目延长 deadline 消除陈旧观测问题。
+## LeRobot RTC 动作队列的离线检查
+
+SmolVLA 的部署对齐以 [LeRobot RTC](https://huggingface.co/docs/lerobot/en/rtc) 为基准。
+训练环境的 `scripts/smolvla_rtc_queue.py` 直接复用锁定版的 `RTCInferenceConfig` 和
+`ActionQueue`，使用官方默认的 30 步补充阈值、10 步引导视野。给它一份留出回放的
+`predictions.jsonl`，可注入实测 HTTP 延迟，检查 15 Hz 的缓冲断粮和模拟观测年龄。
+
+```sh
+uv run --locked --project environments/training python scripts/smolvla_rtc_queue.py \
+  PATH_TO_REPLAY/predictions.jsonl --hz 15 --chunk-steps 50
+```
+
+以 SmolVLA 15k 的 158 条实测延迟做 15 Hz 模拟时，6 步块出现 634 个空队列控制周期，
+50 步块未出现空队列，模拟观测年龄最高约 1.8 秒。实验使用占位动作，实际动作值、guided RTC
+推理时延和硬件适配仍需验收。
 
 ## 人工示范、导出与训练
 
@@ -161,15 +171,14 @@ uv run --locked python scripts/policy.py run \
 意图，实际 I/O 在硬件线程。按键租期 300 ms，不续期即清除方向；可能需要重复按键。
 Q/A、W/S、E/D、R/F、T/G、Y/H 依次增/减六轴，ESC/Ctrl-C 停止。步长为预算的半值。
 
-采集契约可复制 `fake.json` 成 `collection.local.json`，改为实际相机键/shape、采样 Hz
-和共享 calibration SHA256，保留 `motion_verified=false`。`fake` 表示没有策略模型；
+人工采集需要本机 `collection.local.json`，填写实际相机键、形状、采样频率和共享标定 SHA256，并设 `motion_verified=false`。`fake` 表示没有策略模型；
 只有人工采集的独立确认入口允许启用它，自主 `run` 始终拒绝假策略。
 
 ```sh
 uv run --locked python scripts/policy.py record-demo \
   --manifest configs/policy/collection.local.json \
   --hardware-config configs/policy/hardware.local.json \
-  --budgets configs/policy/budgets.local.json --task 'TASK' \
+  --budgets configs/policy/sync-motion.local.json --task 'TASK' \
   --scene-id scene-train-a --duration-s 30 --output data/episodes/demo-001 \
   --enable-motion --acknowledge OPERATOR_DEMONSTRATION_WITH_STOP
 ```

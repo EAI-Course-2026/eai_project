@@ -67,7 +67,7 @@ class ABTeleoperationTests(unittest.TestCase):
         self.leader.robot.calibration = {
             name: SimpleNamespace(range_min=0, range_max=400) for name in JOINTS
         }
-        fake = Path(__file__).resolve().parents[1] / "configs/policy/fake.json"
+        fake = Path(__file__).resolve().parents[1] / "tests/fixtures/policy_fake_manifest.json"
         manifest = Manifest.load(fake)
         data = dict(manifest.data, action_hz=15)
         self.manifest = Manifest(manifest.path, data)
