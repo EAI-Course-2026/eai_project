@@ -46,7 +46,7 @@
 
 在仓库根目录执行 `node scripts/showcase/evidence.mjs` 可按两份逐窗预测重算，并对照网页数据。显式附加 `--write` 才覆盖 site/evidence.js。原始依据为 outputs/policy 下 act-a-r01-b4-night-eval/step-010000/replay 与 smolvla-a-r01-eval 的 report.json、predictions.jsonl，及 outputs/demos 下 so101-pnp-v1 数据。更新检查点时同步核对正文、表格、划分和输入输出处理器。
 
-站点可整体复制到 GitHub Pages 项目根目录。发布包只含 site/ 内文件，保留 .nojekyll、字体和许可。不要部署仓库根目录。三个 WebP 为本机 robotstudio_so101 参考网格的点采样渲染，许可见 site/SO101-LICENSE.txt。英文字体及其 OFL 文件随站分发。首次发布另行开启 Pages，预览路径为 /eai_project/ 和 /eai_project/story/。
+站点可整体复制到 GitHub Pages 项目根目录。发布包只含 site/ 内文件，保留 .nojekyll、字体和许可。不要部署仓库根目录。三个 WebP 为本机 robotstudio_so101 参考网格的点采样渲染，许可见 site/SO101-LICENSE.txt；每张另提供 960 与 1440 宽度响应式变体并在两页预加载字体。英文字体及其 OFL 文件随站分发。首次发布另行开启 Pages，预览路径为 /eai_project/ 和 /eai_project/story/。
 
 ## 发布与回退
 
