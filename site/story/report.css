@@ -1,0 +1,359 @@
+:root {
+  scroll-padding-top: 68px;
+}
+.report {
+  --green: #446d12;
+  --line: #d9dfd2;
+  --paper: #eef4e6;
+  --text: #222820;
+  --sub: #60695d;
+  background: #f8f9f5;
+}
+.report nav,
+.mast > div,
+.report .reading {
+  width: min(1200px, 93%);
+  margin: auto;
+}
+.report header {
+  background: white;
+}
+.report nav {
+  height: 49px;
+}
+.report .brand,
+.mast h1 span {
+  display: inline;
+  color: #15281e;
+  font: 400 29px/1 var(--serif);
+  letter-spacing: -0.02em;
+}
+.report em,
+.mast h1 em {
+  color: #087847;
+}
+.report .actions button {
+  height: 29px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+.mast {
+  padding: 80px 0 32px;
+  border-bottom: 1px solid var(--line);
+}
+.crumb,
+.edition,
+.take > strong {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.12em;
+  color: #596555;
+}
+.edition,
+.jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.edition {
+  gap: 10px;
+  margin: 18px 0;
+  color: var(--green);
+}
+.edition > * {
+  padding: 5px 9px;
+  border: 1px solid #d0dfbb;
+  border-radius: 3px;
+}
+.edition b {
+  background: var(--green);
+  color: white;
+  border-color: var(--green);
+}
+.mast h1 {
+  font-size: clamp(26px, 2.72vw, 36px);
+  line-height: 1.36;
+  letter-spacing: -0.035em;
+}
+.mast h1 span {
+  font-size: 1.28em;
+  white-space: nowrap;
+}
+.jump {
+  margin-top: 22px;
+  row-gap: 9px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.jump a,
+.report article p a {
+  color: var(--green);
+  text-decoration: underline;
+  text-decoration-color: #bed39f;
+  text-underline-offset: 4px;
+}
+.jump a + a {
+  margin-left: 15px;
+  padding-left: 15px;
+  border-left: 1px solid #cfd7c8;
+}
+.report .reading {
+  padding: 38px 0 0;
+  grid-template-columns: 20% minmax(0, 1fr);
+  gap: 3%;
+}
+.report .toc {
+  margin: 0;
+  top: 72px;
+  max-height: calc(100svh - 84px);
+  font-size: 13px;
+}
+.report .toc a {
+  padding: 6px 10px 6px 14px;
+  color: var(--sub);
+}
+.report .toc .sub {
+  padding-left: 28px;
+  font-size: 12px;
+}
+.report .toc a[data-active],
+.report .toc a:hover {
+  color: var(--green);
+  border-color: #78ac2b;
+  background: #eff4e8;
+}
+.toc strong {
+  display: none;
+}
+.report:not(.projecting) article {
+  font-size: 16px;
+  line-height: 1.78;
+}
+.report article section {
+  margin-top: 32px;
+  padding-top: 27px;
+}
+.report article #overview {
+  margin: 0;
+  padding: 0;
+}
+.report article p {
+  margin: 11px 0;
+  color: #384035;
+}
+.report article h2 {
+  font-size: 1.65em;
+  margin: 8px 0 13px;
+}
+.report article h3 {
+  font-size: 1.16em;
+  margin: 23px 0 9px;
+}
+.report figure {
+  margin: 18px 0;
+  border-radius: 8px;
+}
+.report article .micro {
+  font-size: 11px;
+}
+.report .take,
+.report blockquote {
+  background: var(--paper);
+  border: 1px solid #d5e3c6;
+  border-left: 3px solid #7cab27;
+  border-radius: 0 7px 7px 0;
+  padding: 16px 23px;
+}
+.take > strong {
+  color: var(--green);
+}
+.take > strong:before {
+  content: '■　';
+  color: #7cab27;
+}
+.take ul {
+  padding-left: 19px;
+  margin: 9px 0 0;
+}
+.take li {
+  color: var(--sub);
+  margin-top: 7px;
+}
+.take b {
+  color: var(--text);
+}
+.take li::marker {
+  color: var(--green);
+}
+.report sup {
+  font: 10px var(--mono);
+  margin-left: 3px;
+}
+.report .works a,
+.report .layers > div {
+  padding: 13px 0;
+  font-size: 15px;
+}
+.report .filters button {
+  padding: 4px 12px;
+}
+.report .works a:hover {
+  background: var(--paper);
+}
+.report .reels {
+  margin: 20px 0;
+}
+#program {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 18px 0;
+  font-size: 15px;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+.steps button {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  background: var(--paper);
+}
+#program [aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
+#program button:disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+.run {
+  padding: 18px;
+}
+.report .run h3 {
+  margin: 0 0 12px;
+}
+.snippet {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 1fr;
+  background: var(--paper);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.snippet pre {
+  background: #12221b;
+  color: #ddf6d8;
+  font: 14px/1.65 var(--mono);
+  margin: 0;
+  padding: 17px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 178px;
+}
+.snippet div {
+  padding: 16px;
+  white-space: pre-line;
+}
+.snippet b {
+  color: var(--green);
+}
+.pager,
+.branch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.branch {
+  margin-top: 12px;
+}
+.pager {
+  padding: 11px 18px;
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+}
+.pager button,
+.branch button {
+  padding: 5px 12px;
+  border-radius: 4px;
+}
+.report.projecting .mast {
+  display: none;
+}
+.report.projecting .reading {
+  padding-top: 68px;
+}
+.projecting #walk > p {
+  display: none;
+}
+.projecting #program {
+  font-size: 17px;
+}
+.projecting .snippet pre {
+  font-size: 16px;
+}
+@media (max-width: 960px) {
+  .report .toc.open {
+    top: 49px;
+    background: #f8f9f5;
+  }
+  .report .reading {
+    padding-top: 22px;
+  }
+}
+@media (max-width: 680px) {
+  .mast {
+    padding: 72px 0 22px;
+  }
+  .mast h1 {
+    font-size: 23px;
+    text-wrap: balance;
+  }
+  .report .brand {
+    font-size: 23px;
+  }
+  .report .actions button {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .report .actions {
+    gap: 6px;
+  }
+  .report .switch {
+    font-size: 12px;
+  }
+  .jump {
+    font-size: 12px;
+  }
+  .jump a + a {
+    padding-left: 7px;
+    margin-left: 7px;
+  }
+  .report .take {
+    padding: 12px 15px;
+  }
+  .steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .snippet {
+    display: block;
+  }
+  .run,
+  .pager {
+    padding: 10px;
+  }
+  #program button {
+    font-size: 13px;
+  }
+  .pager button,
+  .branch button {
+    padding: 5px;
+  }
+  .pager small {
+    font-size: 10px;
+  }
+  .report article h2 {
+    font-size: 1.4em;
+  }
+}
