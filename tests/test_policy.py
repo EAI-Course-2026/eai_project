@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def fixture():
-    return Manifest.load(ROOT / "configs/policy/fake.json")
+    return Manifest.load(ROOT / "tests/fixtures/policy_fake_manifest.json")
 
 
 class FakeClock:
@@ -96,16 +96,30 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(batch["observation.state"].tolist(), [0, 0, 0, 0, 0, 50])
 
 
+def motion_budgets(**overrides):
+    return Budgets(**({"max_observation_age_s": 0.25, "max_acquisition_skew_s": 0.1,
+                       "response_timeout_s": 0.25, "action_ttl_s": 0.5,
+                       "max_step": 1.0, "max_tracking_error": 3.0} | overrides))
+
+
 class GateTests(unittest.TestCase):
     def setUp(self):
         self.manifest = fixture()
         self.clock = FakeClock()
-        self.gate = Gate(self.manifest, clock=self.clock)
+        self.gate = Gate(self.manifest, motion_budgets(), clock=self.clock)
         self.obs = fake_observation(self.manifest)
         self.obs.captured_at = self.obs.completed_at = self.clock.now
         self.obs.camera_times = {"front": self.clock.now}
         self.gate.arm(self.obs.state)
         self.actions = np.repeat(self.obs.state[None], 3, axis=0)
+
+    def test_missing_limits_stop_before_creating_ticket(self):
+        gate = Gate(self.manifest, Budgets(), clock=self.clock)
+        gate.arm(self.obs.state)
+        with self.assertRaisesRegex(RuntimeError, "Motion requires explicit limits"):
+            gate.request(self.obs)
+        self.assertFalse(gate.active)
+        self.assertIsNone(gate.pending)
 
     def test_valid_chunk_is_scheduled_without_bursting(self):
         ticket = self.gate.request(self.obs)
@@ -184,7 +198,7 @@ class GateTests(unittest.TestCase):
             self.assertFalse(self.gate.active)
 
     def test_oversized_time_horizon_rejected(self):
-        self.gate = Gate(self.manifest, Budgets(action_ttl_s=0.05), clock=self.clock)
+        self.gate = Gate(self.manifest, motion_budgets(action_ttl_s=0.05), clock=self.clock)
         self.gate.arm(self.obs.state)
         ticket = self.gate.request(self.obs)
         with self.assertRaisesRegex(RuntimeError, "deadline"):
@@ -358,7 +372,7 @@ class RecordingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "operator"
             journal = Journal(path, manifest, mode="demonstration")
-            frames = record_demonstration(Owner(), manifest, Operator(), journal, Budgets(), "simulated operator", .08, clock=clock, sleep=sleep)
+            frames = record_demonstration(Owner(), manifest, Operator(), journal, motion_budgets(), "simulated operator", .08, clock=clock, sleep=sleep)
             journal.close(complete=True, outcome="success")
             report = validate_episode(path, manifest, demonstrations=True)
             self.assertEqual(frames, report["frames"])

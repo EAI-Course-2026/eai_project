@@ -10,16 +10,22 @@ from eai_robot.policy.contracts import finite_positive, vector
 
 @dataclass(frozen=True)
 class Budgets:
-    max_observation_age_s: float = 0.25
-    max_acquisition_skew_s: float = 0.1
-    response_timeout_s: float = 0.25
-    action_ttl_s: float = 0.5
-    max_step: float = 1.0
-    max_tracking_error: float = 3.0
+    max_observation_age_s: float | None = None
+    max_acquisition_skew_s: float | None = None
+    response_timeout_s: float | None = None
+    action_ttl_s: float | None = None
+    max_step: float | None = None
+    max_tracking_error: float | None = None
 
     def __post_init__(self):
         for name, value in vars(self).items():
-            finite_positive(value, name)
+            if value is not None:
+                finite_positive(value, name)
+
+    def require_motion_limits(self):
+        missing = [name for name, value in vars(self).items() if value is None]
+        if missing:
+            raise ValueError("Motion requires explicit limits: " + ", ".join(missing))
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,7 @@ class Gate:
             self._reject("Request requires an active empty queue and no in-flight request")
         now = self.clock()
         try:
+            self.budgets.require_motion_limits()
             oldest = observation.validate(self.manifest, now=now, max_age_s=self.budgets.max_observation_age_s, max_skew_s=self.budgets.max_acquisition_skew_s)
         except ValueError as exc:
             self._reject(str(exc))
