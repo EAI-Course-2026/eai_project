@@ -22,7 +22,7 @@ def main():
     path = args.file
     if args.capture:
         require_serial_pair(follower, leader)
-        path = capture(settings, arms, ROOT/"local_artifacts/validation/pair-ready")
+        path = capture(settings, arms, ROOT/"local/ready/captures")
     r = inspect(path, settings, arms)
     print(*JOINTS)
     for k, v in r.items():

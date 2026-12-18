@@ -141,7 +141,7 @@
     // Assets are read from disk per request but routes are fixed at start, so a
     // process older than this page answers 404 for anything newly added.
     if (response.status === 404) {
-      throw new Error(`上位机进程是旧版本，没有 ${path} 这个接口：在启动它的终端 Ctrl+C 后重新运行 scripts/arm_desk.py，再刷新本页`);
+      throw new Error(`上位机进程是旧版本，没有 ${path} 这个接口：在启动它的终端 Ctrl+C 后重新运行 uv run --locked eai-robot desk，再刷新本页`);
     }
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     return data;

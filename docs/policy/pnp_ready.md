@@ -54,7 +54,7 @@ uv run --locked python scripts/deployment/policy_starts.py outputs/demos/so101-p
 
 ```sh
 uv run --locked python scripts/pair_ready.py --capture
-READY=local_artifacts/validation/pair-ready/替换为合格文件名.json
+READY=local/ready/captures/替换为合格文件名.json
 uv run --locked python scripts/pair_ready.py --capture --against "$READY"
 uv run --locked python scripts/demos.py record --dual-camera --group A --hz 15 \
   --session outputs/demos/pnp-ready-a-r03 --pair-ready "$READY" --auto-reset --compensate-home

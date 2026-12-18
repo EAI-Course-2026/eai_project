@@ -58,15 +58,15 @@ CLI 的 max_calls 同时限定外层工具调用和任务内机器人请求，�
 在已获得相机权限的宿主里，从项目根目录启动一次，保持该终端运行。按 Ctrl+C 退出。锁覆盖 camera_broker.py 和 camera_preview.py。Arm Desk、采集、标定及其他直接打开相机的程序不共享此锁，切换工作流前先停止 Broker。
 
 ```bash
-uv run --locked ./robot camera serve
+./robot camera serve
 ```
 
 在另一个终端或能执行命令的 Agent 里按需取图。
 
 ```bash
-uv run --locked ./robot camera status
-uv run --locked ./robot camera look top
-uv run --locked ./robot camera look wrist
+./robot camera status
+./robot camera look top
+./robot camera look wrist
 ```
 
 look 输出 JPEG 路径、帧号、方向、尺寸和帧龄。命令返回的路径指向可更新的最新帧，若要保留同一帧的元数据和字节，在进程内复用一个 eai_robot.runtime.camera_broker.Observer 并调用 read(role)。它返回 (jpeg, meta)，拒绝旧帧、跨启动实例的残留帧及 JPEG 摘要不匹配的读数。帧龄依据采集线程完成 JPEG 发布时的单调时钟计算，不包含传感器和驱动缓冲延迟。两路独立采样，不保证同步。
