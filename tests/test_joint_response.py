@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from eai_robot.applications.tools import joint_response as app
+from eai_robot.interfaces.cli.tools import joint_response as app
 from eai_robot.calibration.servo.results import JointCalibration
 from test_arm import FakeArm
 

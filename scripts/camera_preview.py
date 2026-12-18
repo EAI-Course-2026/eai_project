@@ -14,11 +14,11 @@ from PIL import Image, ImageOps, ImageTk
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from eai_robot.applications.desktop.camera import CameraBusy, CameraService
-from eai_robot.applications.camera_broker import owner, Unavailable
+from eai_robot.runtime.camera import CameraBusy, CameraService
+from eai_robot.runtime.camera_broker import owner, Unavailable
 from eai_robot.config import load_config
-from eai_robot.vision.capture.devices import CameraUnavailable, list_devices
-from eai_robot.vision.capture.orientation import normalize_rotation
+from eai_robot.perception.capture.devices import CameraUnavailable, list_devices
+from eai_robot.perception.capture.orientation import normalize_rotation
 
 
 @dataclass(frozen=True)

@@ -28,7 +28,7 @@ from lerobot_robot_scs215 import (
 from lerobot_robot_scs215.safety import JOINTS, feedback_in_range
 from eai_robot.calibration.servo.results import load
 from eai_robot.hardware.robots.so101 import DEFAULT_CALIBRATION, SO101Follower, SO101MotorsBus
-from eai_robot.applications.teleoperation import keyboard as keyboard_controller
+from eai_robot.interfaces.input import keyboard as keyboard_controller
 from scs215_sim import SimulatedArm
 
 ROOT = Path(__file__).resolve().parents[1]

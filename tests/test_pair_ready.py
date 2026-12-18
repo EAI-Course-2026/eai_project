@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from eai_robot.policy.execution import pair_ready as pair
+from eai_robot.skills.ready import pair_ready as pair
 
 
 class PairReadyTest(unittest.TestCase):
@@ -48,7 +48,7 @@ class PairReadyTest(unittest.TestCase):
                 pair.docking_path(ref, q)
             q[i] -= 2
 
-    @patch("eai_robot.policy.execution.leader_follower.leader_state")
+    @patch("eai_robot.skills.teleoperation.leader_follower.leader_state")
     def test_rebase_and_recheck(self, state):
         ref = pair.reference(self.report())
         a, b = Mock(), Mock()

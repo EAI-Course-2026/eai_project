@@ -8,8 +8,8 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from eai_robot.applications.visual_servo import shared_camera
-from eai_robot.applications.visual_servo.shared_camera import SharedPreviewCamera
+from eai_robot.runtime import shared_camera
+from eai_robot.runtime.shared_camera import SharedPreviewCamera
 
 
 class ManualClock:

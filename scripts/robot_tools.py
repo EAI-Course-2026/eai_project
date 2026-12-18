@@ -7,7 +7,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from eai_robot.applications.camera_broker import Observer, ROLES, Unavailable, status
+from eai_robot.runtime.camera_broker import Observer, ROLES, Unavailable, status
 
 
 class CameraTools:

@@ -13,12 +13,12 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from eai_robot.config import ROOT, load_config
 from eai_robot.calibration.servo.results import JOINTS, load
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES as N, SO101JointMapper, load_sidecar
-from eai_robot.control.kinematics.urdf_fk import URDFFK
-from eai_robot.control.kinematics.position_ik import DampedLeastSquaresIK
+from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES as N, SO101JointMapper, load_sidecar
+from eai_robot.geometry.urdf_fk import URDFFK
+from eai_robot.geometry.position_ik import DampedLeastSquaresIK
 from scripts.calibrate_pair import ARMS, connect, save, summary
 
-URDF = ROOT / "src/eai_robot/control/kinematics/so101_new_calib.urdf"
+URDF = ROOT / "src/eai_robot/geometry/so101_new_calib.urdf"
 FK = URDFFK(URDF, "gripper_frame_link", N)
 DEFAULT = ROOT / "local_artifacts/experiments/phone-tcp/B"
 HELP = """输入测量类型和角度（度），回车后保持约 1 秒。方向见 docs/phone_tcp.md
@@ -289,7 +289,7 @@ def triple_angles(line):
 
 
 def triple_live(bus, folder, rows):
-    from eai_robot.applications.tools.demos import single_keys
+    from eai_robot.skills.collection.demos import single_keys
     if len(rows)>9 or any(r.get("pose") != i//3+1 or r["kind"] != TRIPLE[i%3]
                           for i,r in enumerate(rows)):
         raise ValueError("请使用独立的三姿态目录")
@@ -359,7 +359,7 @@ def capture(folder, arm, rows, wrist=False, triple=False):
             save(folder/"marks.json",[])
         print("零扭矩，当前 raw",initial["raw"])
         if wrist or triple:
-            from eai_robot.applications.tools.demos import single_keys
+            from eai_robot.skills.collection.demos import single_keys
             try:
                 if triple:
                     return triple_live(bus, folder, rows)

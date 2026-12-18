@@ -18,9 +18,9 @@ from urllib.request import Request, urlopen
 import cv2
 import numpy as np
 
-from eai_robot.applications.desktop.camera import CameraService
-from eai_robot.applications.desktop.server import make_handler
-from eai_robot.vision.capture.orientation import (
+from eai_robot.runtime.camera import CameraService
+from eai_robot.interfaces.desktop.server import make_handler
+from eai_robot.perception.capture.orientation import (
     apply_orientation, describe, normalize_rotation,
 )
 

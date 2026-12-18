@@ -11,7 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import phone_tcp as phone
-from eai_robot.applications.tools.demos import single_keys
+from eai_robot.skills.collection.demos import single_keys
 
 BASE = phone.DEFAULT.parent / "fixed-tip-B"
 FIT = phone.DEFAULT / "fits/20261217-231035-967198"

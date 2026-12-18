@@ -6,9 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
 
-from eai_robot.applications.tools import demos
-from eai_robot.policy.execution import pair_ready as pair
-from eai_robot.policy.execution.reset import ResetSkill
+from eai_robot.skills.collection import demos
+from eai_robot.skills.ready import pair_ready as pair
+from eai_robot.skills.ready.reset import ResetSkill
 
 
 class ResetTests(unittest.TestCase):

@@ -13,8 +13,8 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from eai_robot.policy.contracts import JOINTS, UNITS, Manifest, sha256
-from eai_robot.policy.inference.artifacts import freeze_checkpoint
+from eai_robot.core.contracts import JOINTS, UNITS, Manifest, sha256
+from eai_robot.policies.inference.artifacts import freeze_checkpoint
 
 BASE = ROOT / "checkpoints/smolvla_base.bundle.local.json"
 CAMERAS = {"observation.images.top": "top", "observation.images.wrist": "wrist"}
@@ -274,7 +274,7 @@ def sample(args):
 
 
 def prepare_hardware(args):
-    from eai_robot.applications.tools import demos
+    from eai_robot.skills.collection import demos
 
     manifest = Manifest.load(args.manifest)
     settings = demos.load_config()

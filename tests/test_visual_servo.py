@@ -11,12 +11,12 @@ import unittest
 import cv2
 import numpy as np
 
-from eai_robot.applications.visual_servo.cli import load_intrinsics, propose
+from eai_robot.interfaces.cli.visual_servo.cli import load_intrinsics, propose
 from eai_robot.control.visual_servo.aruco_ibvs import desired_square_corners, point_interaction_matrix
 from eai_robot.control.visual_servo.controller import ibvs_step, simple_step
-from eai_robot.vision.detection.aruco import ArucoMarkerDetector
-from eai_robot.vision.features import VisualFeatures
-from eai_robot.vision.tracking.optical_flow import ObjectFlowTracker
+from eai_robot.perception.detection.aruco import ArucoMarkerDetector
+from eai_robot.perception.features import VisualFeatures
+from eai_robot.perception.tracking.optical_flow import ObjectFlowTracker
 
 
 K = np.array([[600., 0, 320], [0, 600., 240], [0, 0, 1]])

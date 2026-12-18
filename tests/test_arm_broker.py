@@ -7,8 +7,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from eai_robot.applications.arm_broker import Broker, translate, read, write
-from eai_robot.applications.desktop.service import ArmDeskService
+from eai_robot.runtime.arm_broker import Broker, translate, read, write
+from eai_robot.runtime.service import ArmDeskService
 from test_arm import FakeArm
 
 
@@ -90,7 +90,7 @@ class BrokerTests(unittest.TestCase):
         self.assertTrue(result["state"]["torque"])
 
     def test_endpoint_trim_caps_and_gripper(self):
-        from eai_robot.applications.arm_broker import endpoint_trim
+        from eai_robot.runtime.arm_broker import endpoint_trim
         cal = self.desk.calibration
         target = {v.id:v.position(.5) for v in cal.values()}
         raw = {i:p-6 for i,p in target.items()}

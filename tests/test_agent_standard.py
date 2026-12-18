@@ -12,11 +12,11 @@ from unittest.mock import patch
 import openai
 from pydantic import BaseModel, ConfigDict, Field
 
-from eai_robot.policy.agents.contracts import ToolResult
-from eai_robot.policy.agents.loop import AgentSession
-from eai_robot.policy.agents.tools import Tool, ToolRegistry
-from eai_robot.policy.model_io.contracts import ChatRequest, ToolCall
-from eai_robot.policy.model_io.providers import ChatCompletionsProvider, ProviderConfig
+from eai_robot.harness.agents.contracts import ToolResult
+from eai_robot.harness.agents.loop import AgentSession
+from eai_robot.harness.agents.tools import Tool, ToolRegistry
+from eai_robot.harness.model_io.contracts import ChatRequest, ToolCall
+from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
 from test_agent import answer, request, service, tool_context
 from test_agent_layers import packet, streaming_service
 
@@ -180,7 +180,7 @@ def response_message(text):
 
 class ResponsesCompatibilityTests(unittest.TestCase):
     def test_responses_keeps_reasoning_and_call_ids_in_stateless_tool_loop(self):
-        from eai_robot.policy.model_io.responses import ResponsesProvider
+        from eai_robot.harness.model_io.responses import ResponsesProvider
         reasoning = {"type": "reasoning", "id": "rs_fixture", "summary": [], "encrypted_content": "opaque-fixture"}
         call = {"type": "function_call", "id": "fc_fixture", "call_id": "call_fixture",
                 "name": "target", "arguments": '{"target":{"object_id":2,"offset_mm":[0,0,0],"track":false,"label":null}}',
@@ -214,7 +214,7 @@ class ResponsesCompatibilityTests(unittest.TestCase):
             self.assertFalse(any(i.get("type") in {"reasoning", "function_call", "function_call_output"} for i in requests[2]["input"]))
 
     def test_responses_rejects_incomplete_before_tool_dispatch(self):
-        from eai_robot.policy.model_io.responses import ResponsesProvider
+        from eai_robot.harness.model_io.responses import ResponsesProvider
         executed = []
         call = {"type": "function_call", "id": "fc_fixture", "call_id": "call_fixture", "name": "target",
                 "arguments": '{}', "status": "completed"}
@@ -228,7 +228,7 @@ class ResponsesCompatibilityTests(unittest.TestCase):
             self.assertEqual(executed, [])
 
     def test_responses_sdk_stream_requires_completed_event(self):
-        from eai_robot.policy.model_io.responses import ResponsesProvider
+        from eai_robot.harness.model_io.responses import ResponsesProvider
         def event(kind, **data):
             return ("event: " + kind + "\ndata: " + json.dumps({"type": kind, "sequence_number": 0, **data}) + "\n\n").encode()
         created = response_fixture([], status="in_progress")
@@ -252,7 +252,7 @@ class ResponsesCompatibilityTests(unittest.TestCase):
                         provider.complete(request(), cancel=Event())
 
     def test_responses_streamed_function_dispatch_waits_for_terminal_response(self):
-        from eai_robot.policy.model_io.responses import ResponsesProvider
+        from eai_robot.harness.model_io.responses import ResponsesProvider
         gate, seen = Event(), Event()
         executed = []
         arguments = '{"target":{"object_id":2,"offset_mm":[0,0,0],"track":false,"label":null}}'
@@ -289,7 +289,7 @@ class ResponsesCompatibilityTests(unittest.TestCase):
             self.assertNotIn("parsed_arguments", replay)
 
     def test_responses_image_shape_and_unsupported_audio_fail_explicitly(self):
-        from eai_robot.policy.model_io.responses import ResponsesProvider
+        from eai_robot.harness.model_io.responses import ResponsesProvider
         with service(lambda _: (200, response_fixture([response_message("Fixture")]))) as (url, requests, _):
             provider = ResponsesProvider(ProviderConfig(base_url=url.removesuffix('/chat/completions'), model="fixture", execution="self_hosted"))
             session = AgentSession(provider, ToolRegistry([]))
@@ -306,7 +306,7 @@ class AgentCLIContractTests(unittest.TestCase):
     def test_list_tools_needs_no_service_or_credentials(self):
         from jsonschema import Draft202012Validator
         root = Path(__file__).resolve().parents[1]
-        proc = subprocess.run([sys.executable, "-m", "eai_robot.applications.agent.cli", "--list-tools"],
+        proc = subprocess.run([sys.executable, "-m", "eai_robot.interfaces.cli.agent.cli", "--list-tools"],
                               cwd=root, capture_output=True, text=True, timeout=15,
                               env=dict(os.environ, PYTHONPATH=str(root / "src")))
         self.assertEqual(proc.returncode, 0, proc.stderr)

@@ -10,10 +10,10 @@ import subprocess
 import sys
 import time
 
-from eai_robot.applications.tools.demos import single_keys
+from eai_robot.skills.collection.demos import single_keys
 from eai_robot.calibration.servo.results import JOINTS, load
 from eai_robot.config import ROOT, load_config
-from eai_robot.policy.execution.runner import PortLease
+from eai_robot.policies.execution.runner import PortLease
 
 BASE = ROOT / "local_artifacts/experiments/arm-ranges"
 LABELS = ("底座旋转", "肩抬", "肘弯曲", "腕俯仰", "腕旋转", "夹爪")

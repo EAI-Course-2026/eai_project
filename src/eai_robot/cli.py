@@ -3,21 +3,21 @@ import importlib
 import sys
 
 COMMANDS = {
-    "mapping": "applications.tools.check_mapping",
-    "fk": "applications.tools.check_fk",
-    "plan": "applications.tools.cartesian_plan",
-    "keyboard": "applications.teleoperation.keyboard",
-    "vision": "applications.visual_servo.ball",
-    "aruco-preview": "applications.visual_servo.aruco_preview",
-    "visual-servo": "applications.visual_servo.cli",
-    "aruco-experiment": "applications.visual_servo.experiment",
-    "voice": "applications.teleoperation.voice",
-    "agent": "applications.agent.cli",
-    "agent-config": "applications.agent.configure",
-    "speech": "applications.agent.speech_cli",
-    "poses": "applications.teleoperation.poses",
-    "record-pose": "applications.teleoperation.record_pose",
-    "reindex": "applications.tools.reindex"
+    "mapping": "interfaces.cli.tools.check_mapping",
+    "fk": "interfaces.cli.tools.check_fk",
+    "plan": "interfaces.cli.tools.cartesian_plan",
+    "keyboard": "interfaces.input.keyboard",
+    "vision": "skills.visual_servo.ball",
+    "aruco-preview": "interfaces.cli.visual_servo.aruco_preview",
+    "visual-servo": "interfaces.cli.visual_servo.cli",
+    "aruco-experiment": "skills.visual_servo.experiment",
+    "voice": "interfaces.cli.voice",
+    "agent": "interfaces.cli.agent.cli",
+    "agent-config": "interfaces.cli.agent.configure",
+    "speech": "interfaces.cli.agent.speech_cli",
+    "poses": "interfaces.cli.poses",
+    "record-pose": "interfaces.cli.record_pose",
+    "reindex": "interfaces.cli.tools.reindex"
 }
 
 

@@ -9,9 +9,9 @@ import time
 from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from eai_robot.applications import camera_broker
+from eai_robot.runtime import camera_broker
 from eai_robot.config import load_config
-from eai_robot.vision.capture.watch import CACHE, MAX_AGE, ROLES, latest
+from eai_robot.perception.capture.watch import CACHE, MAX_AGE, ROLES, latest
 
 
 class Feeds:

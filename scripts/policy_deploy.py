@@ -18,9 +18,9 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from eai_robot.applications.tools.policy import main as policy_main
-from eai_robot.policy.contracts import Manifest
-from eai_robot.policy.execution.runner import PortLease, load_policy_pilot_caps
+from eai_robot.interfaces.cli.tools.policy import main as policy_main
+from eai_robot.core.contracts import Manifest
+from eai_robot.policies.execution.runner import PortLease, load_policy_pilot_caps
 
 HARDWARE = ROOT / "configs/policy/b.hardware.local.json"
 LIMITS = ROOT / "configs/policy/b-pilot-limits.local.json"

@@ -17,19 +17,19 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from eai_robot.policy.model_io.contracts import ChatReply, ChatRequest, Message, ProviderError, ToolCall
-from eai_robot.policy.agents.contracts import ToolContext
-from eai_robot.policy.agents.loop import AgentSession
-from eai_robot.policy.model_io.providers import ChatCompletionsProvider, ProviderConfig
-from eai_robot.applications.agent import cli as agent_cli
-from eai_robot.applications.agent.cli import load_provider
-from eai_robot.applications.agent.capabilities import HARDWARE_VISUAL_TOOLS, RobotCapabilities
-from eai_robot.applications.agent.demo import DemoProvider
-from eai_robot.applications.agent.hardware_visual import (
+from eai_robot.harness.model_io.contracts import ChatReply, ChatRequest, Message, ProviderError, ToolCall
+from eai_robot.harness.agents.contracts import ToolContext
+from eai_robot.harness.agents.loop import AgentSession
+from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
+from eai_robot.interfaces.cli.agent import cli as agent_cli
+from eai_robot.interfaces.cli.agent.cli import load_provider
+from eai_robot.harness.robot.capabilities import HARDWARE_VISUAL_TOOLS, RobotCapabilities
+from eai_robot.harness.robot.demo import DemoProvider
+from eai_robot.harness.robot.hardware_visual import (
     HARDWARE_ACKNOWLEDGEMENT, ArucoCenterHardwareBackend, HardwareVisualSkills,
 )
-from eai_robot.applications.agent.session import is_stop, run_stdin
-from eai_robot.applications.agent.skills import DryRunSkills
+from eai_robot.harness.robot.session import is_stop, run_stdin
+from eai_robot.harness.robot.skills import DryRunSkills
 
 
 def answer(text="done", calls=(), reason=None):
@@ -339,7 +339,7 @@ class AgentTests(unittest.TestCase):
                               f'endpoint="{url}"\nmodel="fixture-model"\n', encoding="utf-8")
             child_env = dict(os.environ, PYTHONPATH=str(ROOT / "src"),
                              PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-            result = subprocess.run([sys.executable, "-m", "eai_robot.applications.agent.cli",
+            result = subprocess.run([sys.executable, "-m", "eai_robot.interfaces.cli.agent.cli",
                                      "--provider-config", str(config), "--text", "演练站立"],
                                     cwd=directory, env=child_env,
                                     capture_output=True, text=True, timeout=15, encoding="utf-8")
@@ -607,7 +607,7 @@ class AgentTests(unittest.TestCase):
     def test_import_and_offline_cli_do_not_need_models_hardware_or_external_checkout(self):
         code = '''
 import sys
-from eai_robot.applications.agent.cli import main
+from eai_robot.interfaces.cli.agent.cli import main
 assert not any(n.startswith(('torch', 'serial', 'lerobot', 'cv2', 'pynput')) for n in sys.modules)
 raise SystemExit(main(['--demo']))
 '''
@@ -622,7 +622,7 @@ raise SystemExit(main(['--demo']))
     def test_visual_demo_cli_runs_detect_track_status_and_stop_without_devices(self):
         code = '''
 import sys
-from eai_robot.applications.agent.cli import main
+from eai_robot.interfaces.cli.agent.cli import main
 assert not any(n.startswith(('torch', 'serial', 'lerobot', 'cv2', 'pynput')) for n in sys.modules)
 raise SystemExit(main(['--visual-demo']))
 '''

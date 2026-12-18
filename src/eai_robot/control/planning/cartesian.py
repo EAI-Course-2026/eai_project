@@ -4,12 +4,13 @@ import math
 import numpy as np
 
 from eai_robot.calibration.servo.results import feedback_in_range
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper
-from eai_robot.control.kinematics.urdf_fk import URDFFK
-from eai_robot.control.kinematics.position_ik import DampedLeastSquaresIK
-from eai_robot.control.kinematics.cartesian_planner import CartesianLinePlanner
+from eai_robot.geometry import SO101_URDF
+from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper
+from eai_robot.geometry.urdf_fk import URDFFK
+from eai_robot.geometry.position_ik import DampedLeastSquaresIK
+from eai_robot.geometry.cartesian_planner import CartesianLinePlanner
 
-URDF = ROOT / 'src/eai_robot/control/kinematics/so101_new_calib.urdf'
+URDF = SO101_URDF
 PERIOD = .05
 LEASE_SECONDS = .30
 

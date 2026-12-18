@@ -13,13 +13,13 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from eai_robot.applications.agent.cli import load_provider
-from eai_robot.applications.agent.configure import catalog, generate, main
-from eai_robot.policy.agents.loop import AgentSession
-from eai_robot.policy.agents.tools import ToolRegistry
-from eai_robot.applications.agent.skills import DryRunSkills
-from eai_robot.policy.model_io.contracts import ToolCall, ProviderError
-from eai_robot.policy.model_io.providers import ChatCompletionsProvider, ProviderConfig
+from eai_robot.interfaces.cli.agent.cli import load_provider
+from eai_robot.interfaces.cli.agent.configure import catalog, generate, main
+from eai_robot.harness.agents.loop import AgentSession
+from eai_robot.harness.agents.tools import ToolRegistry
+from eai_robot.harness.robot.skills import DryRunSkills
+from eai_robot.harness.model_io.contracts import ToolCall, ProviderError
+from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
 from test_agent import answer, service, request
 from test_agent_layers import packet, streaming_service
 
@@ -175,7 +175,7 @@ class ConfigurationTests(unittest.TestCase):
             env.write_text('CLI_DOTENV_KEY=ONLY_LOCAL_TEST_VALUE\n')
             process_env = dict(os.environ, PYTHONPATH=str(root/'src'))
             process_env.pop('CLI_DOTENV_KEY', None)
-            proc = subprocess.run([sys.executable, '-m', 'eai_robot.applications.agent.cli', '--provider-config', str(out),
+            proc = subprocess.run([sys.executable, '-m', 'eai_robot.interfaces.cli.agent.cli', '--provider-config', str(out),
                                    '--env-file', str(env), '--text', 'Fixture'], cwd=folder, env=process_env,
                                   text=True, capture_output=True, timeout=15)
             self.assertEqual(proc.returncode, 0, proc.stderr)

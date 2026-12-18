@@ -44,8 +44,8 @@ from eai_robot.control.visual_servo.camera_step import (
     plan_camera_step,
 )
 from eai_robot.control.visual_servo.empirical import OBSERVED_MOTION_COUNTS
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES
-from eai_robot.vision.geometry.scale import ExtentScale
+from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES
+from eai_robot.perception.geometry.scale import ExtentScale
 
 REGIONS = ("left", "right", "up", "down", "center")
 

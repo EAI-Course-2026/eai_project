@@ -16,9 +16,9 @@ import numpy as np
 from PIL import Image
 
 from smolvla_pnp import CAMERAS, ROOT, dataset_contract, write_json
-from eai_robot.policy.contracts import Manifest
-from eai_robot.policy.inference.transport import RemoteRuntime
-from eai_robot.policy.observations import Observation
+from eai_robot.core.contracts import Manifest
+from eai_robot.policies.inference.transport import RemoteRuntime
+from eai_robot.core.observations import Observation
 
 DATASET = ROOT / "outputs/demos/so101-pnp-v1/a-task-20261202-r01"
 MANIFEST = ROOT / "outputs/policy/smolvla-a-r01/manifest.json"

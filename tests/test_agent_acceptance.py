@@ -10,13 +10,13 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
-from eai_robot.applications.agent.acceptance import probe, run_case
-from eai_robot.applications.agent.configuration import load_provider
-from eai_robot.applications.agent.configure import generate, main
-from eai_robot.policy.agents.context import ConversationHistory
-from eai_robot.policy.model_io.contracts import ToolCall
-from eai_robot.policy.model_io.providers import ChatCompletionsProvider, ProviderConfig
-from eai_robot.policy.model_io.responses import ResponsesProvider
+from eai_robot.harness.robot.acceptance import probe, run_case
+from eai_robot.harness.robot.configuration import load_provider
+from eai_robot.interfaces.cli.agent.configure import generate, main
+from eai_robot.harness.agents.context import ConversationHistory
+from eai_robot.harness.model_io.contracts import ToolCall
+from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
+from eai_robot.harness.model_io.responses import ResponsesProvider
 from test_agent import answer, service
 from test_agent_layers import packet, streaming_service
 from test_agent_standard import response_fixture, response_message

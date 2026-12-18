@@ -11,14 +11,14 @@ from unittest.mock import Mock, patch, PropertyMock
 
 from eai_robot.calibration.servo.results import JOINTS, load
 from eai_robot.hardware.robots.so101 import SO101MotorsBus, SO101Follower, DEFAULT_CALIBRATION, make_robot
-from eai_robot.applications.teleoperation.poses import load_poses, POSES_PATH
-from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
-from eai_robot.applications.tools.check_fk import DEFAULT_URDF
-from eai_robot.control.kinematics.joint_mapping import SO101JointMapper
+from eai_robot.interfaces.cli.poses import load_poses, POSES_PATH
+from eai_robot.geometry.kinematics_backend import create_fk_solver
+from eai_robot.interfaces.cli.tools.check_fk import DEFAULT_URDF
+from eai_robot.geometry.joint_mapping import SO101JointMapper
 from eai_robot.cli import COMMANDS
-from eai_robot.policy.contracts import FORK_SHA, OFFICIAL_SHA, installed_framework_sha
-from eai_robot.policy.inference.runtime import check_framework
-from eai_robot.policy.inference.artifacts import freeze_bundle
+from eai_robot.core.contracts import FORK_SHA, OFFICIAL_SHA, installed_framework_sha
+from eai_robot.policies.inference.runtime import check_framework
+from eai_robot.policies.inference.artifacts import freeze_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 

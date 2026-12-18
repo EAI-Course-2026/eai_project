@@ -9,7 +9,7 @@
 | `targets/` | black_ball.html 是展示/打印目标图案。 |
 | `features.py` | 检测/跟踪共享观测契约，保留在能力父目录。 |
 
-`vision/` 根目录只放 `__init__.py` 与 `features.py`，其余实现进第二级分组。
+`perception/` 根目录只放 `__init__.py` 与 `features.py`，其余实现进第二级分组。
 `geometry/` 与 `tracking/` 可以被 `control/visual_servo/` 导入（`geometry/` 只依赖 numpy）；
 `perception/` 依赖可选模型包，只有应用层实例化它。
 

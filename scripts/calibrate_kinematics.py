@@ -22,11 +22,11 @@ import time
 from pathlib import Path
 
 from eai_robot.calibration.servo.results import JOINTS, load
-from eai_robot.control.kinematics.joint_mapping import (
+from eai_robot.geometry.joint_mapping import (
     ARM_JOINT_NAMES, RAW_TO_URDF_KEY, SO101JointMapper, URDF_LIMITS, load_sidecar,
 )
 from eai_robot.config import ROOT, load_config
-from eai_robot.policy.execution.runner import PortLease
+from eai_robot.policies.execution.runner import PortLease
 
 BASE = ROOT / "local_artifacts/experiments/arm-kinematics"
 LABELS = ("底座旋转", "肩抬", "肘弯曲", "腕俯仰", "腕旋转")

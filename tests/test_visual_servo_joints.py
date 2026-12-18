@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 
 from eai_robot.config import ROOT
-from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
+from eai_robot.geometry.kinematics_backend import create_fk_solver
 from eai_robot.control.visual_servo.aruco_ibvs import point_interaction_matrix
 from eai_robot.control.visual_servo.joint_adapter import (
     camera_joint_jacobian, image_joint_step, validate_transform,
@@ -13,7 +13,7 @@ from eai_robot.control.visual_servo.joint_adapter import (
 
 class JointServoTests(unittest.TestCase):
     def setUp(self):
-        self.fk, _ = create_fk_solver(ROOT / "src/eai_robot/control/kinematics/so101_new_calib.urdf")
+        self.fk, _ = create_fk_solver(ROOT / "src/eai_robot/geometry/so101_new_calib.urdf")
         self.mount = np.eye(4)
         self.mount[:3, 3] = [.02, .01, -.06]
         self.K = np.array([[600., 0, 320], [0, 600., 240], [0, 0, 1]])

@@ -5,14 +5,14 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from eai_robot.applications.teleoperation.keyboard import (
+from eai_robot.interfaces.input.keyboard import (
     DEFAULT_URDF, EncoderJog, GripperJog, JogDynamics, direction_from_keys, read_motion_feedback,
 )
 from eai_robot.calibration.servo.results import load
-from eai_robot.control.execution.feedback import arm_degrees_from_raw
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper
-from eai_robot.control.kinematics.position_ik import DampedLeastSquaresIK
-from eai_robot.control.kinematics.urdf_fk import URDFFK
+from eai_robot.runtime.execution.feedback import arm_degrees_from_raw
+from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper
+from eai_robot.geometry.position_ik import DampedLeastSquaresIK
+from eai_robot.geometry.urdf_fk import URDFFK
 from eai_robot.hardware.robots.so101 import DEFAULT_CALIBRATION
 
 

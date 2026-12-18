@@ -17,16 +17,16 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from eai_robot.policy.model_io.contracts import ChatReply, Message, ModelEvent, ToolCall
-from eai_robot.policy.model_io.providers import ChatCompletionsProvider, ProviderConfig
-from eai_robot.policy.agents.context import ContextSnapshot
-from eai_robot.policy.agents.contracts import ToolInterrupted, ToolResult
-from eai_robot.policy.agents.loop import AgentSession
-from eai_robot.policy.agents.tools import Tool, ToolRegistry
-from eai_robot.applications.agent.capabilities import RobotCapabilities
-from eai_robot.applications.agent.demo import DemoProvider
-from eai_robot.applications.agent.session import create_robot_session
-from eai_robot.applications.agent.skills import DryRunSkills
+from eai_robot.harness.model_io.contracts import ChatReply, Message, ModelEvent, ToolCall
+from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
+from eai_robot.harness.agents.context import ContextSnapshot
+from eai_robot.harness.agents.contracts import ToolInterrupted, ToolResult
+from eai_robot.harness.agents.loop import AgentSession
+from eai_robot.harness.agents.tools import Tool, ToolRegistry
+from eai_robot.harness.robot.capabilities import RobotCapabilities
+from eai_robot.harness.robot.demo import DemoProvider
+from eai_robot.harness.robot.session import create_robot_session
+from eai_robot.harness.robot.skills import DryRunSkills
 from test_agent import answer, request, service
 
 EMPTY = {"type": "object", "properties": {}, "additionalProperties": False}
@@ -92,15 +92,15 @@ class SingleToolProvider(DemoProvider):
 
 class LayersTests(unittest.TestCase):
     def test_import_boundaries_are_enforced(self):
-        for layer, blocked in (("model_io", ("eai_robot.policy.agents", "eai_robot.applications", "eai_robot.control", "eai_robot.hardware", "eai_robot.vision")),
-                               ("agents", ("eai_robot.applications", "eai_robot.control", "eai_robot.hardware", "eai_robot.vision", "eai_robot.policy.model_io.providers", "eai_robot.policy.model_io.auth"))):
-            for file in (ROOT / "src/eai_robot/policy" / layer).rglob("*.py"):
+        for layer, blocked in (("model_io", ("eai_robot.harness.agents", "eai_robot.interfaces", "eai_robot.harness.robot", "eai_robot.control", "eai_robot.hardware", "eai_robot.perception")),
+                               ("agents", ("eai_robot.interfaces", "eai_robot.harness.robot", "eai_robot.control", "eai_robot.hardware", "eai_robot.perception", "eai_robot.harness.model_io.providers", "eai_robot.harness.model_io.auth"))):
+            for file in (ROOT / "src/eai_robot/harness" / layer).rglob("*.py"):
                 for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
                     names = ([node.module or ""] if isinstance(node, ast.ImportFrom) else
                              [a.name for a in node.names] if isinstance(node, ast.Import) else [])
                     for name in names:
                         self.assertFalse(name.startswith(blocked), f"{file}: {name}")
-        self.assertFalse((ROOT / "src/eai_robot/policy/agents/prompts").exists())
+        self.assertFalse((ROOT / "src/eai_robot/harness/agents/prompts").exists())
 
     def test_sse_is_live_and_tool_arguments_do_not_execute_until_final(self):
         gate, text_seen = Event(), Event()
@@ -271,7 +271,7 @@ class LayersTests(unittest.TestCase):
         clock = SimpleNamespace(now=time.monotonic())
         fake_time = SimpleNamespace(monotonic=lambda: clock.now)
         results = []
-        with patch("eai_robot.policy.agents.loop.time", fake_time), patch("eai_robot.policy.agents.contracts.time", fake_time):
+        with patch("eai_robot.harness.agents.loop.time", fake_time), patch("eai_robot.harness.agents.contracts.time", fake_time):
             worker = Thread(target=lambda: results.append(session.run_turn("test")), daemon=True)
             worker.start()
             self.assertTrue(entered.wait(5))
@@ -327,7 +327,7 @@ class LayersTests(unittest.TestCase):
             config = Path(directory) / "provider.toml"
             config.write_text('[provider]\nadapter="chat_completions"\nexecution="self_hosted"\n'
                               f'endpoint="{url}"\nmodel="fixture"\nstreaming=true\n', encoding="utf-8")
-            proc = subprocess.Popen([sys.executable, "-m", "eai_robot.applications.agent.cli",
+            proc = subprocess.Popen([sys.executable, "-m", "eai_robot.interfaces.cli.agent.cli",
                                      "--provider-config", str(config), "--stdin"],
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, encoding="utf-8", cwd=directory,

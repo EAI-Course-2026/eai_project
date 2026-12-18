@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/"src"), str(ROOT/"scripts")]
 from camera_watch import Feeds
-from eai_robot.vision.capture import watch
+from eai_robot.perception.capture import watch
 
 
 class WatchTests(unittest.TestCase):

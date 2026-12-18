@@ -70,3 +70,7 @@ configs/agent/*.local.json
 
 # API profile secrets produced by agent-config (also covered by .env.*).
 configs/agent/*.local.env
+
+!/src/eai_robot/data/
+/src/eai_robot/data/*
+!/src/eai_robot/data/*.py

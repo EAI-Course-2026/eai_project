@@ -11,15 +11,15 @@ from urllib.error import HTTPError
 
 import numpy as np
 
-from eai_robot.policy.inference.artifacts import freeze_checkpoint
-from eai_robot.policy.contracts import JOINTS, KEYS, Manifest, UNITS, sha256, vector
-from eai_robot.policy.data.datasets import export_dataset, training_recipe
-from eai_robot.policy.execution.runner import HardwareOwner, PortLease, execute_chunk, execute_policy_pilot
-from eai_robot.policy.observations import fake_observation, Observation
-from eai_robot.policy.data.recording import Journal, validate_episode
-from eai_robot.policy.inference.runtime import FakeRuntime, LeRobotRuntime
-from eai_robot.policy.execution.safety import Budgets, Gate
-from eai_robot.policy.inference.transport import (
+from eai_robot.policies.inference.artifacts import freeze_checkpoint
+from eai_robot.core.contracts import JOINTS, KEYS, Manifest, UNITS, sha256, vector
+from eai_robot.data.datasets import export_dataset, training_recipe
+from eai_robot.policies.execution.runner import HardwareOwner, PortLease, execute_chunk, execute_policy_pilot
+from eai_robot.core.observations import fake_observation, Observation
+from eai_robot.data.recording import Journal, validate_episode
+from eai_robot.policies.inference.runtime import FakeRuntime, LeRobotRuntime
+from eai_robot.policies.execution.safety import Budgets, Gate
+from eai_robot.policies.inference.transport import (
     decode_observation,
     encode_observation,
     policy_server,
@@ -125,9 +125,9 @@ class PilotPlaybackTests(unittest.TestCase):
         def sleep(seconds):
             now[0] += seconds
 
-        with (patch("eai_robot.policy.execution.runner.ThreadPoolExecutor", return_value=worker),
-              patch("eai_robot.policy.execution.runner.time.perf_counter", side_effect=lambda: now[0]),
-              patch("eai_robot.policy.execution.runner.time.sleep", side_effect=sleep)):
+        with (patch("eai_robot.policies.execution.runner.ThreadPoolExecutor", return_value=worker),
+              patch("eai_robot.policies.execution.runner.time.perf_counter", side_effect=lambda: now[0]),
+              patch("eai_robot.policies.execution.runner.time.sleep", side_effect=sleep)):
             execute_policy_pilot(owner, runtime, manifest, "test", 5.5 / manifest.data["action_hz"],
                                  np.full(6, 20), journal, chunk_steps=3, prefetch_steps=1)
 
@@ -166,8 +166,8 @@ class PilotPlaybackTests(unittest.TestCase):
         def sleep(seconds):
             now[0] += seconds
 
-        with (patch("eai_robot.policy.execution.runner.time.perf_counter", side_effect=lambda: now[0]),
-              patch("eai_robot.policy.execution.runner.time.sleep", side_effect=sleep)):
+        with (patch("eai_robot.policies.execution.runner.time.perf_counter", side_effect=lambda: now[0]),
+              patch("eai_robot.policies.execution.runner.time.sleep", side_effect=sleep)):
             execute_policy_pilot(owner, runtime, manifest, "test", 3.5 * period,
                                  np.ones(6), journal, chunk_steps=3)
 
@@ -355,7 +355,7 @@ class TransportTests(unittest.TestCase):
 
 class RecordingTests(unittest.TestCase):
     def test_outcome_evaluation_counts_failures_and_requires_all_labels(self):
-        from eai_robot.policy.data.evaluation import evaluate_episodes, label_episode
+        from eai_robot.data.evaluation import evaluate_episodes, label_episode
         manifest = fixture()
         with tempfile.TemporaryDirectory() as directory:
             paths = []
@@ -416,7 +416,7 @@ class RecordingTests(unittest.TestCase):
                 export_dataset(episodes, manifest, root=directory / "bad", repo_id="local/policy_test", split_file=split)
 
     def test_operator_collection_records_actual_send_and_stop(self):
-        from eai_robot.policy.execution.teleoperation import record_demonstration
+        from eai_robot.skills.teleoperation.teleoperation import record_demonstration
         manifest = fixture()
         clock = FakeClock()
 
@@ -560,7 +560,7 @@ class ObserveCameraTests(unittest.TestCase):
         now = [100.0]
         camera = self.Camera(lambda: now[0])
         camera.capture(99.9)
-        with patch("eai_robot.policy.execution.runner.time.perf_counter", side_effect=lambda: now[0]):
+        with patch("eai_robot.policies.execution.runner.time.perf_counter", side_effect=lambda: now[0]):
             self.owner(camera).observe("task")
         # async_read() would have cleared the event and sat for its full 200 ms timeout: no new frame ever comes.
         self.assertEqual(camera.waits, [])
@@ -584,7 +584,7 @@ class ObserveCameraTests(unittest.TestCase):
 
 class RealACTTests(unittest.TestCase):
     def test_pi05_load_errors_cannot_return_random_model(self):
-        from eai_robot.policy.inference.runtime import load_pi05_strict
+        from eai_robot.policies.inference.runtime import load_pi05_strict
         policy_class = Mock()
         config = Mock(device="cpu")
         with patch("safetensors.torch.load_file", side_effect=ValueError("corrupt weight file")):

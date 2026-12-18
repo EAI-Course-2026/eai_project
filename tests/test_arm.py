@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from eai_robot.calibration.servo.results import JOINTS, JointCalibration, load, save
 from eai_robot.input import parse_ratios
-from eai_robot.control.execution.arm import ArmController
-from eai_robot.applications.tools.arm import calibrate, import_hardware_calibration, main
+from eai_robot.runtime.execution.arm import ArmController
+from eai_robot.interfaces.cli.tools.arm import calibrate, import_hardware_calibration, main
 from eai_robot.hardware.drivers.scs import Bus, ProtocolError
 
 
@@ -209,7 +209,7 @@ class ArmTests(unittest.TestCase):
         arm = ArmController(bus, calibration(), max_step=5, motion="smooth")
         arm.enable()
         values = [0, .2, .4, .6, .8, 1]
-        with patch("eai_robot.control.execution.arm.time.sleep"):
+        with patch("eai_robot.runtime.execution.arm.time.sleep"):
             targets, reached = arm.move(values)
         self.assertEqual(targets, reached)
         self.assertEqual(targets, {sid: calibration()[n].position(v)
@@ -226,7 +226,7 @@ class ArmTests(unittest.TestCase):
             arm = ArmController(bus, calibration(), timeout=.1, motion="smooth")
             arm.enable()
             bus.follow = False
-            with patch("eai_robot.control.execution.arm.time.sleep"):
+            with patch("eai_robot.runtime.execution.arm.time.sleep"):
                 with self.assertRaises(error):
                     arm.move([value] * 6)
             self.assertTrue(all(bus.read(s, "Torque_Enable") == 0 for s in range(1, 7)))
@@ -362,7 +362,7 @@ class ArmTests(unittest.TestCase):
             path = Path(d) / "measured.json"
             save(path, calibration())
             with patch("eai_robot.hardware.drivers.backends.SerialBackend", return_value=bus), \
-                    patch("eai_robot.control.execution.arm.time.sleep"), \
+                    patch("eai_robot.runtime.execution.arm.time.sleep"), \
                     contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main("serial", ["--port", "FAKE", "--calibration", str(path), "control",
@@ -463,7 +463,7 @@ class ArmTests(unittest.TestCase):
             bus.registers[sid]["Goal_Velocity"] = sid * 100
         arm = ArmController(bus, calibration())
         arm.enable()
-        with patch("eai_robot.control.execution.arm.time.sleep"):
+        with patch("eai_robot.runtime.execution.arm.time.sleep"):
             targets, reached = arm.move([.6] * 6)
         self.assertEqual(targets, reached)
         self.assertEqual(len(bus.packets), 2)  # preload, then six-joint final target

@@ -10,12 +10,12 @@ from unittest import mock
 
 import numpy as np
 
-from eai_robot.vision.capture.devices import (
+from eai_robot.perception.capture.devices import (
     CameraUnavailable, default_device, grab_frame, is_internal, list_devices,
     open_capture, out_of_range, parse_avfoundation_listing, parse_device_list,
     permission_denied, probe_device, resolve_device,
 )
-from eai_robot.vision.capture.diagnosis import diagnose
+from eai_robot.perception.capture.diagnosis import diagnose
 
 ROOT = Path(__file__).resolve().parents[1]
 DEVICES = [
@@ -122,8 +122,8 @@ class ListDevicesTests(unittest.TestCase):
             if isinstance(ffmpeg, Exception):
                 raise ffmpeg
             return ffmpeg
-        with mock.patch('eai_robot.vision.capture.devices.sys.platform', platform), \
-                 mock.patch('eai_robot.vision.capture.devices.subprocess.run', side_effect=fake_run):
+        with mock.patch('eai_robot.perception.capture.devices.sys.platform', platform), \
+                 mock.patch('eai_robot.perception.capture.devices.subprocess.run', side_effect=fake_run):
             return list_devices()
 
     def completed(self, stdout='', returncode=0, stderr=''):
@@ -157,8 +157,8 @@ class ListDevicesTests(unittest.TestCase):
         def fake_run(command, **kwargs):
             self.assertEqual(command[0], 'ffmpeg')
             return self.completed(stderr='AVFoundation video devices:\n[0] GENERAL WEBCAM\n')
-        with mock.patch('eai_robot.vision.capture.devices.sys.platform', 'linux'), \
-             mock.patch('eai_robot.vision.capture.devices.subprocess.run', side_effect=fake_run):
+        with mock.patch('eai_robot.perception.capture.devices.sys.platform', 'linux'), \
+             mock.patch('eai_robot.perception.capture.devices.subprocess.run', side_effect=fake_run):
             self.assertEqual(list_devices(), [{'index': 0, 'name': 'GENERAL WEBCAM'}])
 
     def test_ffmpeg_unavailable_on_non_macos_is_reported(self):

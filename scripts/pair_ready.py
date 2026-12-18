@@ -4,8 +4,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from eai_robot.applications.tools.demos import configured_pair, require_serial_pair, load_config, ROOT
-from eai_robot.policy.execution.pair_ready import capture, inspect, reference, offset, JOINTS
+from eai_robot.skills.collection.demos import configured_pair, require_serial_pair, load_config, ROOT
+from eai_robot.skills.ready.pair_ready import capture, inspect, reference, offset, JOINTS
 
 
 def main():

@@ -9,8 +9,8 @@ from threading import Event, Thread
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from eai_robot.applications import arm_broker as arm
-from eai_robot.applications import camera_broker as cameras
+from eai_robot.runtime import arm_broker as arm
+from eai_robot.runtime import camera_broker as cameras
 
 
 def parser():

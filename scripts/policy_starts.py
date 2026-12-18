@@ -7,8 +7,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from eai_robot.policy.contracts import JOINTS, Manifest, UNITS, vector
-from eai_robot.policy.execution.ready import settled_at
+from eai_robot.core.contracts import JOINTS, Manifest, UNITS, vector
+from eai_robot.skills.ready.ready import settled_at
 
 
 def summarize(session, export, group):

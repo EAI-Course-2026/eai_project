@@ -95,7 +95,7 @@ class TripleCapture(unittest.TestCase):
         with patch.object(m,"sample",return_value=data), patch.object(m,"save"), patch("builtins.print"), patch("builtins.input",return_value="-5 -45 -102"):
             for keys in (" rq"," q","  u q"):
                 stream = iter(keys)
-                with patch("eai_robot.applications.tools.demos.single_keys",side_effect=lambda:nullcontext(lambda timeout:next(stream))):
+                with patch("eai_robot.skills.collection.demos.single_keys",side_effect=lambda:nullcontext(lambda timeout:next(stream))):
                     m.triple_live(bus,m.DEFAULT,rows)
         self.assertEqual([r["kind"] for r in rows],["upper","fore","tool"]*3)
         self.assertEqual(rows[-1]["value"],[-102])

@@ -9,7 +9,7 @@ from eai_robot.control.visual_servo.aruco_ibvs import (
     point_interaction_matrix,
     solve_camera_twist,
 )
-from eai_robot.vision.features import VisualFeatures
+from eai_robot.perception.features import VisualFeatures
 
 
 @dataclass(frozen=True)

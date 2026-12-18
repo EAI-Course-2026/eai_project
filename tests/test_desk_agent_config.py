@@ -10,8 +10,8 @@ from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPCookieProcessor, Request
 from unittest.mock import patch
 
-from eai_robot.applications.desktop.agent_config import AgentHub, AgentRecord
-from eai_robot.applications.desktop.server import make_handler
+from eai_robot.interfaces.desktop.agent_config import AgentHub, AgentRecord
+from eai_robot.interfaces.desktop.server import make_handler
 
 
 def settings(url='https://example.invalid/v1', key='PRIVATE_SESSION_KEY'):

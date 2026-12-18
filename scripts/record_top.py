@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from eai_robot.applications.camera_broker import Observer, Unavailable
+from eai_robot.runtime.camera_broker import Observer, Unavailable
 
 ROOT = Path(__file__).resolve().parents[1] / "outputs/top-recordings"
 

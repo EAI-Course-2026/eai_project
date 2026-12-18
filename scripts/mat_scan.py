@@ -11,9 +11,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import phone_tcp as ph
-from eai_robot.applications.arm_broker import exclusive
-from eai_robot.control.execution.arm import ArmController
-from eai_robot.control.execution.demo import check_status
+from eai_robot.runtime.arm_broker import exclusive
+from eai_robot.runtime.execution.arm import ArmController
+from eai_robot.runtime.execution.demo import check_status
 
 BASE = ph.ROOT / "local_artifacts/experiments/mat-B"
 GRID = {k: ((i%3-1)*20,(1-i//3)*20) for i,k in enumerate("ABCDEFGHI")}

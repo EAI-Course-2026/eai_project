@@ -5,13 +5,13 @@ from pathlib import Path
 
 import numpy as np
 
-from eai_robot.control.kinematics.cartesian_planner import CartesianLinePlanner
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, URDF_LIMITS
-from eai_robot.control.kinematics.position_ik import DampedLeastSquaresIK
-from eai_robot.control.kinematics.urdf_fk import URDFFK
+from eai_robot.geometry.cartesian_planner import CartesianLinePlanner
+from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES, URDF_LIMITS
+from eai_robot.geometry.position_ik import DampedLeastSquaresIK
+from eai_robot.geometry.urdf_fk import URDFFK
 
 
-URDF_PATH = Path(__file__).resolve().parents[1] / "src/eai_robot/control/kinematics/so101_new_calib.urdf"
+URDF_PATH = Path(__file__).resolve().parents[1] / "src/eai_robot/geometry/so101_new_calib.urdf"
 
 
 class Steps3To5Test(unittest.TestCase):

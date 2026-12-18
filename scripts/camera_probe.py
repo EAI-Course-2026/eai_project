@@ -26,12 +26,12 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import cv2  # noqa: E402
 
-from eai_robot.vision.capture.devices import (  # noqa: E402
+from eai_robot.perception.capture.devices import (  # noqa: E402
     CameraUnavailable, default_device, grab_frame, is_internal, list_devices,
     open_capture, probe_device, resolve_device,
 )
-from eai_robot.vision.capture.diagnosis import SETTINGS_PANE, diagnose  # noqa: E402
-from eai_robot.vision.capture.orientation import (  # noqa: E402
+from eai_robot.perception.capture.diagnosis import SETTINGS_PANE, diagnose  # noqa: E402
+from eai_robot.perception.capture.orientation import (  # noqa: E402
     MIRRORS, ROTATIONS, apply_orientation, describe,
 )
 

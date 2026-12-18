@@ -16,19 +16,19 @@ import time
 import numpy as np
 
 from eai_robot.config import ROOT, load_config
-from eai_robot.control.kinematics.joint_mapping import (
+from eai_robot.geometry.joint_mapping import (
     ARM_JOINT_NAMES,
     SO101JointMapper,
     load_sidecar,
 )
-from eai_robot.control.kinematics.urdf_fk import (
+from eai_robot.geometry.urdf_fk import (
     URDFFK,
     _axis_angle_transform,
     _origin_transform,
 )
 from eai_robot.hardware.robots.so101 import make_robot
 
-URDF = ROOT / "src/eai_robot/control/kinematics/so101_new_calib.urdf"
+URDF = ROOT / "src/eai_robot/geometry/so101_new_calib.urdf"
 
 
 def chain_positions(solver: URDFFK, joint_degrees: np.ndarray):

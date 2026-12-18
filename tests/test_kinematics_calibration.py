@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from lerobot.motors import MotorCalibration
 
-from eai_robot.control.kinematics.joint_mapping import (
+from eai_robot.geometry.joint_mapping import (
     ALL_MOTOR_NAMES,
     ARM_JOINT_NAMES,
     SO101JointMapper,

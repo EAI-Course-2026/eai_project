@@ -14,15 +14,15 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from eai_robot.applications.tools import demos
-from eai_robot.applications.tools import demo_collection
+from eai_robot.skills.collection import demos
+from eai_robot.skills.collection import demo_collection
 from eai_robot.calibration.servo.results import DEFAULT_FEEDBACK_SLACK
-from eai_robot.policy.contracts import JOINTS, KEYS, Manifest
-from eai_robot.policy.data.recording import Journal, validate_episode
-from eai_robot.policy.execution.leader_follower import GripperFollow, follow, leader_state, passive_state
-from eai_robot.policy.execution.runner import HardwareOwner
-from eai_robot.policy.execution.safety import Budgets
-from eai_robot.policy.observations import Observation
+from eai_robot.core.contracts import JOINTS, KEYS, Manifest
+from eai_robot.data.recording import Journal, validate_episode
+from eai_robot.skills.teleoperation.leader_follower import GripperFollow, follow, leader_state, passive_state
+from eai_robot.policies.execution.runner import HardwareOwner
+from eai_robot.policies.execution.safety import Budgets
+from eai_robot.core.observations import Observation
 
 
 class Clock:
@@ -115,7 +115,7 @@ class ABTeleoperationTests(unittest.TestCase):
 
     def test_a_input_controls_b_and_only_b_observation_is_exported(self):
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
-        from eai_robot.policy.data.datasets import export_dataset
+        from eai_robot.data.datasets import export_dataset
 
         paths = []
         for i in range(2):
@@ -449,7 +449,7 @@ class ABTeleoperationTests(unittest.TestCase):
         fake_robot = Mock()
         idle_port = SimpleNamespace(stdout="", returncode=1)
         with (
-            patch("eai_robot.policy.execution.runner.subprocess.run", return_value=idle_port),
+            patch("eai_robot.policies.execution.runner.subprocess.run", return_value=idle_port),
             patch("fcntl.ioctl"),
             patch("lerobot_robot_scs215.SCS215SO101Follower", return_value=fake_robot) as make_robot,
         ):
@@ -489,7 +489,7 @@ class ABTeleoperationTests(unittest.TestCase):
             device.robot.enable_motion.assert_not_called()
 
     def test_first_tick_keeps_hold_then_relative_motion(self):
-        from eai_robot.policy.execution.leader_follower import HeldAlignment
+        from eai_robot.skills.teleoperation.leader_follower import HeldAlignment
         a = np.array([1.1,-.88,1.04,3.26,0.,10.])
         b = self.follower.feedback()
         held = b.copy()

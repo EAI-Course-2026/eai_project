@@ -8,13 +8,13 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from eai_robot.applications.agent.capabilities import RobotCapabilities
-from eai_robot.applications.agent.demo import DemoProvider, HarnessDemoProvider
-from eai_robot.applications.agent.episode import Snapshot, create_harness_session
-from eai_robot.applications.agent.skills import DryRunSkills
-from eai_robot.policy.model_io.contracts import ChatReply, ToolCall
-from eai_robot.policy.model_io.providers import ChatCompletionsProvider, ProviderConfig
-from eai_robot.policy.model_io.responses import ResponsesProvider
+from eai_robot.harness.robot.capabilities import RobotCapabilities
+from eai_robot.harness.robot.demo import DemoProvider, HarnessDemoProvider
+from eai_robot.harness.robot.episode import Snapshot, create_harness_session
+from eai_robot.harness.robot.skills import DryRunSkills
+from eai_robot.harness.model_io.contracts import ChatReply, ToolCall
+from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
+from eai_robot.harness.model_io.responses import ResponsesProvider
 
 
 class Script(DemoProvider):
@@ -153,7 +153,7 @@ class EpisodeTests(unittest.TestCase):
     def test_shared_preview_files(self):
         import struct
         import tempfile
-        from eai_robot.applications.agent.episode import shared_source
+        from eai_robot.harness.robot.episode import shared_source
         root = Path(__file__).resolve().parents[1] / "local_artifacts/tmp/agent-harness"
         root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=root) as tmp:
