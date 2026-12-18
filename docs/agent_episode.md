@@ -55,7 +55,7 @@ CLI 的 max_calls 同时限定外层工具调用和任务内机器人请求，�
 
 ## 无需模型 API 的双相机服务
 
-在已获得相机权限的宿主里，从项目根目录启动一次，保持该终端运行。按 Ctrl+C 退出。锁覆盖 camera_broker.py 和 camera_preview.py。Arm Desk、采集、标定及其他直接打开相机的程序不共享此锁，切换工作流前先停止 Broker。
+在已获得相机权限的宿主里，从项目根目录启动一次，保持该终端运行。按 Ctrl+C 退出。锁覆盖 `./robot camera serve` 和 `./robot preview`。Arm Desk、采集、标定及其他直接打开相机的程序不共享此锁，切换工作流前先停止 Broker。
 
 ```bash
 ./robot camera serve
@@ -83,7 +83,7 @@ look 输出 JPEG 路径、帧号、方向、尺寸和帧龄。命令返回的路
     "eai-camera": {
       "command": "<uv 的绝对路径>",
       "args": ["--directory", "<项目绝对路径>", "run", "--locked", "python",
-               "./robot tools", "--view", "top", "--view", "wrist"]
+               "-m", "eai_robot.interfaces.cli.robot_tools", "--view", "top", "--view", "wrist"]
     }
   }
 }
@@ -102,11 +102,11 @@ uv run --locked eai-course agent --harness --provider-config "$PROVIDER_TOML" \
 
 ## WorkBuddy 控制入口
 
-已有 Shell 执行能力的外部 Agent 使用 [WorkBuddy CLI 指南](workbuddy.md)。手臂控制走本机常驻服务，MCP 仍只提供视觉观察。
+已有 Shell 执行能力的外部 Agent 用 `./robot --help` 查看命令，用 `./robot state` 查询已启动的设备服务。手臂控制走本机常驻服务，MCP 仍只提供视觉观察。
 
 ## 双路实时旁观
 
-在 Finder 双击项目根目录的 `双路旁观.command` 或运行 `./robot watch`。按 Esc、Q 或关闭窗口退出。旁观进程不连接机械臂，不打开相机，不调用 state，不续期运动看门狗，也不启动或停止设备服务。无帧时显示等待，数据恢复后自动继续。原有 camera_preview.py 仍用于单独占用设备的预览，不要在运行控制时启动它。
+在 Finder 双击项目根目录的 `双路旁观.command` 或运行 `./robot watch`。按 Esc、Q 或关闭窗口退出。旁观进程不连接机械臂，不打开相机，不调用 state，不续期运动看门狗，也不启动或停止设备服务。无帧时显示等待，数据恢复后自动继续。`./robot preview` 仍用于单独占用设备的预览，不要在运行控制时启动它。
 
 - 默认优先显示 Policy，其次显示 Agent 的 Camera Broker。指定 `./robot watch --source policy` 或 `./robot watch --source broker` 可固定来源。
 - `./robot watch --check` 无窗口统计三秒内成功解码的双路帧数。窗口帧率是旁观刷新率，不代表 Policy 推理或采集频率。

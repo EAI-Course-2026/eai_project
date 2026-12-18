@@ -1,6 +1,6 @@
 # eai_robot 源码导航
 
-从要修改的行为找实现。仓库根的 `scripts/`、`robot` 和 `双路旁观.command` 保留原入口。
+从要修改的行为找实现。根目录保留 `robot` 和 `双路旁观.command`。脚本分组与替代命令见[迁移表](../scripts/README.md)。
 `eai-robot`（兼容 `eai-course`）的子命令由 [cli.py](eai_robot/cli.py) 延迟加载。
 
 | 问题 | 实现 |
