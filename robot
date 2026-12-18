@@ -7,7 +7,8 @@ case "${1:-}" in
     preview) module=camera_preview ;;
     camera) module=camera_broker ;;
     tools) module=robot_tools ;;
-    keyboard|reset) exec uv run --locked eai-robot "$@" ;;
+    keyboard) shift; exec uv run --locked eai-robot keyboard --arm arm_02 "$@" ;;
+    reset) exec uv run --locked eai-robot "$@" ;;
     *) exec uv run --locked python -B -m eai_robot.interfaces.cli.robot "$@" ;;
 esac
 shift

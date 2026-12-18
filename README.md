@@ -1,6 +1,6 @@
 # EAI 项目 · SCS215 / SO101
 
-[源码导航](src/README.md) · [脚本迁移表](scripts/README.md) · [双臂回位](docs/policy/pnp_ready.md)
+[源码导航](src/README.md) · [脚本迁移表](scripts/README.md) · [B 单臂回位与双臂登记](docs/policy/pnp_ready.md)
 
 
 [![main checks](https://github.com/EAI-Course-2026/eai_project/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/EAI-Course-2026/eai_project/actions/workflows/tests.yml?query=branch%3Amain)

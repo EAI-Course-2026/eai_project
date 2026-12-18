@@ -1,6 +1,6 @@
 # Python 源码路径迁移
 
-下表省略 `eai_robot.`。沿用原有脚本、CLI 参数与配置。使用[源码导航](../src/README.md)定位实现。
+下表省略 `eai_robot.`。脚本分组、替代命令与退役项见[迁移表](../scripts/README.md)。使用[源码导航](../src/README.md)定位实现。
 
 | 旧路径 | 当前路径 |
 |---|---|

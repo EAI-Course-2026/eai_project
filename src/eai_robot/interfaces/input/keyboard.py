@@ -7,7 +7,14 @@ Separate keys adjust wrist roll and gripper opening.
 from __future__ import annotations
 from eai_robot.config import ROOT
 
+from eai_robot.interfaces.input.reset import configure_b, release_supported, reset_menu
+from eai_robot.skills.ready import pair_ready
+from eai_robot.policies.execution.runner import HardwareOwner
+
 import argparse
+import fcntl
+import subprocess
+import termios
 import json
 import shutil
 import sys
@@ -31,7 +38,7 @@ from eai_robot.geometry.position_ik import DampedLeastSquaresIK
 from eai_robot.runtime.execution.feedback import (
     arm_degrees_from_raw,
     raw_outside_calibration,
-    read_raw_motors,
+
 )
 
 
@@ -64,6 +71,10 @@ def direction_from_keys(keys: Iterable[str]) -> np.ndarray:
     return direction / norm if norm > 0 else direction
 
 
+def read_raw_motors(robot, names):
+    return {name: robot.bus.read("Present_Position", name, normalize=False, num_retry=0) for name in names}
+
+
 def read_motion_feedback(robot, mapper, command_q, goal_readback=None, command_raw=None):
     """Verify actuator state and accepted goals, then return encoder feedback."""
     if command_raw is None:
@@ -74,6 +85,8 @@ def read_motion_feedback(robot, mapper, command_q, goal_readback=None, command_r
         torque = robot.bus.read("Torque_Enable", name, normalize=False)
         if torque != 1:
             raise RuntimeError(f"{name}: torque feedback is {torque}; motion stopped")
+        if robot.bus.read("Status", name, normalize=False, num_retry=0):
+            raise RuntimeError(f"{name}: motor alarm")
         accepted = robot.bus.read("Goal_Position", name, normalize=False)
         # Degree/normalized conversions can differ by one encoder count through
         # floating-point truncation, especially for the initial raw hold.
@@ -87,6 +100,8 @@ def read_motion_feedback(robot, mapper, command_q, goal_readback=None, command_r
             if not calibration.range_min <= accepted <= calibration.range_max:
                 raise RuntimeError(f"{name}: goal readback {accepted} is outside calibration")
             goal_readback[name] = accepted
+    if goal_readback is not None and raw_outside_calibration(mapper, raw):
+        raise RuntimeError("反馈超出标定范围")
     return raw
 
 
@@ -257,14 +272,14 @@ class GripperJog:
 
 class KeyboardState:
     def __init__(self) -> None:
+        self.generation = 0
         self._pressed: set[str] = set()
         self._lock = threading.Lock()
         self.quit_requested = threading.Event()
-        self.emergency_requested = threading.Event()
+        self.home = threading.Event()
 
     def on_press(self, key: keyboard.Key | keyboard.KeyCode) -> bool | None:
         if key == keyboard.Key.space:
-            self.emergency_requested.set()
             self.quit_requested.set()
             return False
         if key == keyboard.Key.esc:
@@ -275,6 +290,9 @@ class KeyboardState:
         if char is None:
             return None
         char = char.lower()
+        if char == "h":
+            self.home.set()
+            return None
         if char == "q":
             self.quit_requested.set()
             return False
@@ -288,18 +306,23 @@ class KeyboardState:
         if char is None:
             return
         with self._lock:
-            self._pressed.discard(char.lower())
+            if char.lower() in self._pressed:
+                self.generation += 1
+                self._pressed.discard(char.lower())
 
     def snapshot(self) -> set[str]:
         with self._lock:
             return self._pressed.copy()
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Keyboard Cartesian control for SO-101.")
-    parser.add_argument("--port", default=default_port())
+def parse_args(reset_only=False) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="B empty-gripper reset" if reset_only else "Keyboard Cartesian control for SO-101.")
+    parser.add_argument("--arm", choices=["arm_02"])
+    parser.add_argument("--ready", type=Path, default=ROOT/"local/ready/ready-v2.json")
+    parser.add_argument("--compensate-home", action="store_true")
+    parser.add_argument("--port")
     parser.add_argument("--robot-id", default="scs215_so101")
-    parser.add_argument("--calibration", type=Path, default=DEFAULT_CALIBRATION)
+    parser.add_argument("--calibration", type=Path)
     parser.add_argument("--urdf", type=Path, default=DEFAULT_URDF)
     parser.add_argument("--speed-mm-s", type=float, default=50.0,
                         help="Requested Cartesian speed in mm/s (default: %(default)g)")
@@ -316,6 +339,18 @@ def parse_args() -> argparse.Namespace:
                         help="Use the low end of the normalized gripper range as open")
     parser.add_argument("--trace", type=Path, help="Write local JSONL telemetry for this run")
     args = parser.parse_args()
+
+    args.reset_only = reset_only
+    args.anchor = None
+    if reset_only or args.arm:
+        if args.port is not None or args.calibration is not None:
+            parser.error("登记的 B 臂不接受串口或标定覆盖")
+        configure_b(args)
+    else:
+        args.port = args.port or default_port()
+        args.calibration = args.calibration or DEFAULT_CALIBRATION
+    if args.trace is None:
+        args.trace = ROOT/"outputs/control"/f"session-{time.time_ns()}.jsonl"
 
     if not 2.0 <= args.speed_mm_s <= 50.0:
         parser.error("--speed-mm-s must be within 2..50")
@@ -341,8 +376,8 @@ def print_controls() -> None:
     print("  W/S 前后，A/D 左右，R/F 上下。松开方向键后保持目标。")
     print(f"  J/L 独立滚转腕部（−/+，{WRIST_SPEED_DEG_S:g}°/s）。转腕时暂停 XYZ，平移保持腕角。")
     print("  按住 C 闭合，检测到接触后进入夹持；按 O 张开并解除夹持。")
-    print("  G 和 J5 显示目标 / 编码器读数。Q 或 Esc 停止，托稳后按 Enter 释放扭矩。")
-    print("  空格急停并立即释放扭矩。")
+    print("  G 和 J5 显示目标 / 编码器读数。H 申请 B 空爪回位。")
+    print("  Q、Esc 或空格停止发令，托稳后按 X 释放扭矩。")
 
 
 def format_status(command_position, measured_position, tracking_error, columns=None, gripper=None, holding=False,
@@ -371,6 +406,7 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
     interior_lower, interior_upper = ik.lower_deg.copy(), ik.upper_deg.copy()
 
     robot = make_robot(args.port, args.robot_id, calibration_path=args.calibration)
+    robot.config.num_read_retries = 0
     if not robot.calibration:
         raise FileNotFoundError(f"No calibration found at {robot.calibration_fpath}")
     mapper = SO101JointMapper(robot.calibration, **load_sidecar(args.calibration))
@@ -386,9 +422,35 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
     state = KeyboardState()
     listener: keyboard.Listener | None = None
     torque_enabled = False
-    robot.bus.connect(handshake=False)
+    owner = HardwareOwner(None, {"port": args.port})
+    owner.robot, owner.thread_id = robot, threading.get_ident()
 
+    def note(event, **fields):
+        if trace is not None:
+            trace.write(json.dumps(dict(event=event, t=time.monotonic(), **fields)) + "\n")
+            trace.flush()
+
+    def check(delay=0):
+        if state.quit_requested.wait(delay):
+            raise pair_ready.ResetCancelled("停止发令")
+
+    def sample(powered):
+        return pair_ready.supply_observer(owner, check, lambda: None, note, time.perf_counter,
+                                          control_period, powered=powered)
+
+    def guard():
+        check()
+        if state.home.is_set() or not listener.is_alive():
+            raise pair_ready.ResetCancelled("键盘已暂停")
+
+    if not sys.stdin.isatty():
+        raise RuntimeError("必须在交互终端控制机械臂")
+    owner.lease.acquire()
     try:
+        if subprocess.run(["/usr/sbin/lsof", args.port], capture_output=True, timeout=3).returncode != 1:
+            raise RuntimeError("串口占用，请先退出之前的设备服务")
+        robot.bus.connect(handshake=False)
+        fcntl.ioctl(robot.bus.port_handler.ser, termios.TIOCEXCL)
         robot.bus.port_handler.clearPort()
         time.sleep(0.10)
         torque = {
@@ -414,9 +476,10 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
         print(f"Control rate: {args.control_hz:.1f} Hz")
         print(f"Cartesian speed: {args.speed_mm_s:.1f} mm/s")
         print(f"Gripper speed: {args.gripper_speed_pct_s:.1f}% of calibrated travel per second")
-        print_controls()
+        if not args.reset_only:
+            print_controls()
 
-        phrase = "START KEYBOARD CONTROL"
+        phrase = "START B RESET" if args.reset_only else "START KEYBOARD CONTROL"
         if input(f'\n托稳机械臂，确认工作区净空后输入 {phrase} 启用扭矩：').strip() != phrase:
             print("确认文字不匹配，扭矩未启用。")
             return 0
@@ -426,6 +489,8 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
         # checks and seeds goals itself; never write goals before those checks.
         raw = read_raw_motors(robot, ALL_MOTOR_NAMES)
         hold = startup_hold_counts(mapper, raw)
+        _, supply, _ = sample(False)()
+        note("enable_hold", supply=supply, goal_counts=hold)
         robot.enable_motion(list(ALL_MOTOR_NAMES))
         torque_enabled = True
         command_raw = {}
@@ -438,8 +503,12 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
         measured_q = arm_degrees_from_raw(mapper, measured_raw)
         print("Torque and goal readback verified on motors ID 1-6.")
 
+        if args.reset_only:
+            return 0 if reset_menu(owner, args, state) else 1
+        observe = sample(True)
         listener = keyboard.Listener(on_press=state.on_press, on_release=state.on_release)
         listener.start()
+        listener.wait()
         print("键盘遥操已启用。")
 
         next_tick = time.perf_counter()
@@ -466,15 +535,49 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                 "goal_tcp_mm": (command_position * 1000).tolist(),
             }) + "\n")
 
+        supply_locked = False
         while not state.quit_requested.is_set():
+            if not listener.is_alive():
+                raise RuntimeError("键盘监听中断")
+            if state.home.is_set():
+                if args.anchor is None:
+                    print("回位需要通过 ./robot keyboard 连接登记的 B 臂")
+                    state.home.clear()
+                    continue
+                if not reset_menu(owner, args, state):
+                    break
+                state.home.clear()
+                with state._lock:
+                    state._pressed.clear()
+                # Resume from the actual target registers, including endpoint bias.
+                command_raw = {j: robot.bus.read("Goal_Position", j, normalize=False, num_retry=0)
+                               for j in ALL_MOTOR_NAMES}
+                measured_raw = read_motion_feedback(robot, mapper, None, {}, command_raw)
+                command_q = arm_degrees_from_raw(mapper, command_raw)
+                measured_q = arm_degrees_from_raw(mapper, measured_raw)
+                command_position = fk.forward_kinematics(command_q)[:3, 3]
+                wrist_target = command_q[WRIST_INDEX]
+                gripper_jog = GripperJog(mapper, command_raw[GRIPPER_NAME], args.gripper_reversed,
+                                         args.gripper_speed_pct_s, control_period)
+                dynamics.reset()
+                dynamics.observe(command_q, measured_q, settled=True)
+                blocked_direction = None
+                next_feedback = next_tick = last_motion = time.perf_counter()
+                supply_locked = False
+                observe = sample(True)
+                note("resume", goal_counts=command_raw)
+            if supply_locked:
+                check(control_period)
+                continue
             now = time.perf_counter()
+            generation = state.generation
             keys = state.snapshot()
             wrist_direction = int("l" in keys) - int("j" in keys)
             direction = np.zeros(3) if wrist_direction else direction_from_keys(keys)
             translating = bool(np.any(direction))
             moving = translating or bool(wrist_direction)
             feedback_counts = None
-            goal_readback = {} if trace is not None and now >= next_feedback else None
+            goal_readback = {} if now >= next_feedback else None
             step = None
             work_ms = {}
             sent = False
@@ -585,7 +688,25 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                 if any(targets[name] != command_raw[name] for name in ARM_JOINT_NAMES):
                     last_motion = now
                 started = time.perf_counter() if trace is not None else 0.0
-                robot.send_action(encoder.action(targets), on_position_read=sampled_positions.update)
+                try:
+                    _, supply, paused = observe()
+                    if paused or generation != state.generation or state.home.is_set():
+                        dynamics.reset()
+                        command_q = current_angles
+                        wrist_target = wrist_angle
+                        continue
+                    guard()
+                    note("write", goal_counts=targets, supply=supply)
+                    robot.send_action(encoder.action(targets), before_write=guard,
+                                      on_position_read=sampled_positions.update)
+                except pair_ready.ResetSupplyError as exc:
+                    print(f"{exc}。暂停发令，检查供电后按 h 回位或 q 停止。")
+                    supply_locked = True
+                    continue
+                except pair_ready.ResetCancelled:
+                    if state.home.is_set():
+                        continue
+                    raise
                 sent = True
                 sampled_goals = command_raw
                 measured_raw = sampled_positions
@@ -635,29 +756,28 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
             else:
                 next_tick = time.perf_counter()
 
-        print()
-        if state.emergency_requested.is_set():
-            print("已请求急停，立即释放扭矩。")
-        else:
-            input("已停止遥操。请托稳机械臂，再按 Enter 释放扭矩。")
         return 0
+    except BaseException as exc:
+        print(f"停止发令 {exc}", file=sys.stderr, flush=True)
+        note("stopped", reason=str(exc))
+        raise
     finally:
-        if listener is not None:
-            listener.stop()
-            listener.join(timeout=1.0)
-        if (torque_enabled or robot.torque_touched) and robot.bus.is_connected:
+        try:
+            if listener is not None:
+                listener.stop()
+                listener.join(timeout=1.0)
+            if torque_enabled or robot.torque_touched:
+                note("released", torque=release_supported(robot, ALL_MOTOR_NAMES))
+        finally:
             try:
-                robot.bus.disable_torque(list(ALL_MOTOR_NAMES), num_retry=5)
-                print("Torque disabled on motors ID 1-6.")
-            except Exception as exc:
-                print(f"WARNING: could not disable torque: {exc}", file=sys.stderr)
-                print("Disconnect servo power immediately.", file=sys.stderr)
-        if robot.bus.is_connected:
-            robot.bus.disconnect(disable_torque=False)
+                if robot.bus.is_connected:
+                    robot.bus.disconnect(disable_torque=False)
+            finally:
+                owner.lease.release()
 
 
-def main() -> int:
-    args = parse_args()
+def main(reset_only=False) -> int:
+    args = parse_args(reset_only)
     if not args.urdf.is_file():
         raise FileNotFoundError(f"URDF not found: {args.urdf}")
     if args.trace is None:

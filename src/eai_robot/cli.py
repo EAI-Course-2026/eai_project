@@ -9,6 +9,7 @@ COMMANDS = {
     "mapping": "interfaces.cli.tools.check_mapping",
     "fk": "interfaces.cli.tools.check_fk",
     "plan": "interfaces.cli.tools.cartesian_plan",
+    "reset": "interfaces.input.reset",
     "keyboard": "interfaces.input.keyboard",
     "vision": "skills.visual_servo.ball",
     "aruco-preview": "interfaces.cli.visual_servo.aruco_preview",

@@ -224,53 +224,9 @@ RESET_TOTAL_DEADLINE = 10.
 PROGRESS_MIN_POINTS = 1.
 
 
-def return_home(owner, ref, read_key, log, *, compensate=False, retry_band=1.5,
-                deadline=None, event=None, clock=time.perf_counter):
-    """Empty-arm joint interpolation. Verify actual raw travel before advancing."""
-    from eai_robot.core.contracts import vector
-    cal = [owner.robot.calibration[j] for j in JOINTS]
-    lo = np.array([c.range_min for c in cal])
-    hi = np.array([c.range_max for c in cal])
-    scale = np.array([200.]*5+[100.]) / (hi-lo)
-    direction = np.where([c.drive_mode for c in cal], -1, 1)
-    start = np.clip(validate_start(owner, powered=True), lo, hi)
-    measured_start = start.copy()
-    norm = np.array([100.]*5+[0.])
-    target = np.rint(lo + (vector(ref.follower)*direction + norm +
-                     np.array([0.]*5+[100. if direction[-1]<0 else 0.]))/scale).astype(int)
-    if np.any(target < lo+MARGIN) or np.any(target > hi-MARGIN):
-        raise ValueError("起点余量不足")
-    start_errors = np.abs(target-measured_start)*scale
-    # Keep already-settled axes on their live compensated commands during retries.
-    retained = np.zeros(6, dtype=bool)
-    destination = target.copy()
-    if retry_band > 1.5:
-        held = np.array([owner.robot.bus.read("Goal_Position", j, normalize=False, num_retry=0)
-                         for j in JOINTS])
-        if np.any(held < lo) or np.any(held > hi):
-            raise RuntimeError("保持目标超出标定")
-        retained = abs(start-target)*scale <= 1
-        destination[retained] = held[retained]
-        start[retained] = held[retained]
-    steps = max(1, int(np.ceil(max(abs(destination-start)*scale))))
-    period = 1/15
+def supply_observer(owner, check, ensure_deadline, note, clock, period, *, powered=True):
+    """Share the same pause, recovery and fault thresholds across powered sessions."""
     pause_events = 0
-    last_pause = 0.
-    supply_snapshot = {}
-    last_goal = measured_start.copy()
-
-    def note(name, **fields):
-        if event is not None:
-            event({"event": name, **fields})
-
-    def ensure_deadline():
-        if deadline is not None and clock() >= deadline:
-            raise ResetDeadline("回位总时限到")
-
-    def check(delay=0):
-        if read_key(delay) is not None:
-            raise ResetCancelled("回位中止")
-        ensure_deadline()
 
     def read_supply():
         read = owner.robot.bus.read
@@ -303,32 +259,31 @@ def return_home(owner, ref, read_key, log, *, compensate=False, retry_band=1.5,
         return "；".join(f"{joint} {s['load']}, {s['voltage']/10} V" for joint, s in snap.items())
 
     def observe():
-        nonlocal last_pause, supply_snapshot, pause_events
-        last_pause = 0.
+        nonlocal pause_events
         check()
         while True:
             ensure_deadline()
-            q = np.array(validate_start(owner, powered=True))
+            q = np.array(validate_start(owner, powered=powered))
             snap = read_supply()
             if not supply_bad(snap):
-                supply_snapshot = snap
-                return q
+                return q, snap, 0.
+            note("supply_dip", supply=snap, detail=supply_detail(snap))
             pause_events += 1
             if pause_events > SUPPLY_PAUSE_EVENTS:
                 raise ResetSupplyError(
                     f"回位瞬时供电暂停次数超限（超过 {SUPPLY_PAUSE_EVENTS} 次）：" + supply_detail(snap))
             started = clock()
             last_bad = snap
-            note("supply_dip", supply=snap, detail=supply_detail(snap))
             bad_streak, good_streak = 1, 0
             delay = SUPPLY_PAUSE_BACKOFF
             while True:
                 ensure_deadline()
                 check(delay)
                 ensure_deadline()
-                q = np.array(validate_start(owner, powered=True))
+                q = np.array(validate_start(owner, powered=powered))
                 snap = read_supply()
                 if supply_bad(snap):
+                    note("supply_bad", supply=snap, detail=supply_detail(snap))
                     last_bad = snap
                     bad_streak += 1
                     good_streak = 0
@@ -343,10 +298,8 @@ def return_home(owner, ref, read_key, log, *, compensate=False, retry_band=1.5,
                         good_streak += 1
                         if good_streak >= SUPPLY_RECOVER_SAMPLES:
                             elapsed = clock()-started
-                            last_pause = elapsed
-                            supply_snapshot = snap
                             note("supply_recovered", supply=snap, paused_s=round(elapsed, 3))
-                            return q
+                            return q, snap, elapsed
                     else:
                         good_streak = 0
                 if clock()-started > SUPPLY_RECOVERY_WINDOW:
@@ -354,6 +307,63 @@ def return_home(owner, ref, read_key, log, *, compensate=False, retry_band=1.5,
                         f"回位供电暂停未恢复（超过 {SUPPLY_RECOVERY_WINDOW:g} s）："
                         f"触发 {supply_detail(last_bad)}；当前 {supply_summary(snap)}")
                 delay = period
+
+    return observe
+
+
+def return_home(owner, ref, read_key, log, *, compensate=False, retry_band=1.5,
+                deadline=None, event=None, clock=time.perf_counter):
+    """Empty-arm joint interpolation. Verify actual raw travel before advancing."""
+    from eai_robot.core.contracts import vector
+    cal = [owner.robot.calibration[j] for j in JOINTS]
+    lo = np.array([c.range_min for c in cal])
+    hi = np.array([c.range_max for c in cal])
+    scale = np.array([200.]*5+[100.]) / (hi-lo)
+    direction = np.where([c.drive_mode for c in cal], -1, 1)
+    start = np.clip(validate_start(owner, powered=True), lo, hi)
+    measured_start = start.copy()
+    norm = np.array([100.]*5+[0.])
+    target = np.rint(lo + (vector(ref.follower)*direction + norm +
+                     np.array([0.]*5+[100. if direction[-1]<0 else 0.]))/scale).astype(int)
+    if np.any(target < lo+MARGIN) or np.any(target > hi-MARGIN):
+        raise ValueError("起点余量不足")
+    start_errors = np.abs(target-measured_start)*scale
+    # Keep already-settled axes on their live compensated commands during retries.
+    retained = np.zeros(6, dtype=bool)
+    destination = target.copy()
+    if retry_band > 1.5:
+        held = np.array([owner.robot.bus.read("Goal_Position", j, normalize=False, num_retry=0)
+                         for j in JOINTS])
+        if np.any(held < lo) or np.any(held > hi):
+            raise RuntimeError("保持目标超出标定")
+        retained = abs(start-target)*scale <= 1
+        destination[retained] = held[retained]
+        start[retained] = held[retained]
+    steps = max(1, int(np.ceil(max(abs(destination-start)*scale))))
+    period = 1/15
+    last_pause = 0.
+    supply_snapshot = {}
+    last_goal = measured_start.copy()
+
+    def note(name, **fields):
+        if event is not None:
+            event({"event": name, **fields})
+
+    def ensure_deadline():
+        if deadline is not None and clock() >= deadline:
+            raise ResetDeadline("回位总时限到")
+
+    def check(delay=0):
+        if read_key(delay) is not None:
+            raise ResetCancelled("回位中止")
+        ensure_deadline()
+
+    sample = supply_observer(owner, check, ensure_deadline, note, clock, period)
+
+    def observe():
+        nonlocal last_pause, supply_snapshot
+        measured, supply_snapshot, last_pause = sample()
+        return measured
 
     def advance(i, goal):
         nonlocal last_goal

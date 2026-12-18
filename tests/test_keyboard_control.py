@@ -87,7 +87,7 @@ class KeyboardDirectionTest(unittest.TestCase):
         mapper.urdf_degrees_to_raw.return_value = 500
 
         def read(register, name, **kwargs):
-            return {"Present_Position": 400, "Torque_Enable": 1, "Goal_Position": 400}[
+            return {"Present_Position": 400, "Torque_Enable": 1, "Status": 0, "Goal_Position": 400}[
                 register
             ]
 
@@ -109,7 +109,7 @@ class KeyboardDirectionTest(unittest.TestCase):
         mapper.urdf_degrees_to_raw.return_value = 500
         robot.bus.read.side_effect = lambda register, name, **kwargs: {
             "Present_Position": 400,
-            "Torque_Enable": 1,
+            "Torque_Enable": 1, "Status": 0,
             "Goal_Position": 500,
         }[register]
         self.assertEqual(
