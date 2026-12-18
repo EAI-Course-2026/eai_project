@@ -20,8 +20,8 @@ from .tools import Tool, ToolRegistry
 
 
 class AgentSession:
-    def __init__(self, provider: ChatProvider, tools: ToolRegistry, *, system_prompt="Use the provided tools and report their results.",
-                 context_provider=None, on_cancel=None, before_tool=None, after_tool=None,
+    def __init__(self, provider: ChatProvider, tools: ToolRegistry | None, *, system_prompt="Use the provided tools and report their results.",
+                 context_provider=None, on_cancel=None, before_tool=None, after_tool=None, episode_factory=None,
                  max_rounds=8, max_calls=16, timeout_s=60., history_turns=8, emit=None):
         if (type(max_rounds) is not int or not 1 <= max_rounds <= 16
                 or type(max_calls) is not int or not 1 <= max_calls <= 64
@@ -29,7 +29,10 @@ class AgentSession:
                 or not .1 <= timeout_s <= 300 or not isinstance(system_prompt, str)
                 or not 1 <= len(system_prompt) <= 8192):
             raise ValueError("Invalid agent budgets/prompt")
+        if (tools is None) == (episode_factory is None):
+            raise ValueError("Specify a tool registry or a per-turn episode factory")
         self.provider, self.tools = provider, tools
+        self.episode_factory = episode_factory
         self.system_prompt, self.context_provider, self.on_cancel = system_prompt, context_provider, on_cancel
         self.before_tool, self.after_tool = before_tool, after_tool
         self.max_rounds, self.max_calls, self.timeout_s = max_rounds, max_calls, timeout_s
@@ -110,7 +113,7 @@ class AgentSession:
                 self._idle.set()
             self._event("run_settled", run_id, generation, status=status)
 
-    def _invoke(self, call, context, run_id):
+    def _invoke(self, call, context, run_id, tools):
         if not self._tool_slot.acquire(blocking=False):
             raise ProviderError("tool_still_running")
         result, accepting_updates = Queue(maxsize=1), Event()
@@ -124,7 +127,7 @@ class AgentSession:
             self._active_tools.add(call.id)
         def execute():
             try:
-                value = self.tools.invoke(call, execution_context, before=self.before_tool, after=self.after_tool)
+                value = tools.invoke(call, execution_context, before=self.before_tool, after=self.after_tool)
                 outcome = (True, value)
             except Exception as exc:
                 outcome = (False, exc)
@@ -171,6 +174,7 @@ class AgentSession:
             if ready is not None:
                 ready.set()
             return TurnResult("rejected", error_code="busy")
+        episode = None
         outcome, run_id, generation, started = TurnResult("failed", error_code="internal_error"), None, 0, time.monotonic()
         try:
             with self._lock:
@@ -188,6 +192,8 @@ class AgentSession:
             if ready is not None:
                 ready.set()
             self._event("run_start", run_id, generation)
+            episode = self.episode_factory() if self.episode_factory else None
+            tools = episode.tools if episode else self.tools
             messages = [*history, {"role": "user", "content": deepcopy(text)}]
             provider_state = []
             deadline, seen, count = started + self.timeout_s, set(), 0
@@ -211,7 +217,7 @@ class AgentSession:
                 if not self._current(generation, cancel):
                     raise ToolInterrupted("cancelled")
                 request = ChatRequest(uuid.uuid4().hex, self.session_id, generation,
-                                      tuple(leading + messages), self.tools.definitions, left, tuple(provider_state))
+                                      tuple(leading + messages), tools.definitions, left, tuple(provider_state))
                 self._event("model_start", run_id, generation, request_id=request.request_id)
                 reply = None
                 stream = self.provider.stream(request, cancel=cancel)
@@ -243,6 +249,8 @@ class AgentSession:
                     raise ProviderError("duplicate_tool_call")
                 if count + len(ids) > self.max_calls:
                     raise ProviderError("call_budget")
+                if episode:
+                    episode.check_batch(reply.tool_calls)
                 seen.update(ids)
                 count += len(ids)
                 if reply.provider_state is not None:
@@ -250,7 +258,7 @@ class AgentSession:
                 messages.append(reply.message())
                 # Interrupt semantics are tool metadata, not a domain name in the core.
                 for call in reply.tool_calls:
-                    prepared = self.tools.prepare(call)
+                    prepared = tools.prepare(call)
                     if isinstance(prepared, Tool) and prepared.interrupt:
                         self._event("tool_start", run_id, generation, tool=call.name, tool_call_id=call.id)
                         result = self.cancel()
@@ -264,7 +272,7 @@ class AgentSession:
                                                                           tool=c.name, tool_call_id=c.id, progress=data))
                     self._event("tool_start", run_id, generation, tool=call.name, tool_call_id=call.id)
                     try:
-                        result = self._invoke(call, context, run_id)
+                        result = self._invoke(call, context, run_id, tools)
                     except Exception:
                         self._event("tool_end", run_id, generation, tool=call.name, tool_call_id=call.id,
                                     status="cancelled" if cancel.is_set() else "failed", ok=False)
@@ -273,6 +281,13 @@ class AgentSession:
                     content = {**asdict(result), "session_id": self.session_id,
                                "generation": generation, "tool_call_id": call.id}
                     messages.append({"role": "tool", "content": json.dumps(content, ensure_ascii=False, allow_nan=False), "tool_call_id": call.id})
+                if episode and reply.tool_calls:
+                    if not self._current(generation, cancel):
+                        raise ToolInterrupted("cancelled")
+                    terminal = episode.after_batch(messages)
+                    if terminal is not None:
+                        outcome = terminal
+                        return outcome
                 if not reply.tool_calls:
                     with self._lock:
                         if not self._current(generation, cancel):
@@ -297,6 +312,14 @@ class AgentSession:
         finally:
             if ready is not None:
                 ready.set()
+            if episode is not None:
+                try:
+                    episode.close()
+                except Exception:
+                    self._event("cleanup_failed", run_id, generation)
+                    self.cancel()
+                    with self._lock:
+                        self._closed = True
             if run_id is not None:
                 self._event("run_end", run_id, generation, status=outcome.status,
                             error_code=outcome.error_code, duration_s=round(time.monotonic() - started, 6))

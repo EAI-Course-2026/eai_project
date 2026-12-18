@@ -116,6 +116,13 @@ def main(argv=None):
     parser.add_argument("--enable-visual-motion", action="store_true",
                         help="Required explicit authority for hardware visual tracking")
     parser.add_argument("--acknowledge", help="Required hardware-mode operator acknowledgement")
+    parser.add_argument("--harness", action="store_true",
+                        help="Run the optional Python episode harness instead of named tools")
+    parser.add_argument("--broker-view", action="append", choices=("top", "wrist"), default=[],
+                        help="Allow robo.look to send this Broker view to the provider. Repeat for both.")
+    for role in ("top", "wrist"):
+        parser.add_argument(f"--share-{role}-frame", type=Path, metavar="STREAM_FILE",
+                            help=f"Allow robo.look to send the selected {role} preview to the API")
     args = parser.parse_args(argv)
     hardware_mode = args.visual_hardware_profile is not None
     if (args.demo or args.visual_demo or args.list_tools) and args.provider_config:
@@ -124,6 +131,18 @@ def main(argv=None):
         parser.error("--env-file requires --provider-config")
     if not args.demo and not args.visual_demo and not args.list_tools and not args.provider_config:
         parser.error("--provider-config is required for a real API call")
+    if args.harness and args.demo:
+        parser.error("use --harness --visual-demo")
+    shared = {role: path for role, path in (("top", args.share_top_frame), ("wrist", args.share_wrist_frame))
+              if path is not None}
+    if (shared or args.broker_view) and not (args.harness and args.provider_config):
+        parser.error("sharing camera frames requires --harness and --provider-config")
+    if set(shared).intersection(args.broker_view):
+        parser.error("choose only one source per camera")
+    if hardware_mode and args.broker_view:
+        parser.error("the current tracking backend owns its camera; broker views are observation-only")
+    if len({path.resolve() for path in shared.values()}) != len(shared):
+        parser.error("top and wrist must refer to different streams")
     hardware_fields = (args.enable_visual_motion, args.acknowledge is not None,
                        args.device_port is not None, args.camera_index is not None,
                        args.shared_frame is not None)
@@ -159,15 +178,30 @@ def main(argv=None):
             skills = DryRunSkills(reference_poses(args.poses, args.calibration), strict=args.strict_tools)
             capabilities = None
         if args.list_tools:
-            output({"tools": list(skills.registry().definitions), "mode": "dry_run", "hardware_connected": False})
+            from .harness import tool_definitions
+            definitions = tool_definitions(args.strict_tools) if args.harness else list(skills.registry().definitions)
+            output({"tools": definitions, "mode": "dry_run", "hardware_connected": False})
             exit_code = 0
             return exit_code
-        provider = (DemoProvider() if args.demo else VisualDemoProvider() if args.visual_demo
+        from .demo import HarnessDemoProvider
+        provider = (HarnessDemoProvider() if args.harness and args.visual_demo else
+                    DemoProvider() if args.demo else VisualDemoProvider() if args.visual_demo
                     else load_provider(args.provider_config, args.env_file))
-        session = create_robot_session(provider, skills, capabilities=capabilities,
-                               hardware_visual=hardware_mode, max_rounds=args.max_rounds,
-                               max_calls=args.max_calls, timeout_s=args.turn_timeout,
-                               emit=lambda event: output({"event": event}))
+        options = dict(max_rounds=args.max_rounds, max_calls=args.max_calls,
+                       timeout_s=args.turn_timeout, emit=lambda event: output({"event": event}))
+        if args.harness:
+            from .episode import create_harness_session, shared_source
+            sources = provider.sources if args.visual_demo else {}
+            sources.update({role: shared_source(path) for role, path in shared.items()})
+            if args.broker_view:
+                from eai_robot.applications.camera_broker import Observer
+                observer = Observer()
+                sources.update({role: observer.source(role) for role in args.broker_view})
+            session = create_harness_session(provider, skills, capabilities=capabilities or RobotCapabilities(),
+                                             strict=args.strict_tools, frame_sources=sources, **options)
+        else:
+            session = create_robot_session(provider, skills, capabilities=capabilities,
+                                           hardware_visual=hardware_mode, **options)
         output({"mode": "aruco_center_hardware" if hardware_mode else "dry_run",
                 "provider": provider.describe(), "hardware_connected": False,
                 "motion_authorized": hardware_mode})

@@ -12,6 +12,7 @@ from eai_robot.control.kinematics.joint_mapping import (
     GRIPPER_NAME,
     SO101JointMapper,
     URDF_LIMITS,
+    load_sidecar,
 )
 
 
@@ -32,7 +33,7 @@ def main() -> int:
     if not robot.calibration:
         raise FileNotFoundError(f"No LeRobot calibration found at {robot.calibration_fpath}")
 
-    mapper = SO101JointMapper(robot.calibration)
+    mapper = SO101JointMapper(robot.calibration, **load_sidecar(args.calibration))
 
     print("Step 1: calibration -> URDF joint mapping")
     print(f"Calibration: {robot.calibration_fpath}")

@@ -73,14 +73,54 @@ def dry_run(args):
 
 
 def hardware(args):
-    from eai_robot.policy.execution.runner import HardwareOwner, execute_chunk
+    from eai_robot.policy.execution.runner import HardwareOwner, execute_policy_pilot, execute_chunk, load_policy_pilot_caps
     from eai_robot.policy.data.recording import Journal
     from eai_robot.policy.execution.safety import Budgets, Gate
     from eai_robot.policy.inference.transport import RemoteRuntime
     manifest = Manifest.load(args.manifest)
     motion = args.command == "run"
+    pilot = getattr(args, "policy_pilot_limits", None)
     if motion and (not args.enable_motion or args.acknowledge != "MATCHED_CHECKPOINT_WITH_OPERATOR_STOP"):
         raise ValueError("run requires --enable-motion and --acknowledge MATCHED_CHECKPOINT_WITH_OPERATOR_STOP")
+    if pilot:
+        if args.budgets or manifest.data["policy_type"] not in {"act", "smolvla"}:
+            raise ValueError("Policy pilot requires an ACT or SmolVLA bundle and its demonstrated step limits")
+        if args.pilot_prefetch_steps and (manifest.data["policy_type"] != "act" or args.remote):
+            raise ValueError("Pilot prefetch is available for local ACT inference only")
+        if not 0 <= args.pilot_prefetch_steps < args.pilot_chunk_steps <= manifest.data["max_chunk_steps"]:
+            raise ValueError("Expected 0 <= prefetch steps < playback steps <= supported chunk size")
+        if args.remote:
+            from urllib.parse import urlsplit
+            endpoint = urlsplit(args.remote)
+            if (endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1"
+                    or endpoint.username is not None or endpoint.password is not None
+                    or endpoint.path or endpoint.query or endpoint.fragment):
+                raise ValueError("Policy pilot remote inference must use a local loopback HTTP server")
+        owner = HardwareOwner(manifest, args.hardware_config)
+        manifest.require_robot_semantics(owner.config["calibration"])
+        caps = load_policy_pilot_caps(pilot, manifest)
+        runtime = RemoteRuntime(manifest, args.remote, timeout=10) if args.remote else make_runtime(manifest, args.device)
+        journal = Journal(args.output, manifest, mode="rollout")
+        complete = False
+        error = None
+        try:
+            owner.connect()
+            execute_policy_pilot(owner, runtime, manifest, args.task, args.duration_s, caps, journal,
+                                 chunk_steps=args.pilot_chunk_steps, prefetch_steps=args.pilot_prefetch_steps)
+            complete = True
+        except BaseException as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            try:
+                owner.close()
+            finally:
+                journal.close(complete=complete, error=error)
+        return
+    if not args.budgets:
+        raise ValueError("Specify --budgets for the synchronous run")
+    if motion and (args.pilot_chunk_steps != 1 or args.pilot_prefetch_steps):
+        raise ValueError("Pilot chunk and prefetch options require --policy-pilot-limits")
     budgets = Budgets(**json.loads(Path(args.budgets).read_text()))
     if motion:
         budgets.require_motion_limits()
@@ -187,11 +227,12 @@ def parser():
     serve.add_argument("--manifest", required=True)
     serve.add_argument("--device", choices=["cpu", "mps", "cuda"], default="cuda")
     serve.add_argument("--port", type=int, default=8081)
+    serve.add_argument("--seed", type=int, help="Seed stochastic inference for controlled replay")
     for name in ("shadow", "run", "record-demo"):
         cmd = sub.add_parser(name, help="Explicit real device operation; review the deployment guide")
         cmd.add_argument("--manifest", required=True)
         cmd.add_argument("--hardware-config", required=True)
-        cmd.add_argument("--budgets", required=True)
+        cmd.add_argument("--budgets", required=name != "run")
         cmd.add_argument("--task", required=True)
         cmd.add_argument("--duration-s", type=float, required=True)
         cmd.add_argument("--output", required=True, help="New episode directory")
@@ -202,6 +243,11 @@ def parser():
             cmd.add_argument("--acknowledge")
         if name == "record-demo":
             cmd.add_argument("--scene-id", required=True)
+        if name == "run":
+            cmd.add_argument("--policy-pilot-limits", "--act-pilot-limits",
+                             help="Use demonstrated per-joint step limits and replan after each action prefix")
+            cmd.add_argument("--pilot-chunk-steps", type=int, default=1)
+            cmd.add_argument("--pilot-prefetch-steps", type=int, default=0)
     validate = sub.add_parser("validate-episode")
     validate.add_argument("--manifest", required=True)
     validate.add_argument("--episode", required=True)
@@ -254,6 +300,9 @@ def main(argv=None):
             dry_run(args)
         elif args.command == "serve":
             from eai_robot.policy.inference.transport import policy_server, token_from_env
+            if args.seed is not None:
+                import torch
+                torch.manual_seed(args.seed)
             manifest = Manifest.load(args.manifest)
             token = token_from_env()
             server = policy_server(make_runtime(manifest, args.device), args.port, token=token)

@@ -1,7 +1,7 @@
 """Continuous Cartesian keyboard control for the SO-101 follower arm.
 
 Movement keys command the gripper frame in the URDF base coordinate system.
-Separate keys adjust the gripper opening.
+Separate keys adjust wrist roll and gripper opening.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from eai_robot.input import keyboard
 from eai_robot.hardware.robots.so101 import SO101Follower, make_robot, DEFAULT_CALIBRATION, default_port
 
 from eai_robot.control.kinematics.joint_mapping import (
-    ALL_MOTOR_NAMES, ARM_JOINT_NAMES, GRIPPER_NAME, SO101JointMapper,
+    ALL_MOTOR_NAMES, ARM_JOINT_NAMES, GRIPPER_NAME, SO101JointMapper, load_sidecar,
 )
 from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
 from eai_robot.control.kinematics.position_ik import DampedLeastSquaresIK
@@ -35,7 +35,10 @@ from eai_robot.control.execution.feedback import (
 
 
 DEFAULT_URDF = ROOT / "src/eai_robot/control/kinematics/so101_new_calib.urdf"
-MOVEMENT_KEYS = frozenset({"w", "s", "a", "d", "r", "f", "o", "c"})
+MOVEMENT_KEYS = frozenset({"w", "s", "a", "d", "r", "f", "j", "l", "o", "c"})
+WRIST_ROLL = "wrist_roll"
+WRIST_INDEX = ARM_JOINT_NAMES.index(WRIST_ROLL)
+WRIST_SPEED_DEG_S = 12.0
 FOLLOWING_SCALE_DEG = 2.0
 COUNT_STEP_CHANGE_COST_M = 0.00035
 GRIPPER_CLOSE_LEAD_COUNTS = 8
@@ -142,6 +145,17 @@ class EncoderJog:
                 best_cost = cost
                 best_raw, best_position = raw, position
         return dict(zip(ARM_JOINT_NAMES, map(int, best_raw), strict=True)), best_position
+
+    def wrist_count(self, degrees, lower_deg, upper_deg):
+        index = WRIST_INDEX
+        origin = self.origin[index]
+        scale = self.degrees_per_count[index]
+        offset = self.minimum[index]
+        endpoints = sorted(((lower_deg - origin) / scale + offset, (upper_deg - origin) / scale + offset))
+        low = max(offset, int(np.ceil(endpoints[0] - 1e-9)))
+        high = min(self.maximum[index], int(np.floor(endpoints[1] + 1e-9)))
+        requested = round((degrees - origin) / scale + offset)
+        return int(np.clip(requested, low, high))
 
     def action(self, counts):
         # The bus truncates within each count bin. Encode its midpoint to avoid
@@ -324,15 +338,19 @@ def parse_args() -> argparse.Namespace:
 def print_controls() -> None:
     print("\n键盘遥操 · 方向以机械臂基座为准")
     print("  W/S 前后，A/D 左右，R/F 上下。松开方向键后保持目标。")
+    print(f"  J/L 独立滚转腕部（−/+，{WRIST_SPEED_DEG_S:g}°/s）。转腕时暂停 XYZ，平移保持腕角。")
     print("  按住 C 闭合，检测到接触后进入夹持；按 O 张开并解除夹持。")
-    print("  G 显示目标开度 / 编码器开度。Q 或 Esc 停止，托稳后按 Enter 释放扭矩。")
+    print("  G 和 J5 显示目标 / 编码器读数。Q 或 Esc 停止，托稳后按 Enter 释放扭矩。")
     print("  空格急停并立即释放扭矩。")
 
 
-def format_status(command_position, measured_position, tracking_error, columns=None, gripper=None, holding=False):
+def format_status(command_position, measured_position, tracking_error, columns=None, gripper=None, holding=False,
+                  wrist=None):
     command = ",".join(f"{value * 1000:.1f}" for value in command_position)
     measured = ",".join(f"{value * 1000:.1f}" for value in measured_position)
-    line = f"TCP cmd ({command}) | encoder FK ({measured}) mm | err {tracking_error:.2f} deg"
+    line = f"cmd ({command}) FK ({measured}) mm | err {tracking_error:.2f}°"
+    if wrist is not None:
+        line = f"J5 {wrist[0]:.1f}/{wrist[1]:.1f}° | {line}"
     if gripper is not None:
         hold = " HOLD" if holding else ""
         line = f"G {gripper[0]:.0f}/{gripper[1]:.0f}%{hold} | {line}"
@@ -346,6 +364,7 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
     control_period = 1.0 / args.control_hz
     feedback_period = 1.0 / args.feedback_hz
     cartesian_step_m = (args.speed_mm_s / 1000.0) * control_period
+    wrist_step_deg = WRIST_SPEED_DEG_S * control_period
     ik = DampedLeastSquaresIK(fk, joint_margin_deg=args.joint_margin_deg)
     dynamics = JogDynamics(control_period, args.ramp_s, FOLLOWING_SCALE_DEG)
     interior_lower, interior_upper = ik.lower_deg.copy(), ik.upper_deg.copy()
@@ -353,11 +372,14 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
     robot = make_robot(args.port, args.robot_id, calibration_path=args.calibration)
     if not robot.calibration:
         raise FileNotFoundError(f"No calibration found at {robot.calibration_fpath}")
-    mapper = SO101JointMapper(robot.calibration)
+    mapper = SO101JointMapper(robot.calibration, **load_sidecar(args.calibration))
     issues = mapper.validate()
-    if issues:
-        details = "; ".join(f"{issue.level} {issue.joint}: {issue.message}" for issue in issues)
+    errors = [issue for issue in issues if issue.level == "ERROR"]
+    if errors:
+        details = "; ".join(f"{issue.level} {issue.joint}: {issue.message}" for issue in errors)
         raise RuntimeError(f"Calibration check failed: {details}")
+    for issue in issues:
+        print(f"Calibration {issue.level}: {issue.joint}: {issue.message}")
     encoder = EncoderJog(mapper, fk)
 
     state = KeyboardState()
@@ -408,6 +430,7 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
         command_raw = {}
         measured_raw = read_motion_feedback(robot, mapper, None, goal_readback=command_raw, command_raw=hold)
         command_q = arm_degrees_from_raw(mapper, command_raw)
+        wrist_target = command_q[WRIST_INDEX]
         gripper_jog = GripperJog(mapper, command_raw[GRIPPER_NAME], args.gripper_reversed,
                                  args.gripper_speed_pct_s, control_period)
         command_position = fk.forward_kinematics(command_q)[:3, 3]
@@ -433,6 +456,7 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
             trace.write(json.dumps({
                 "event": "start", "control_hz": args.control_hz, "feedback_hz": args.feedback_hz,
                 "speed_mm_s": args.speed_mm_s, "ramp_s": args.ramp_s, "goal_counts": command_raw,
+                "wrist_speed_deg_s": WRIST_SPEED_DEG_S,
                 "following_scale_deg": FOLLOWING_SCALE_DEG,
                 "gripper_speed_pct_s": args.gripper_speed_pct_s, "gripper_reversed": args.gripper_reversed,
                 "gripper_close_lead_counts": GRIPPER_CLOSE_LEAD_COUNTS,
@@ -444,8 +468,10 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
         while not state.quit_requested.is_set():
             now = time.perf_counter()
             keys = state.snapshot()
-            direction = direction_from_keys(keys)
-            moving = bool(np.any(direction))
+            wrist_direction = int("l" in keys) - int("j" in keys)
+            direction = np.zeros(3) if wrist_direction else direction_from_keys(keys)
+            translating = bool(np.any(direction))
+            moving = translating or bool(wrist_direction)
             feedback_counts = None
             goal_readback = {} if trace is not None and now >= next_feedback else None
             step = None
@@ -474,12 +500,15 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                     last_status = None
                 next_feedback = now + feedback_period
 
-            if moving and not tracking_paused:
-                current_angles = arm_degrees_from_raw(mapper, command_raw)
+            current_angles = arm_degrees_from_raw(mapper, command_raw)
+            wrist_angle = current_angles[WRIST_INDEX]
+            if translating and not tracking_paused:
                 if not np.array_equal(direction, dynamics.direction):
                     command_q = current_angles
                 ik.lower_deg = np.minimum(interior_lower, current_angles)
                 ik.upper_deg = np.maximum(interior_upper, current_angles)
+                # The same bounds also pin the integer servo target in EncoderJog.
+                ik.lower_deg[WRIST_INDEX] = ik.upper_deg[WRIST_INDEX] = wrist_angle
                 started = time.perf_counter() if trace is not None else 0.0
                 speed_fraction, weights, preferred = dynamics.update(direction)
                 step = ik.differential_step(
@@ -499,8 +528,6 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                     if trace is not None:
                         work_ms["quantization"] = (time.perf_counter() - started) * 1000
                     targets.update(arm_targets)
-                    if any(targets[name] != command_raw[name] for name in ARM_JOINT_NAMES):
-                        last_motion = now
                     dynamics.previous_count_step = np.array(
                         [targets[name] - command_raw[name] for name in ARM_JOINT_NAMES]
                     )
@@ -518,6 +545,16 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
             else:
                 dynamics.reset()
                 blocked_direction = None
+
+            if wrist_direction and not tracking_paused:
+                lower = max(min(interior_lower[WRIST_INDEX], wrist_angle), wrist_angle - args.max_joint_step_deg)
+                upper = min(max(interior_upper[WRIST_INDEX], wrist_angle), wrist_angle + args.max_joint_step_deg)
+                wrist_target = float(np.clip(wrist_target + wrist_direction * wrist_step_deg, lower, upper))
+                targets[WRIST_ROLL] = encoder.wrist_count(wrist_target, lower, upper)
+                command_q = arm_degrees_from_raw(mapper, targets)
+                command_position = fk.forward_kinematics(command_q)[:3, 3]
+            else:
+                wrist_target = wrist_angle
 
             gripper_direction = int("o" in keys) - int("c" in keys)
             gripper_diagnostics = None
@@ -544,13 +581,15 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                 last_status = None
 
             if targets != command_raw:
+                if any(targets[name] != command_raw[name] for name in ARM_JOINT_NAMES):
+                    last_motion = now
                 started = time.perf_counter() if trace is not None else 0.0
                 robot.send_action(encoder.action(targets), on_position_read=sampled_positions.update)
                 sent = True
                 sampled_goals = command_raw
                 measured_raw = sampled_positions
                 measured_q = arm_degrees_from_raw(mapper, measured_raw)
-                dynamics.observe(arm_degrees_from_raw(mapper, command_raw), measured_q)
+                dynamics.observe(current_angles, measured_q)
                 command_raw = targets
                 if trace is not None:
                     work_ms["send"] = (time.perf_counter() - started) * 1000
@@ -562,8 +601,9 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                                 for sample in (command_raw, measured_raw))
                 if args.gripper_reversed:
                     gripper = tuple(100 - value for value in gripper)
+                wrist = (mapper.raw_to_urdf_degrees(WRIST_ROLL, command_raw[WRIST_ROLL]), measured_q[WRIST_INDEX])
                 status = format_status(command_position, measured_position, tracking_error, columns, gripper,
-                                       holding=gripper_jog.phase == "holding")
+                                       holding=gripper_jog.phase == "holding", wrist=wrist)
                 if status != last_status:
                     if interactive:
                         print(f"\r\x1b[2K{status}", end="", flush=True)
@@ -581,6 +621,8 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                     "pre_send_goal_counts": sampled_goals, "speed_fraction": speed_fraction,
                     "continuous_tcp_mm": None if step is None else (step.achieved_position * 1000).tolist(),
                     "goal_tcp_mm": (command_position * 1000).tolist(),
+                    "wrist_goal_deg": mapper.raw_to_urdf_degrees(WRIST_ROLL, command_raw[WRIST_ROLL]),
+                    "wrist_encoder_deg": float(measured_q[WRIST_INDEX]),
                     "gripper_phase": gripper_jog.phase, "gripper_feedback": gripper_diagnostics,
                     "work_ms": work_ms, "tick_work_ms": (time.perf_counter() - now) * 1000,
                 }) + "\n")

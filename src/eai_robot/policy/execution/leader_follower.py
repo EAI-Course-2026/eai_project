@@ -1,4 +1,4 @@
-"""Direct joint teleoperation. B supplies input; A owns all motion."""
+"""Direct joint teleoperation. A supplies input; B owns all motion."""
 
 from dataclasses import dataclass
 import math
@@ -37,7 +37,7 @@ def passive_state(owner, role):
 
 
 def leader_state(owner):
-    return passive_state(owner, "B")
+    return passive_state(owner, "A")
 
 
 def stale_camera(observation, manifest, previous):
@@ -45,7 +45,7 @@ def stale_camera(observation, manifest, previous):
         source = spec["source"]
         _, height, width = spec["shape"]
         if observation.images[source].shape != (height, width, 3):
-            raise RuntimeError(f"A 侧 {source} 相机实际尺寸与配置不同")
+            raise RuntimeError(f"B 侧 {source} 相机实际尺寸与配置不同")
         if observation.camera_times[source] <= previous.get(source, float("-inf")):
             return source
     return None
@@ -68,29 +68,41 @@ def fresh_observation(follower, task, manifest, previous, *, until, wait, clock)
 
 @dataclass(frozen=True)
 class Alignment:
-    a: np.ndarray
-    b: np.ndarray
+    follower: np.ndarray
+    leader: np.ndarray
     scale: np.ndarray
 
-    def target(self, b_state):
-        return self.a + self.scale * (b_state - self.b)
+    def target(self, leader_state):
+        return self.follower + self.scale * (leader_state - self.leader)
 
 
-def alignment(leader, follower, b_state, a_state, *, invert_joints=()):
+@dataclass(frozen=True)
+class HeldAlignment(Alignment):
+    """Follower origin is the active position command, including holding bias."""
+    ready: np.ndarray
+    leader_ready: np.ndarray
+
+    def accepts(self, a, b):
+        return (np.max(abs(a-self.leader_ready)) <= 8
+                and np.max(abs(b-self.ready)) <= 1
+                and np.max(abs(self.scale*(a-self.leader))) <= 1)
+
+
+def alignment(leader, follower, leader_state, follower_state, *, invert_joints=()):
     # Matching encoder resolution makes relative raw displacement portable.
     scales = []
     for name in JOINTS[:-1]:
-        a = follower.robot.calibration[name]
-        b = leader.robot.calibration[name]
-        scales.append((b.range_max - b.range_min) / (a.range_max - a.range_min))
+        dst = follower.robot.calibration[name]
+        src = leader.robot.calibration[name]
+        scales.append((src.range_max - src.range_min) / (dst.range_max - dst.range_min))
     scale = np.asarray([*scales, 1.0])
     for name in invert_joints:
         scale[JOINTS.index(name)] *= -1
-    return Alignment(vector(a_state), vector(b_state), scale)
+    return Alignment(vector(follower_state), vector(leader_state), scale)
 
 
 class GripperFollow:
-    """Track B's opening with a bounded closing lead and a contact hold."""
+    """Track the leader opening with a bounded closing lead and a contact hold."""
 
     CLOSE_LEAD = 8
     HOLD_LEAD = 2
@@ -116,7 +128,7 @@ class GripperFollow:
             self.lowest_request = min(self.lowest_request, requested)
             if requested - self.lowest_request < self.REOPEN_COUNTS:
                 return 100 * self.hold / self.span
-            # Rebase the opening gesture at A so B can release even after extra squeeze.
+            # Rebase the opening gesture at B so A can release even after extra squeeze.
             self.reopen_peak = requested
             self.reopen_offset = max(0, measured - self.lowest_request)
             self.phase = "tracking"
@@ -148,7 +160,7 @@ class GripperFollow:
 
 def follow(leader, follower, manifest, journal, task, *, reference, read_key,
            duration_s=60, clock=time.perf_counter, on_sample=None):
-    """Follow B's pose and handle contact on the A gripper."""
+    """Follow A's pose and handle contact on the B gripper."""
     calibration = follower.robot.calibration["gripper"]
     gripper = GripperFollow(calibration.range_max - calibration.range_min)
     hz = manifest.data["action_hz"]
@@ -169,7 +181,7 @@ def follow(leader, follower, manifest, journal, task, *, reference, read_key,
         if now >= deadline:
             raise TeleoperationStopped()
         if sample is not None:
-            sample["a_write_started_at"] = now
+            sample["follower_write_started_at"] = now
 
     try:
         while True:
@@ -183,7 +195,7 @@ def follow(leader, follower, manifest, journal, task, *, reference, read_key,
             # Late wakeups use the current slot. Every command starts with a new read.
             slot = max(slot, math.floor((input_started - started) * hz))
             if on_sample is not None:
-                sample = {"tick": tick, "control_slot": slot, "b_read_started_at": input_started}
+                sample = {"tick": tick, "control_slot": slot, "leader_read_started_at": input_started}
             if journal is not None:
                 observation, _ = fresh_observation(
                     follower, task, manifest, camera_times,
@@ -194,31 +206,37 @@ def follow(leader, follower, manifest, journal, task, *, reference, read_key,
                     slot += 1
                     continue
                 camera_times = observation.camera_times
-            b_state = leader.feedback()
+            input_pose = leader.feedback()
             leader_at = clock()
             if sample is not None:
-                sample.update(b_state=b_state.tolist(), b_read_at=leader_at)
+                sample.update(leader_state=input_pose.tolist(), leader_read_at=leader_at)
 
             measured = observation.state if journal is not None else follower.feedback()
-            desired = reference.target(b_state)
+            if tick == 0 and isinstance(reference, HeldAlignment):
+                if not reference.accepts(input_pose, measured):
+                    print("接管前已离开登记位，请停稳后按 a 重新登记。", flush=True)
+                    break
+                desired = reference.follower.copy()
+            else:
+                desired = reference.target(input_pose)
             bounded = np.clip(desired, ACTION_MIN, 100.0)
             target = bounded.copy()
             target[-1] = gripper.update(bounded[-1], measured[-1], clock())
             gripper_log = {"phase": gripper.phase}
             if sample is not None:
-                sample.update(a_desired=desired.tolist(), a_bounded=bounded.tolist(),
-                              a_before=measured.tolist(), a_target=target.tolist(), gripper=gripper_log,
+                sample.update(follower_desired=desired.tolist(), follower_bounded=bounded.tolist(),
+                              follower_before=measured.tolist(), follower_target=target.tolist(), gripper=gripper_log,
                               clipped_joints=[name for name, wanted, limit in zip(JOINTS, desired, bounded)
                                               if wanted != limit])
 
             sent = follower.send(target, before_write=before_write)
             if sample is not None:
-                sample["a_verified_at"] = clock()
+                sample["follower_verified_at"] = clock()
             if journal is not None or sample is not None:
                 feedback = follower.feedback()
                 feedback_at = clock()
                 if sample is not None:
-                    sample.update(a_feedback=feedback.tolist(), a_feedback_at=feedback_at)
+                    sample.update(follower_feedback=feedback.tolist(), follower_feedback_at=feedback_at)
                 gripper_log.update(follower.gripper_diagnostics())
             if sample is not None:
                 finished, sample = sample, None
@@ -226,7 +244,7 @@ def follow(leader, follower, manifest, journal, task, *, reference, read_key,
             if journal is not None:
                 journal.append(
                     observation, requested=desired, sent=sent, feedback=feedback,
-                    feedback_at=feedback_at, leader_state=b_state, leader_at=leader_at,
+                    feedback_at=feedback_at, leader_state=input_pose, leader_at=leader_at,
                     gripper=gripper_log, control_slot=slot,
                 )
             tick += 1

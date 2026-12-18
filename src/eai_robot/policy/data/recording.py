@@ -17,7 +17,7 @@ class Journal:
         self.stream = (self.directory / "frames.jsonl").open("x", encoding="utf-8")
         self.index = 0
 
-    def append(self, observation, *, requested=None, sent=None, feedback=None, feedback_at=None, rejection=None, leader_state=None, leader_at=None, gripper=None, control_slot=None):
+    def append(self, observation, *, requested=None, sent=None, feedback=None, feedback_at=None, rejection=None, leader_state=None, leader_at=None, gripper=None, control_slot=None, chunk_index=None, chunk_step=None, inference_s=None, plan_source=None, prediction_offset=None):
         observation.validate(self.manifest)
         requested = None if requested is None else vector(requested, bounded=False).tolist()
         if sent is not None and set(sent) != set(KEYS):
@@ -25,7 +25,8 @@ class Journal:
         sent = None if sent is None else vector([sent[key] for key in KEYS]).tolist()
         feedback = None if feedback is None else vector(feedback).tolist()
         filename = f"frame-{self.index:06d}.npz"
-        np.savez_compressed(self.directory / filename, state=observation.state, **observation.images)
+        # Deflate costs ~30 ms per 1.8 MB frame and runs inside the 15 Hz control tick.
+        np.savez(self.directory / filename, state=observation.state, **observation.images)
         row = {"index": self.index, "frame": filename, "task": observation.task, "captured_at": observation.captured_at, "completed_at": observation.completed_at, "camera_times": observation.camera_times, "requested": requested, "sent": sent, "feedback": feedback, "feedback_at": feedback_at, "rejection": rejection}
         if leader_state is not None:
             row["leader_state"] = vector(leader_state).tolist()
@@ -34,6 +35,9 @@ class Journal:
             row["gripper"] = gripper
         if control_slot is not None:
             row["control_slot"] = control_slot
+        if chunk_index is not None:
+            row.update(chunk_index=chunk_index, chunk_step=chunk_step, inference_s=inference_s,
+                       plan_source=plan_source, prediction_offset=prediction_offset)
         self.stream.write(json.dumps(row, allow_nan=False) + "\n")
         self.stream.flush()
         self.index += 1

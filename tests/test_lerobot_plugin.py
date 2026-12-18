@@ -211,6 +211,49 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(hardware.writes, [])
         self.assertEqual(hardware.torque["shoulder_pan"], 1)
 
+    def test_keyboard_rotates_wrist_independently_and_keeps_its_count_during_translation(self):
+        hardware = SimulatedArm()
+        hardware.positions.update(zip(JOINTS[:-1], (533, 315, 602, 325, 500), strict=True))
+        initial = hardware.positions.copy()
+        state = keyboard_controller.KeyboardState()
+        keys = iter(({"j"}, {"l", "w"}, {"l"}, set(), {"w"}, {"w"}, {"w"}))
+        trace = io.StringIO()
+        args = self.keyboard_args()
+        args.speed_mm_s = 50
+
+        def next_keys():
+            pressed = next(keys, None)
+            if pressed is None:
+                state.quit_requested.set()
+                return set()
+            return pressed
+
+        with (
+            hardware.active(),
+            patch.object(state, "snapshot", side_effect=next_keys),
+            patch.object(keyboard_controller, "KeyboardState", return_value=state),
+            patch.object(keyboard_controller, "keyboard", Mock()),
+            patch("builtins.input", side_effect=["START KEYBOARD CONTROL", ""]),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(keyboard_controller.run_controller(args, trace), 0)
+
+        _, *ticks = map(json.loads, trace.getvalue().splitlines())
+        negative, simultaneous, positive, released, *rest = ticks
+        self.assertLess(negative["goal_counts"]["wrist_roll"], initial["wrist_roll"])
+        self.assertGreater(simultaneous["wrist_goal_deg"], negative["wrist_goal_deg"])
+        self.assertGreater(positive["wrist_goal_deg"], simultaneous["wrist_goal_deg"])
+        for tick in (negative, simultaneous, positive):
+            self.assertTrue(tick["sent"])
+            self.assertEqual({name: tick["goal_counts"][name] for name in JOINTS if name != "wrist_roll"},
+                             {name: value for name, value in initial.items() if name != "wrist_roll"})
+        chosen = positive["goal_counts"]["wrist_roll"]
+        self.assertFalse(released["sent"])
+        self.assertTrue(all(tick["goal_counts"]["wrist_roll"] == chosen for tick in rest))
+        self.assertGreater(rest[-1]["goal_tcp_mm"][0], positive["goal_tcp_mm"][0])
+        self.assertEqual(hardware.positions["wrist_roll"], chosen)
+        self.assertEqual(set(hardware.torque.values()), {0})
+
     def config(self, **kwargs):
         return SCS215SO101FollowerConfig(
             port="FAKE", calibration_path=DEFAULT_CALIBRATION, **kwargs

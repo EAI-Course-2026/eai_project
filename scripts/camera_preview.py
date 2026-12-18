@@ -15,6 +15,7 @@ from PIL import Image, ImageOps, ImageTk
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from eai_robot.applications.desktop.camera import CameraBusy, CameraService
+from eai_robot.applications.camera_broker import owner, Unavailable
 from eai_robot.config import load_config
 from eai_robot.vision.capture.devices import CameraUnavailable, list_devices
 from eai_robot.vision.capture.orientation import normalize_rotation
@@ -209,8 +210,9 @@ def main():
                 specs.append({"label": label, **device})
         else:
             specs = load_config().get("camera_preview", {}).get("views")
-        return show(resolve_views(specs, list_devices()))
-    except (CameraUnavailable, OSError, ValueError, tk.TclError) as exc:
+        with owner():
+            return show(resolve_views(specs, list_devices()))
+    except (CameraUnavailable, Unavailable, OSError, ValueError, tk.TclError) as exc:
         print(f"无法预览相机：{exc}", file=sys.stderr)
         return 1
 

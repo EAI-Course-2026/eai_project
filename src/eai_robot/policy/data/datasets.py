@@ -1,16 +1,45 @@
 """Offline conversion of successful operator episodes and checked training recipes."""
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import numpy as np
 
 from eai_robot.policy.contracts import JOINTS, UNITS, sha256
 from eai_robot.policy.data.recording import validate_episode
 
 
-def export_dataset(episodes, manifest, *, root, repo_id, split_file):
+def write_subtasks(root, annotations):
+    from lerobot.annotations.steerable_pipeline.reader import iter_episodes
+    from lerobot.annotations.steerable_pipeline.staging import EpisodeStaging
+    from lerobot.annotations.steerable_pipeline.writer import LanguageColumnsWriter
+    from lerobot.datasets.io_utils import load_info, write_info
+    from lerobot.datasets.language import language_feature_info
+
+    records = list(iter_episodes(root))
+    if {record.episode_index for record in records} != set(annotations):
+        raise ValueError("Exported episodes do not match the subtask annotations")
+    with TemporaryDirectory(dir=Path(root).parent) as staging:
+        staging = Path(staging)
+        for record in records:
+            segments = annotations[record.episode_index]["segments"]
+            EpisodeStaging(staging, record.episode_index).write("plan", [
+                {"role": "assistant", "content": segment["instruction"], "style": "subtask",
+                 "timestamp": record.frame_timestamps[segment["frames"][0]], "camera": None, "tool_calls": None}
+                for segment in segments
+            ])
+        LanguageColumnsWriter().write_all(records, staging, root)
+    info = load_info(root)
+    info.features.update(language_feature_info())
+    write_info(info, root)
+
+
+def export_dataset(episodes, manifest, *, root, repo_id, split_file, profile="task", annotations=None):
     """Local only; export actual sent commands as action labels, never model requests."""
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     import cv2
+    annotations = annotations or {}
+    if profile == "fineart" and set(annotations) != set(range(len(episodes))):
+        raise ValueError("FineART requires annotations for every episode")
     episodes = [Path(p).resolve() for p in episodes]
     if len(episodes) < 2 or len(set(episodes)) != len(episodes):
         raise ValueError("At least two distinct episodes required for held-out evaluation")
@@ -30,21 +59,45 @@ def export_dataset(episodes, manifest, *, root, repo_id, split_file):
     features = {"observation.state": {"dtype": "float32", "shape": (6,), "names": [f"{n}.pos" for n in JOINTS]}, "action": {"dtype": "float32", "shape": (6,), "names": [f"{n}.pos" for n in JOINTS]}}
     for key, spec in manifest.data["cameras"].items():
         features[key] = {"dtype": "image", "shape": (spec["shape"][1], spec["shape"][2], 3), "names": ["height", "width", "channels"]}
-    dataset = LeRobotDataset.create(repo_id=repo_id, fps=int(hz), root=Path(root), robot_type="scs215_so101_follower", features=features, use_videos=False)
+    dataset = LeRobotDataset.create(repo_id=repo_id, fps=int(hz), root=Path(root),
+                                    robot_type="scs215_so101_follower", features=features,
+                                    use_videos=False, image_writer_threads=4)
+    exported_frames = []
     try:
-        for directory, report in zip(episodes, reports):
-            for row in report["rows"]:
+        for index, (directory, report) in enumerate(zip(episodes, reports)):
+            annotation = annotations.get(index)
+            rows = report["rows"]
+            if annotation and profile == "task":
+                rows = rows[:annotation["outcome"]["task_end_frame_exclusive"]]
+            for row in rows:
                 with np.load(directory / row["frame"], allow_pickle=False) as obs:
-                    frame = {"observation.state": obs["state"].astype(np.float32), "action": np.asarray(row["sent"], dtype=np.float32), "task": row["task"]}
+                    frame = {"observation.state": obs["state"].astype(np.float32), "action": np.asarray(row["sent"], dtype=np.float32), "task": annotation["task"] if annotation else row["task"]}
                     for key, spec in manifest.data["cameras"].items():
-                        frame[key] = cv2.resize(obs[spec["source"]], (spec["shape"][2], spec["shape"][1]))
+                        image = obs[spec["source"]]
+                        size = (spec["shape"][2], spec["shape"][1])
+                        frame[key] = image if image.shape[:2] == size[::-1] else cv2.resize(image, size)
                     dataset.add_frame(frame)
             dataset.save_episode()
+            exported_frames.append(len(rows))
     finally:
         dataset.finalize()
-    provenance = {"schema_version": 1, "manifest_fingerprint": manifest.fingerprint, "state_units": manifest.data["state_units"], "action_units": manifest.data["action_units"], "calibration_sha256": manifest.data["calibration_sha256"], "split": split, "episodes": [{"index": i, "journal_sha256": sha256(p / "frames.jsonl"), "frames": r["frames"]} for i, (p, r) in enumerate(zip(episodes, reports))]}
+    if profile == "fineart":
+        write_subtasks(Path(root), annotations)
+    if train == list(range(len(train))) and evaluation == list(range(len(train), len(episodes))):
+        from lerobot.datasets.io_utils import load_info, write_info
+
+        info = load_info(Path(root))
+        info.splits = {"train": f"0:{len(train)}", "evaluation": f"{len(train)}:{len(episodes)}"}
+        write_info(info, Path(root))
+    provenance = {"schema_version": 1, "manifest_fingerprint": manifest.fingerprint, "state_units": manifest.data["state_units"], "action_units": manifest.data["action_units"], "calibration_sha256": manifest.data["calibration_sha256"], "split": split, "episodes": [{"index": i, "journal_sha256": sha256(p / "frames.jsonl"), "frames": exported_frames[i]} for i, p in enumerate(episodes)]}
+    if annotations:
+        provenance["export_profile"] = profile
+        with (Path(root) / "meta/eai_episodes.jsonl").open("w", encoding="utf-8") as stream:
+            for index, annotation in annotations.items():
+                row = {**annotation, "exported_frames": exported_frames[index]}
+                stream.write(json.dumps(row, ensure_ascii=False) + "\n")
     (Path(root) / "meta/eai_provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
-    return {"episodes": len(episodes), "frames": sum(r["frames"] for r in reports), "uploaded": False}
+    return {"episodes": len(episodes), "frames": sum(exported_frames), "uploaded": False}
 
 
 def training_recipe(policy_type, dataset_root, repo_id, *, output_dir, base_bundle=None, device="cuda"):

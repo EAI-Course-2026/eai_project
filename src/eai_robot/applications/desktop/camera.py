@@ -187,6 +187,13 @@ class CameraService:
             self._condition.notify_all()
             return self.snapshot()
 
+    def latest_frame(self):
+        """Return one consistent publication without waiting for another frame."""
+        with self._condition:
+            if self._error or self._jpeg is None or self._stop.is_set():
+                return None
+            return self._jpeg, self._generation, self._stamp
+
     def wait_frame(self, after: int, timeout: float = 1.0) -> tuple[bytes | None, int]:
         """Return the newest JPEG newer than `after`, or (None, generation)."""
         deadline = time.monotonic() + timeout

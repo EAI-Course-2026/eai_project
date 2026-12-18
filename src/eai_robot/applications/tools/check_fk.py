@@ -15,7 +15,9 @@ import numpy as np
 
 from eai_robot.hardware.robots.so101 import SO101Follower, make_robot, DEFAULT_CALIBRATION, default_port
 
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper, URDF_LIMITS
+from eai_robot.control.kinematics.joint_mapping import (
+    ARM_JOINT_NAMES, SO101JointMapper, URDF_LIMITS, load_sidecar,
+)
 from eai_robot.control.kinematics.kinematics_backend import ForwardKinematics, create_fk_solver
 
 
@@ -119,7 +121,7 @@ def run_hardware(args: argparse.Namespace, solver: ForwardKinematics, backend_na
     robot = make_robot(args.port, args.robot_id, calibration_path=args.calibration)
     if not robot.calibration:
         raise FileNotFoundError(f"No LeRobot calibration found at {robot.calibration_fpath}")
-    mapper = SO101JointMapper(robot.calibration)
+    mapper = SO101JointMapper(robot.calibration, **load_sidecar(args.calibration))
 
     print(f"FK backend: {backend_name}")
     print(f"Calibration: {robot.calibration_fpath}")

@@ -22,6 +22,7 @@ from eai_robot.calibration.servo.results import JOINTS, feedback_in_range, load
 from eai_robot.calibration.servo.workflow import save_manual_candidate
 from eai_robot.control.execution.arm import ArmController, MotionPaused, inspect_hardware
 from eai_robot.control.planning.demo import DEFAULT_HOME, PROFILES, build_plan, check_start, load_home
+from eai_robot.control.kinematics.joint_mapping import load_sidecar
 from eai_robot.control.execution.demo import run_stage
 from eai_robot.applications.tools.demo import teach_home
 
@@ -60,7 +61,8 @@ class InterruptibleBackend:
 
 class ArmDeskService:
     def __init__(self, calibration_path, home_path=DEFAULT_HOME, backend_factory=None,
-                 idle_poll_seconds=1.5, watchdog_seconds=8.0):
+                 idle_poll_seconds=1.5, watchdog_seconds=8.0, endpoint_trim=None):
+        self.endpoint_trim = endpoint_trim
         self.calibration_path, self.home_path = Path(calibration_path), Path(home_path)
         self.calibration = load(self.calibration_path)
         try:
@@ -81,7 +83,9 @@ class ArmDeskService:
         self.stream = None
         self.cancelled_owners = {}
         self.preview = None
-        self.cartesian = DeskCartesian(self.calibration, MARGIN)
+        self.cartesian = DeskCartesian(
+            self.calibration, MARGIN, **load_sidecar(self.calibration_path)
+        )
         self.shutdown_event = Event()
         self.backend = None
         self.arm = None
@@ -389,6 +393,8 @@ class ArmDeskService:
                 self.queue.task_done()
 
     def _dispatch(self, action, payload):
+        if self.endpoint_trim and action in ('cartesian_step', 'cartesian_execute'):
+            self._cart_set(last_endpoint=None)
         if action == 'connect':
             kind, port, baudrate = payload['backend'], payload['port'].strip(), payload['baudrate']
             backend = self.backend_factory(kind, port, baudrate)
@@ -663,17 +669,38 @@ class ArmDeskService:
             ramp = min(1., (index + 1) / 4, (len(plan.waypoints) - index) / 4)
             self.pause_event.wait(max(0, PERIOD / ramp - (time.monotonic() - tick)))
         deadline = time.monotonic() + self.arm.timeout
+        last_trim = time.monotonic()
+        sent, stable, trims = previous, 0, 0
         while True:
             raw = self._cart_feedback(q)
             actual_mm = np.array(self.cartesian.pose(raw)['xyz_mm'])
             error_mm = float(np.linalg.norm(actual_mm - plan.requested_target * 1000))
             self._cart_set(tracking_error_mm=error_mm)
-            if max(abs(raw[s] - previous[s]) for s in range(1, 6)) <= 4 and error_mm <= 3:
+            if self.endpoint_trim:
+                self._cart_set(last_endpoint=dict(
+                    target_mm=(plan.requested_target * 1000).tolist(), measured_mm=actual_mm.tolist(),
+                    error_mm=error_mm, nominal_counts=previous, sent_counts=sent, trims=trims))
+            arrived = max(abs(raw[s] - previous[s]) for s in range(1, 6)) <= 4 and error_mm <= 3
+            stable = stable + 1 if arrived else 0
+            if arrived and (not self.endpoint_trim or stable >= 3):
                 break
             if time.monotonic() >= deadline:
                 raise MotionPaused('末端未在时限内到位；已暂停并保持，目标不再累积')
+            if self.endpoint_trim and not arrived and trims < 5 and time.monotonic()-last_trim >= .35:
+                corrected = self.endpoint_trim(self.calibration, previous, sent, raw)
+                if corrected != sent:
+                    self._motion_guard()
+                    self.arm.backend.sync_positions(corrected)
+                    self.arm._verify_goals(corrected)
+                    self._set(targets=corrected)
+                    sent = corrected
+                trims += 1
+                last_trim = time.monotonic()
             self.pause_event.wait(PERIOD)
         self._refresh()
+        if self.endpoint_trim:
+            self._cart_set(command_mm=(plan.requested_target * 1000).tolist(),
+                           tracking_error_mm=error_mm, endpoint_trims=trims)
         self._set(motion_state='reached')
         self._cart_set(notice='末端已到位；扭矩保持')
         self._event('末端已到位；扭矩保持')

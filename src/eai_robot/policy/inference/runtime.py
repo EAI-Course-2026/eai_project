@@ -84,13 +84,23 @@ class LeRobotRuntime:
                 raise ValueError("Exactly one tokenizer asset supported")
             overrides["tokenizer_processor"] = {"tokenizer_name": str(manifest.artifact_path(tokenizer_assets[0]["path"]))}
         policy_class = get_policy_class(cfg.type)
+        # Safetensors' direct Metal loader can lack a system device even when PyTorch MPS works.
+        cpu_load_for_mps = cfg.type == "smolvla" and device == "mps"
+        if cpu_load_for_mps:
+            cfg.device = "cpu"
         self.policy = load_pi05_strict(policy_class, cfg, manifest.root) if cfg.type == "pi05" else policy_class.from_pretrained(manifest.root, config=cfg, local_files_only=True, strict=True)
+        if cpu_load_for_mps:
+            self.policy.to(device)
+            cfg.device = device
         self.pre, self.post = make_pre_post_processors(cfg, pretrained_path=manifest.root, preprocessor_overrides=overrides)
         bind_relative_anchor(self.policy, self.pre)
         self.manifest, self.device = manifest, device
 
-    def predict(self, observation):
+    def predict(self, observation, *, action_steps=None):
         import torch
+        horizon = self.policy.config.n_action_steps if action_steps is None else action_steps
+        if type(horizon) is not int or not 1 <= horizon <= self.policy.config.chunk_size:
+            raise ValueError("Requested actions must fit the policy prediction horizon")
         self.policy.reset()
         self.pre.reset()
         self.post.reset()
@@ -102,7 +112,6 @@ class LeRobotRuntime:
             action = self.post(self.policy.predict_action_chunk(batch))
         self._sync()
         elapsed = time.perf_counter() - started
-        horizon = self.policy.config.n_action_steps
         array = action.detach().float().cpu().numpy()
         if array.ndim != 3 or array.shape[0] != 1 or array.shape[2] != 6 or array.shape[1] < horizon or not np.isfinite(array).all():
             raise ValueError("Postprocessor must produce finite [1, T, 6] actions")

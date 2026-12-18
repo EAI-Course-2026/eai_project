@@ -15,7 +15,7 @@ from eai_robot.calibration.servo.results import JOINTS, load
 from eai_robot.config import ROOT, default_camera_index, load_config
 from eai_robot.control.execution.arm import ArmController
 from eai_robot.control.execution.feedback import ensure_execution_start_is_safe
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper
+from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper, load_sidecar
 from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
 from eai_robot.control.visual_servo.aruco_ibvs import desired_square_corners
 from eai_robot.control.visual_servo.aruco_ibvs import point_interaction_matrix
@@ -98,7 +98,9 @@ def main():
     desired_square_corners(*size, args.target_side_px)
     mount = read_mount(args.hand_eye)
     calibration = load(ROOT / "calibration/scs215_so101.json")
-    mapper = SO101JointMapper(calibration)
+    mapper = SO101JointMapper(
+        calibration, **load_sidecar(ROOT / "calibration/scs215_so101.json")
+    )
     fk, _ = create_fk_solver(ROOT / "src/eai_robot/control/kinematics/so101_new_calib.urdf")
     detector = ArucoMarkerDetector(dictionary=args.dictionary, marker_id=args.marker_id)
     output = args.output or ROOT / "local_artifacts/experiments" / (

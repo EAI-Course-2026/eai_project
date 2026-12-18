@@ -33,6 +33,7 @@ from eai_robot.control.kinematics.joint_mapping import (
     ARM_JOINT_NAMES,
     SO101JointMapper,
     URDF_LIMITS,
+    load_sidecar,
 )
 from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
 from eai_robot.control.kinematics.position_ik import create_position_ik_solver
@@ -212,7 +213,7 @@ def main() -> int:
             robot = make_robot(args.port, args.robot_id, calibration_path=args.calibration)
             if not robot.calibration:
                 raise FileNotFoundError(f"No calibration found at {robot.calibration_fpath}")
-            mapper = SO101JointMapper(robot.calibration)
+            mapper = SO101JointMapper(robot.calibration, **load_sidecar(args.calibration))
             issues = mapper.validate()
             if issues:
                 details = "; ".join(f"{issue.level} {issue.joint}: {issue.message}" for issue in issues)

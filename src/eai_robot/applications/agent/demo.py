@@ -61,3 +61,46 @@ class VisualDemoProvider(DemoProvider):
         self.index += 1
         return ChatReply(request.request_id, request.session_id, request.generation,
                          tool_calls=(call,), finish_reason="tool_calls")
+
+
+class HarnessDemoProvider(DemoProvider):
+    """Scripted two-view replay. Never opens cameras or contacts a model."""
+
+    def __init__(self):
+        super().__init__()
+        from .episode import Snapshot
+        import cv2
+        import numpy as np
+        import time
+
+        def frame():
+            image = np.zeros((240, 320, 3), np.uint8)
+            marker = cv2.aruco.generateImageMarker(cv2.aruco.getPredefinedDictionary(
+                cv2.aruco.DICT_4X4_50), 0, 80)
+            image.fill(255)
+            x = 30 if self.index < 3 else 120
+            image[80:160, x:x + 80] = marker[:, :, None]
+            return Snapshot(cv2.imencode(".jpg", image)[1].tobytes(), time.monotonic(), 320, 240)
+
+        self.sources = {"wrist": frame, "top": frame}
+
+    def complete(self, request, *, cancel):
+        steps = [
+            'robo.look("top"); target = robo.detect("ArUco marker"); print(target)',
+            'task = robo.start_tracking(target.object_id); print(task)',
+            'print(robo.task(task.task_id)); robo.stop_tracking(); robo.look("wrist")',
+        ]
+        if self.index:
+            result = next(m for m in reversed(request.messages) if m["role"] == "tool")
+            payload = json.loads(result["content"])
+            if not payload["ok"] or "exception" in payload["data"]:
+                from eai_robot.policy.model_io.contracts import ProviderError
+                raise ProviderError("demo_cell_failed")
+        if self.index < len(steps):
+            call = ToolCall(str(self.index), "python", {"code": steps[self.index]})
+        else:
+            call = ToolCall("end", "finish", {"status": "success",
+                            "summary": "离线回放完成。两张合成图，检测、跟随与停止均为演练。"})
+        self.index += 1
+        return ChatReply(request.request_id, request.session_id, request.generation,
+                         tool_calls=(call,), finish_reason="tool_calls")

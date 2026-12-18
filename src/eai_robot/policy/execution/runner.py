@@ -1,4 +1,5 @@
 """Explicit headless device ownership and read-only timestamped observation capture."""
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import contextmanager
 import hashlib
 import json
@@ -57,6 +58,7 @@ class HardwareOwner:
         self.robot = None
         self.thread_id = None
         self.lease = PortLease(self.config["port"])
+        self._display_stop = None
 
     def _thread(self):
         if self.thread_id != threading.get_ident():
@@ -103,6 +105,9 @@ class HardwareOwner:
                     raise RuntimeError("OS does not provide exclusive terminal device ownership")
                 fcntl.ioctl(robot.bus.port_handler.ser.fileno(), termios.TIOCEXCL)
                 robot.bus.port_handler.ser.exclusive = True
+            if camera_configs:
+                from eai_robot.vision.capture.watch import watch_policy
+                self._display_stop = watch_policy(robot.cameras, camera_configs)
             if motion:
                 robot.enable_motion()
         except BaseException:
@@ -114,6 +119,10 @@ class HardwareOwner:
         bus = self.robot.bus
         values = [float(bus.read("Present_Position", name, num_retry=0)) for name in JOINTS]
         return vector(values)
+
+    def enable_motion(self):
+        self._thread()
+        self.robot.enable_motion()
 
     def gripper_diagnostics(self):
         self._thread()
@@ -169,6 +178,9 @@ class HardwareOwner:
         try:
             if self.robot is not None:
                 self._thread()
+                if self._display_stop is not None:
+                    self._display_stop.set()
+                    self._display_stop = None
                 self.robot.disconnect()
         finally:
             self.robot = None
@@ -181,7 +193,8 @@ def execute_chunk(owner, gate, observation, runtime, journal=None, *, stop_at=No
     ticket = gate.request(observation)
     try:
         actions, elapsed = runtime.predict(observation, ticket) if isinstance(runtime, RemoteRuntime) else runtime.predict(observation)
-        gate.accept(ticket, actions)
+        bounded = bounded_policy_chunk(actions, gate.manifest.data["max_chunk_steps"])
+        gate.accept(ticket, bounded)
         while gate.queue:
             state = owner.feedback()
             action = gate.next_action(state, **owner.health())
@@ -198,10 +211,105 @@ def execute_chunk(owner, gate, observation, runtime, journal=None, *, stop_at=No
             if journal:
                 # The originating observation labels this prediction, not a newly acquired frame.
                 # Rollout journals cannot be exported as operator demonstrations.
-                journal.append(observation, requested=action, sent=sent, feedback=feedback, feedback_at=time.perf_counter())
+                journal.append(observation, requested=actions[gate.index - 1], sent=sent, feedback=feedback, feedback_at=time.perf_counter())
         return elapsed
     except BaseException as exc:
         gate.stop(f"Execution stopped: {type(exc).__name__}: {exc}")
         if journal:
             journal.append(observation, rejection=gate.reason)
         raise
+
+
+def bounded_policy_chunk(actions, max_steps):
+    raw = np.asarray(actions)
+    if (raw.dtype.kind not in "fiu" or raw.ndim != 2 or raw.shape[1] != len(JOINTS)
+            or not 1 <= len(raw) <= max_steps or not np.isfinite(raw).all()):
+        raise ValueError("Expected a finite policy action chunk with six joint targets")
+    return np.clip(raw, [-100, -100, -100, -100, -100, 0], 100)
+
+
+def load_policy_pilot_caps(path, manifest):
+    limits = json.loads(Path(path).read_text())
+    caps = np.asarray(limits["max_step_per_joint"], dtype=float)
+    if (limits["calibration_sha256"] != manifest.data["calibration_sha256"]
+            or limits["action_hz"] != manifest.data["action_hz"]
+            or limits["action_order"] != manifest.data["action_order"]
+            or caps.shape != (len(JOINTS),) or not np.isfinite(caps).all() or np.any(caps <= 0)):
+        raise ValueError("Pilot step limits must match the calibration, joint order and action rate")
+    return caps
+
+
+def execute_policy_pilot(owner, runtime, manifest, task, duration_s, caps, journal, *, chunk_steps=1, prefetch_steps=0):
+    """Play a bounded prefix with optional single-worker ACT inference overlap."""
+    interval = 1 / manifest.data["action_hz"]
+    max_steps = manifest.data["max_chunk_steps"]
+    if not 1 <= chunk_steps <= max_steps:
+        raise ValueError(f"Chunk playback length must be in [1, {max_steps}]")
+    if not 0 <= prefetch_steps < chunk_steps or (prefetch_steps and manifest.data["policy_type"] != "act"):
+        raise ValueError("ACT prefetch must be smaller than the playback chunk")
+    stop_at = time.perf_counter() + duration_s
+    armed = False
+    chunk_index = 0
+    executor = ThreadPoolExecutor(max_workers=1) if prefetch_steps else None
+    pending = None
+
+    def before_write():
+        if time.perf_counter() >= stop_at:
+            raise TimeoutError("Pilot ended before target write")
+
+    try:
+        while time.perf_counter() < stop_at:
+            observation_started = time.perf_counter()
+            offset = 0
+            plan_source = "sync"
+            if pending is not None:
+                observation, future = pending
+                pending = None
+                if future.done() and observation_started - observation.completed_at <= (prefetch_steps + 1) * interval:
+                    actions, inference_s = future.result()
+                    offset = prefetch_steps
+                    plan_source = "prefetch"
+                else:
+                    # Drain the existing request before using this runtime again. Its actions are stale.
+                    print(f"ACT prefetch missed chunk {chunk_index}; requesting a fresh observation.", flush=True)
+                    try:
+                        future.result(timeout=max(0, stop_at - time.perf_counter()))
+                    except FutureTimeout:
+                        return
+                    plan_source = "prefetch_missed"
+            if not offset:
+                if time.perf_counter() >= stop_at:
+                    break
+                observation = owner.observe(task)
+                actions, inference_s = runtime.predict(observation)
+            bounded = bounded_policy_chunk(actions, max_steps + offset)[offset:offset + chunk_steps]
+            if len(bounded) < chunk_steps:
+                raise ValueError(f"Requested {chunk_steps} playback steps, received {len(bounded)}")
+            if time.perf_counter() >= stop_at:
+                break
+            if not armed:
+                owner.enable_motion()
+                armed = True
+            for chunk_step, action in enumerate(bounded):
+                started = time.perf_counter()
+                if started >= stop_at:
+                    return
+                if executor is not None and chunk_step == chunk_steps - prefetch_steps:
+                    upcoming = owner.observe(task)
+                    pending = (upcoming, executor.submit(
+                        runtime.predict, upcoming, action_steps=chunk_steps + prefetch_steps))
+                feedback = owner.feedback()
+                target = np.clip(action, feedback - caps, feedback + caps)
+                sent = owner.send(target, before_write=before_write)
+                feedback = owner.feedback()
+                journal.append(observation, requested=actions[offset + chunk_step], sent=sent, feedback=feedback,
+                               feedback_at=time.perf_counter(), chunk_index=chunk_index, chunk_step=chunk_step,
+                               inference_s=inference_s, plan_source=plan_source, prediction_offset=offset)
+                paced_from = observation_started if chunk_steps == 1 else started
+                time.sleep(max(0, min(paced_from + interval, stop_at) - time.perf_counter()))
+            chunk_index += 1
+    finally:
+        if executor is not None:
+            executor.shutdown(wait=False, cancel_futures=True)
+    if not armed:
+        raise TimeoutError("Pilot ended before the first action could be issued")

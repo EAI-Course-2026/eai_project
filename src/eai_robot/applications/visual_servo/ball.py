@@ -26,7 +26,7 @@ from eai_robot.config import default_camera_fps, default_camera_index
 from eai_robot.hardware.robots.so101 import SO101Follower, make_robot, DEFAULT_CALIBRATION, default_port
 
 from eai_robot.control.kinematics.cartesian_planner import CartesianLinePlanner, CartesianPlan
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper
+from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, SO101JointMapper, load_sidecar
 from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
 from eai_robot.control.kinematics.position_ik import create_position_ik_solver
 from eai_robot.control.execution.feedback import (
@@ -243,7 +243,9 @@ class VisionArmRuntime:
                 f"No calibration found at {self.robot.calibration_fpath}. "
                 "Run lerobot-calibrate for this exact arm first."
             )
-        self.mapper = SO101JointMapper(self.robot.calibration)
+        self.mapper = SO101JointMapper(
+            self.robot.calibration, **load_sidecar(self.robot.calibration_fpath)
+        )
         issues = self.mapper.validate()
         if issues:
             details = "; ".join(

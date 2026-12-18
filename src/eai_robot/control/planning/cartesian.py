@@ -28,9 +28,11 @@ def speed(value):
 
 
 class DeskCartesian:
-    def __init__(self, calibration, margin=20):
+    def __init__(self, calibration, margin=20, zero_offset_deg=None, raw_to_urdf_deg=None):
         self.calibration = calibration
-        self.mapper = SO101JointMapper(calibration)
+        self.mapper = SO101JointMapper(
+            calibration, zero_offset_deg=zero_offset_deg, raw_to_urdf_deg=raw_to_urdf_deg
+        )
         issues = [i for i in self.mapper.validate() if i.level == 'ERROR']
         if issues:
             raise ValueError('; '.join(i.message for i in issues))
