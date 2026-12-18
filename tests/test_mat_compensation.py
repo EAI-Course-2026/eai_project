@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from scripts.mat_compensation import estimate
+from scripts.experiments.mat_compensation import estimate
 
 
 class MatFit(unittest.TestCase):

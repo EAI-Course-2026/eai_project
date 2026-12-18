@@ -3,6 +3,9 @@ import importlib
 import sys
 
 COMMANDS = {
+    "desk": "interfaces.desktop.server",
+    "arm-serial": "interfaces.cli.tools.arm",
+    "arm-lerobot": "interfaces.cli.tools.arm",
     "mapping": "interfaces.cli.tools.check_mapping",
     "fk": "interfaces.cli.tools.check_fk",
     "plan": "interfaces.cli.tools.cartesian_plan",
@@ -23,17 +26,22 @@ COMMANDS = {
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print("Usage: eai-course COMMAND [options]\nCommands: " + ", ".join(COMMANDS))
+        print("Usage: eai-robot COMMAND [options]\nCommands: " + ", ".join(COMMANDS))
         return 0
     command = sys.argv.pop(1)
     if command not in COMMANDS:
         print(f"Unknown command: {command}", file=sys.stderr)
         return 2
     try:
-        return importlib.import_module("eai_robot." + COMMANDS[command]).main() or 0
+        args = [command[4:]] if command.startswith("arm-") else []
+        return importlib.import_module("eai_robot." + COMMANDS[command]).main(*args) or 0
     except KeyboardInterrupt:
         print("Interrupted.", file=sys.stderr)
         return 130
     except Exception as exc:
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

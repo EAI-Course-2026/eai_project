@@ -292,7 +292,7 @@ assert not robot.is_connected
             "lerobot_robot_scs215",
         )
 
-    def test_course_and_direct_bus_share_the_plugin_classes(self):
+    def test_built_and_direct_bus_share_the_plugin_classes(self):
         from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus as DirectBus
 
         self.assertIs(DirectBus, SCS215MotorsBus)

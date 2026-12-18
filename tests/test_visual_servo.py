@@ -135,7 +135,7 @@ class ServoTests(unittest.TestCase):
             code = '''
 import sys
 from eai_robot.cli import main
-sys.argv = ['eai-course', 'visual-servo', '--image', sys.argv[1], '--marker-id', '0']
+sys.argv = ['eai-robot', 'visual-servo', '--image', sys.argv[1], '--marker-id', '0']
 assert main() == 0
 assert not any(n.startswith(('lerobot', 'serial', 'eai_robot.hardware.robots', 'eai_robot.hardware')) for n in sys.modules)
 '''
@@ -168,7 +168,7 @@ assert not any(n.startswith(('lerobot', 'serial', 'eai_robot.hardware.robots', '
             code = '''
 import sys
 from eai_robot.cli import main
-sys.argv = ['eai-course', 'visual-servo', '--mode', 'ibvs', '--image', sys.argv[1],
+sys.argv = ['eai-robot', 'visual-servo', '--mode', 'ibvs', '--image', sys.argv[1],
             '--marker-id', '0', '--marker-length-m', '0.05', '--intrinsics', sys.argv[2]]
 assert main() == 0
 assert not any(n.startswith(('lerobot', 'serial', 'eai_robot.hardware')) for n in sys.modules)

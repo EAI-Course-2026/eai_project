@@ -33,7 +33,7 @@ extra 必须是真能解析的，否则它不是一个可选组，而是一个�
 
 ## 2. 缺依赖时要报什么
 
-`vision/perception/registry.py` 的目录是"缺什么"的唯一真相来源。目录里登记五条候选，
+`perception/perception/registry.py` 的目录是"缺什么"的唯一真相来源。目录里登记五条候选，
 每条声明它的安装命令、返回什么证据、延迟量级、是否需要权重：
 
 | 名称 | 已实现 | 安装 | 证据 | 延迟量级 | 权重 |
@@ -55,24 +55,24 @@ Install with: uv pip install "git+https://github.com/facebookresearch/sam2".
 weights are not bundled; loading them needs an explicit
 --allow-weight-download and the hash goes into the record.
 Implement 'sam2' against ObjectDetector and call
-register('sam2', factory) in eai_robot.vision.perception.registry.
+register('sam2', factory) in eai_robot.perception.perception.registry.
 ```
 
 命令行在参数校验阶段就把这一条拦下来，不会等到连上机械臂才失败：
 
 ```
-$ eai-course vision --object-rule --tracker fused --prompt cup \
+$ eai-robot vision --object-rule --tracker fused --prompt cup \
     --reference-depth-m 0.3 --detector sam2
 ball.py: error: detector 'sam2' is catalogued but not implemented yet
 (install: uv pip install "git+https://github.com/facebookresearch/sam2").
 Use --tracker support with --roi, or --detector dark-blob.
 ```
 
-`eai-course vision --list-detectors` 打印同一张表，并附上本机可用设备。
+`eai-robot vision --list-detectors` 打印同一张表，并附上本机可用设备。
 
 ## 3. 权重策略
 
-三条规则，都在 `vision/perception/spec.py` 里：
+三条规则，都在 `perception/perception/spec.py` 里：
 
 1. **不隐式下载。** `ModelSpec.weights` 指向一个路径；文件不存在且
    `allow_download=False` 时直接报 `TrackerUnavailable` 并给出该路径。
@@ -96,7 +96,7 @@ RuntimeError: device 'cuda' is not available here (have ('cpu', 'mps'))
 
 ## 5. 异步推理：单槽，不排队
 
-`vision/perception/async_detector.py`。相机 15fps 即每帧 66.7ms；一个 250ms 的分割模型
+`perception/perception/async_detector.py`。相机 15fps 即每帧 66.7ms；一个 250ms 的分割模型
 比相机慢 3.75 倍。这里只有两个选项：让控制回路等它，或者不等。
 
 不等。规则如下：

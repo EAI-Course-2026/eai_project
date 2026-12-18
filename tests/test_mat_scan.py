@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 import numpy as np
-from scripts import mat_scan as m
-from scripts.grasp_preview import preview
+from scripts.experiments import mat_scan as m
+from scripts.experiments.grasp_preview import preview
 
 
 class Scan(unittest.TestCase):

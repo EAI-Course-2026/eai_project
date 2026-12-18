@@ -44,7 +44,7 @@ class JointCenterTest(unittest.TestCase):
     def test_smaller_safe_step_is_used_when_ten_counts_crosses_bound(self):
         step=choose_step(np.diag([7.,5.5]),np.array([4.,-52.]),lambda s:s[1]>=-5)
         np.testing.assert_array_equal(step,[0,-5])
-    def test_course_central_twenty_percent_region_is_rectangular(self):
+    def test_central_twenty_percent_region_is_rectangular(self):
         np.testing.assert_allclose(center_tolerance((480,640,3),30,.2),[64,48])
         np.testing.assert_allclose(center_tolerance((480,640,3),30,0),[30,30])
     def test_unselected_axis_encoder_jitter_does_not_create_micro_command(self):

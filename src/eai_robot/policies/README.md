@@ -15,6 +15,6 @@
 ## 决策层
 
 `../harness/model_io/` 与 `../harness/agents/` 构成模型 I/O 和通用核心；机器人 prompt、能力与技能在应用层注入。
-见[三层架构](../../../docs/agent_layers.md)。VLM、ASR/TTS 与 Omni 仍未接入。
+见[Episode 与 Agent](../../../docs/agent_episode.md)。VLM、ASR/TTS 与 Omni 仍未接入。
 `inference/` 继续专注 VLA，不混入聊天、ASR 或 detector。
 接口与外部部署分类见[推理边界决定](../../../docs/inference_boundaries.md)。

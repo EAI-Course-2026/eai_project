@@ -370,54 +370,6 @@ class ArmTests(unittest.TestCase):
         self.assertTrue(bus.closed)
         self.assertTrue(all(bus.read(s, "Torque_Enable") == 0 for s in (1, 3, 4, 5, 6)))
 
-    def test_numbering_verifies_model_collision_and_relocks_after_failure(self):
-        spec = importlib.util.spec_from_file_location("numbering_test", ROOT / "scripts/servo_setup.py")
-        setup = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(setup)
-        class NumberBus:
-            def __init__(self):
-                self.sid, self.model, self.lock, self.torque = 1, 1315, 1, 1
-                self.collision = self.fail = False
-                self.writes = []
-            def identity(self, sid):
-                if sid != self.sid:
-                    raise TimeoutError()
-                return sid
-            def read_word(self, sid, address):
-                return self.model
-            def request(self, sid, instruction, params, count):
-                if sid != self.sid and not self.collision:
-                    raise TimeoutError()
-                return b""
-            def verified_write(self, sid, address, value):
-                self.writes.append((sid, address, value))
-                if address == 48:
-                    self.lock = value
-                if address == 40:
-                    self.torque = value
-            def write(self, sid, address, value):
-                if self.fail:
-                    raise OSError("ID write failed")
-                self.sid = value
-        with contextlib.redirect_stdout(io.StringIO()):
-            bus = NumberBus()
-            setup.rename(bus, 1, 6)
-            self.assertEqual((bus.sid, bus.lock, bus.torque), (6, 1, 0))
-            for bad in ("model", "collision"):
-                bus = NumberBus()
-                if bad == "model":
-                    bus.model = 777
-                else:
-                    bus.collision = True
-                with self.assertRaises(RuntimeError):
-                    setup.rename(bus, 1, 6)
-                self.assertEqual(bus.writes, [])
-            bus = NumberBus()
-            bus.fail = True
-            with self.assertRaises(OSError):
-                setup.rename(bus, 1, 6)
-            self.assertEqual((bus.sid, bus.lock), (1, 1))
-
     def test_lerobot_verified_write_discards_ack_before_read(self):
         from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
         bus = SCS215MotorsBus("FAKE")

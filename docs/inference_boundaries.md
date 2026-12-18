@@ -1,23 +1,23 @@
 # 推理归属、外部依赖与接口决定
 
-2026-10-19。此文确定模块边界；文本 ChatProvider、工具循环和演练 CLI 已实现，见[运行指南](agent_runtime.md)。
-2026-10-24：聊天 API 接入/验收优先的基线已集成，新增[上位机 Agent](desktop_agent.md)，
+2026-10-19。此文确定模块边界；文本 ChatProvider、工具循环和演练 CLI 已实现，见运行指南。
+2026-10-24：聊天 API 接入/验收优先的基线已集成，新增上位机 Agent，
 页面内分别配置聊天、ASR/TTS；原生百炼语音已有薄适配。端侧作为解耦平行路径保留，
 不新增端侧优化或自动安装；各阶段服务和凭据不能互相代替。
 下文通用媒体/Omni 与实物技能协议仍为演进目标，不能据目标表格推断全部已实现。
-集成阶段见 [Robot Use Agent 路线图](development_workstreams.md)，任务层接口见[技能与执行契约](robot_use_agent_contract.md)。
+集成阶段见 [Robot Use Agent 路线图](development_workstreams.md)，任务层接口见技能与执行契约。
 
 ## 已有推理基础在本仓库
 
 | 能力 | 当前实现 | 在哪里运行 / 哪些内容在外部 |
 |---|---|---|
-| ACT / SmolVLA / π0.5 加载 | `policy/inference/runtime.py` 的 `LeRobotRuntime`、`make_runtime` | 本机或用同一源码启动的自有服务；模型类/处理器来自锁定的官方 LeRobot 0.7.0 |
-| 模型工件与契约 | `policy/contracts.py`、`inference/artifacts.py` | 应用在仓库；权重、tokenizer、数据及机器配置不入 Git |
-| VLA 网络客户端/服务器 | `policy/inference/transport.py` 的 `RemoteRuntime`、`policy_server` | 已有认证、有界 JSON/RGB、会话/序号/manifest 关联；loopback HTTP + SSH 隧道 |
-| 本地设备与动作门禁 | `policy/execution/runner.py`、`safety.py` | 保持在机械臂所在主机；推理服务不持有 Robot 或运动权限 |
-| 图像检测器 | `vision/perception/detector.py`、`registry.py`、`spec.py` | 已有 detector 协议、模型设备规格、工厂与异步检测；具体模型按注册能力提供 |
+| ACT / SmolVLA / π0.5 加载 | `policies/inference/runtime.py` 的 `LeRobotRuntime`、`make_runtime` | 本机或用同一源码启动的自有服务；模型类/处理器来自锁定的官方 LeRobot 0.7.0 |
+| 模型工件与契约 | `core/contracts.py`、`inference/artifacts.py` | 应用在仓库；权重、tokenizer、数据及机器配置不入 Git |
+| VLA 网络客户端/服务器 | `policies/inference/transport.py` 的 `RemoteRuntime`、`policy_server` | 已有认证、有界 JSON/RGB、会话/序号/manifest 关联；loopback HTTP + SSH 隧道 |
+| 本地设备与动作门禁 | `policies/execution/runner.py`、`safety.py` | 保持在机械臂所在主机；推理服务不持有 Robot 或运动权限 |
+| 图像检测器 | `perception/perception/detector.py`、`registry.py`、`spec.py` | 已有 detector 协议、模型设备规格、工厂与异步检测；具体模型按注册能力提供 |
 | 语音识别 | 云端百炼 ASR；外部逐行文本提供方 | 上位机可录音后上传并接收最终转写；原 stdin 仍可使用，不依赖本机实验目录 |
-| 文本 LLM Tools | `policy/model_io/`、`policy/agents/`、`applications/agent/` | 已实现可配置 HTTP、工具循环、逐行文本与演练技能；百炼 qwen-plus 已有真实工具回传证据；其他模型单独验收 |
+| 文本 LLM Tools | `harness/model_io/`、`harness/agents/`、`harness/robot/` | 已实现可配置 HTTP、工具循环、逐行文本与演练技能；百炼 qwen-plus 已有真实工具回传证据；其他模型单独验收 |
 | TTS | 云端百炼薄适配 | 上位机生成并播放 WAV；本地取消丢弃迟到音频 |
 | VLM / Omni | 尚未实现完整接入 | 后续媒体适配器；不能把 VLA HTTP 当作聊天 API |
 
@@ -45,26 +45,26 @@
 
 ## 模块归属与依赖方向
 
-本轮实现进一步区分模型 I/O、通用 Agent 核心、机械臂应用，见[三层架构](agent_layers.md)。
+本轮实现进一步区分模型 I/O、通用 Agent 核心、机械臂应用，见三层架构。
 
 ```text
-applications/agent         已有文本、按回合语音、dry-run 和固定 ArUco 回中装配
-        ├→ policy/agents   已有工具契约、上下文与决策循环；模型消息/provider 在 model_io
+harness/robot         已有文本、按回合语音、dry-run 和固定 ArUco 回中装配
+        ├→ harness/agents   已有工具契约、上下文与决策循环；模型消息/provider 在 model_io
         ├→ vision          检测器、跟踪器、图像观测（已有）
         ├→ control         姿态/IK/视觉控制律、既有执行能力（已有）
         └→ policy          VLA runtime、执行门禁与数据（已有）
 
-policy/model_io/providers.py → 供应商协议 / 本机模型 API / 自有聊天服务
-policy/inference/runtime.py → 锁定 LeRobot 模型与处理器
-policy/inference/transport.py → 同一 VLA runtime 的远程代理
-applications/agent/speech.py → 独立云端 ASR/TTS 配置、校验与 SDK 工作进程
+harness/model_io/providers.py → 供应商协议 / 本机模型 API / 自有聊天服务
+policies/inference/runtime.py → 锁定 LeRobot 模型与处理器
+policies/inference/transport.py → 同一 VLA runtime 的远程代理
+harness/robot/speech.py → 独立云端 ASR/TTS 配置、校验与 SDK 工作进程
 ```
 
-供应商适配不能反向调用硬件。`policy/agents` 通过注入的技能协议获取工具结果，模型接口位于 `policy/model_io`，
+供应商适配不能反向调用硬件。`harness/agents` 通过注入的技能协议获取工具结果，模型接口位于 `harness/model_io`，
 不导入 `applications`；`vision`、`control` 也不能反向导入应用。
 设备生命周期与相机单一所有权在应用层，纯推理只接收数据。
 ASR/TTS 首版在应用层适配，出现多应用复用需求后再评审抽取，不提前新建一级 speech 包。
-现有 `policy/inference` 保持 VLA 语义，不为名字统一而把 detector、聊天与语音搬进去。
+现有 `policies/inference` 保持 VLA 语义，不为名字统一而把 detector、聊天与语音搬进去。
 
 ## 已实现接口：保持原有契约
 
@@ -92,8 +92,8 @@ detector.close()                              # 释放模型资源，不操作�
 ## 拟新增接口：按输出类型定义
 
 ChatProvider 通过官方 SDK 接入 Chat Completions 与 Responses，支持标准图像内容块（Chat 另含 input_audio）。
-完整兼容范围见[标准契约](agent_standard_contract.md)；采集、实时音频和下列 ASR/TTS 签名仍是后续约定。
-实际类和字段以源码及[运行指南](agent_runtime.md)为准；不创建只有签名的空 ASR/TTS provider。
+完整兼容范围见标准契约；采集、实时音频和下列 ASR/TTS 签名仍是后续约定。
+实际类和字段以源码及运行指南为准；不创建只有签名的空 ASR/TTS provider。
 
 ```python
 class ChatProvider(Protocol):

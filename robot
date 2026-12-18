@@ -1,12 +1,14 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-if [ "${1:-}" = record ]; then
-    shift
-    exec .venv/bin/python -B scripts/record_top.py "$@"
-fi
-if [ "${1:-}" = watch ]; then
-    shift
-    exec .venv/bin/python -B scripts/camera_watch.py "$@"
-fi
-exec .venv/bin/python -B scripts/robot.py "$@"
+case "${1:-}" in
+    record) shift; exec uv run --locked python -B scripts/datasets/record_top.py "$@" ;;
+    watch) module=camera_watch ;;
+    preview) module=camera_preview ;;
+    camera) module=camera_broker ;;
+    tools) module=robot_tools ;;
+    keyboard|reset) exec uv run --locked eai-robot "$@" ;;
+    *) exec uv run --locked python -B -m eai_robot.interfaces.cli.robot "$@" ;;
+esac
+shift
+exec uv run --locked python -B -m "eai_robot.interfaces.cli.$module" "$@"

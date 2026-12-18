@@ -30,7 +30,7 @@ def check(*, require_cuda: bool = False) -> int:
         if dist.version != LEROBOT_VERSION or source.get("vcs_info"):
             raise RuntimeError(
                 "Expected the official LeRobot release from the locked package index, "
-                "not a Git checkout, the course fork or another version."
+                "not a Git checkout, the 0.6.2 fork or another version."
             )
         if importlib.metadata.packages_distributions().get("eai_robot"):
             raise RuntimeError("The training environment must not install the control application.")

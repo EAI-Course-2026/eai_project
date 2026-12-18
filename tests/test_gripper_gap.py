@@ -4,7 +4,7 @@ import unittest
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
-from scripts import gripper_gap as g
+from scripts.calibration import gripper_gap as g
 
 
 class Gap(unittest.TestCase):

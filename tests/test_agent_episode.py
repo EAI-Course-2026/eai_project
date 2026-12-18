@@ -17,6 +17,10 @@ from eai_robot.harness.model_io.providers import ChatCompletionsProvider, Provid
 from eai_robot.harness.model_io.responses import ResponsesProvider
 
 
+from eai_robot.harness.robot.harness import EmbodimentCard, api_reference
+from eai_robot.harness.robot.robot import Robot
+
+
 class Script(DemoProvider):
     def __init__(self, *steps):
         super().__init__()
@@ -51,6 +55,41 @@ class EpisodeTests(unittest.TestCase):
                                          emit=self.events.append, **options)
         self.addCleanup(session.close)
         return session
+
+    def test_api_reference_is_rendered_from_the_live_class(self):
+        class CustomRobot(Robot):
+            """A test embodiment."""
+
+            def extra(self, count: int) -> str:
+                """额外操作。
+
+                count: 次数。
+                """
+                return str(count)
+
+        reference = api_reference(CustomRobot)
+        self.assertIn("class Robot\n    A test embodiment.", reference)
+        self.assertIn("robo.extra(count: int) -> str\n    额外操作。", reference)
+        self.assertIn("    count: 次数。", reference)
+        self.assertNotIn("robo._call", reference)
+
+    def test_embodiment_card_is_rendered_from_the_capability_profile(self):
+        card = EmbodimentCard(
+            mode="aruco_center_hardware", physical_execution=True, evidence="fixture only",
+            physical_limits=(("payload_kg", None),),
+            max_rounds=4, max_calls=8, timeout_s=30.0)
+        rendered = card.render()
+        self.assertIn("- robot: SO-101 机械臂", rendered)
+        self.assertIn("- physical_limits: payload_kg=None", rendered)
+        self.assertIn("- budgets: max_rounds=4 · max_calls=8 · timeout_s=30", rendered)
+
+    def test_cells_share_one_notebook_and_block_private_state(self):
+        provider = Script("x = 41", "print(x + 1)", "robo.__dict__", None)
+        session = self.session(provider, max_rounds=5, max_calls=7, timeout_s=12.5)
+        self.assertIn("max_rounds=5 · max_calls=7 · timeout_s=12.5", session.system_prompt)
+        self.assertEqual(session.run_turn("run").status, "completed")
+        self.assertIn("42", results(provider.requests[2])[-1]["stdout"])
+        self.assertTrue(results(provider.requests[3])[-1]["exception"])
 
     def test_tracking_replay(self):
         provider = HarnessDemoProvider()

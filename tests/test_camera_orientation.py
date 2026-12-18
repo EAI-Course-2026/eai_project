@@ -58,7 +58,7 @@ class FakeCapture:
 
 def load_script():
     spec = importlib.util.spec_from_file_location(
-        "camera_probe_orientation", ROOT / "scripts/camera_probe.py")
+        "camera_probe_orientation", ROOT / "scripts/diagnostics/camera_probe.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

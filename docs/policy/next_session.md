@@ -16,8 +16,8 @@
 
 ## 历史证据怎么找
 
-- [2026-10-03 推理实现交接](../archive/2026-10-03-policy-infrastructure.md)：ACT 回归、SmolVLA CPU/MPS/本机 HTTP 数据及 π0.5 元数据边界；保留失败和未验收项。
-- [最初阶段方案](../archive/2026-10-03-vla-deployment.md)与[最初 handoff](../archive/2026-10-03-vla-handoff.md)：用于解释决策血缘，不作为新开发清单。
+- 2026-10-03 推理实现交接：ACT 回归、SmolVLA CPU/MPS/本机 HTTP 数据及 π0.5 元数据边界；保留失败和未验收项。
+- 最初阶段方案与最初 handoff：用于解释决策血缘，不作为新开发清单。
 - 本机原始输出按[outputs 约定](../../outputs/README.md)与[工作区规则](../workspace.md)保存；日期报告不能替代完整原始证据。
 
-完成新任务后，在 `docs/reports/` 写脱敏结论与来源，更新推理指南的能力表；不要再复制一份新的长期 next_session 文档。
+完成新任务后，写脱敏结论与来源，更新推理指南的能力表；不要再复制一份新的长期 next_session 文档。

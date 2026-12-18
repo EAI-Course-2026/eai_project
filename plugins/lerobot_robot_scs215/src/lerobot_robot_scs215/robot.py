@@ -1,4 +1,4 @@
-"""Registered SCS215 SO101 Robot; standard CLIs use the same implementation as course tools."""
+"""Registered SCS215 SO101 Robot; standard CLIs use the same implementation as eai_robot tools."""
 
 from dataclasses import dataclass, field, replace, asdict
 from functools import cached_property

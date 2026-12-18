@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import calibrate_pair as pair
+from scripts.calibration import calibrate_pair as pair
 
 
 class FakeBus:

@@ -23,7 +23,7 @@
 
 **（a）四角点是标记专属的。** 圆没有角，手没有正方形，掩膜两样都没有。但规则真正
 只问三个问题——在哪、看起来多大、相机该往哪动——所以表示可以一般化。
-`vision/geometry/targets.py` 的 `TargetGeometry` 就回答这三个：
+`perception/geometry/targets.py` 的 `TargetGeometry` 就回答这三个：
 
 | 字段 | 含义 | 谁在用 |
 |---|---|---|
@@ -65,7 +65,7 @@ k = depth_ref_m · extent_px_ref  # 参考路线：卷尺 + 那一次的像素�
 
 ## 3. 跟踪器只允许报三种状态
 
-`vision/tracking/base.py` 把"追踪器"定义成契约而不是实现，因为实现差异极大：
+`perception/tracking/base.py` 把"追踪器"定义成契约而不是实现，因为实现差异极大：
 一次 fiducial 解码是精确的、1 毫秒；手部关键点网络是几十毫秒；分割模型可能是四分之一秒。
 
 | 状态 | 承诺 | 运动回路可否据此发步 |
@@ -151,7 +151,7 @@ k = depth_ref_m · extent_px_ref  # 参考路线：卷尺 + 那一次的像素�
 
 ## 7. 运行器与守卫
 
-`applications/visual_servo/object_servo.py`。守卫完全复用：
+`skills/visual_servo/object_servo.py`。守卫完全复用：
 
 | 守卫 | 内容 |
 |---|---|

@@ -16,10 +16,10 @@ SETTINGS_PATH = "系统设置 → 隐私与安全性 → 相机"
 
 # Occupants seen on this project's Macs, most likely first.
 OCCUPANTS = (
-    "上位机服务 scripts/arm_desk.py（按 Ctrl+C 结束）",
+    "上位机服务 eai-robot desk（按 Ctrl+C 结束）",
     "另一个 camera_probe.py 或 OpenCV 预览窗口",
     "相机 / Photo Booth / QuickTime / Zoom / 浏览器会议页",
-    "真机 Agent 进程（`eai-course agent`）",
+    "真机 Agent 进程（`eai-robot agent`）",
 )
 
 

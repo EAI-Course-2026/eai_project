@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from scripts import phone_tcp as m
+from scripts.calibration import phone_tcp as m
 
 
 class Geometry(unittest.TestCase):

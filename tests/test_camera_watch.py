@@ -12,7 +12,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/"src"), str(ROOT/"scripts")]
-from camera_watch import Feeds
+from eai_robot.interfaces.cli.camera_watch import Feeds
 from eai_robot.perception.capture import watch
 
 
@@ -90,7 +90,7 @@ class WatchTests(unittest.TestCase):
 
     def test_new_broker_never_requests_agent_images(self):
         viewer = Feeds("broker", self.path, self.path)
-        with patch("camera_watch.camera_broker.status", return_value={"display_tap":True}):
+        with patch("eai_robot.interfaces.cli.camera_watch.camera_broker.status", return_value={"display_tap":True}):
             self.assertFalse(viewer.poll())
         self.assertFalse(list(self.path.glob("*.request")))
         self.assertFalse((self.path/"watching-policy").exists())

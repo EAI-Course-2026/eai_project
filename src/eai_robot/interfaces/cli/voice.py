@@ -4,11 +4,11 @@
 
 ```sh
 # 单条文本（干跑）
-uv run --locked eai-course voice --text "挥手"
+uv run --locked eai-robot voice --text "挥手"
 # 从管道读取识别结果（每条一行），对接 edge_inference_lab 的 mic_asr.py
-mic_asr.py --mode live --emit text | uv run --locked eai-course voice --stdin
+mic_asr.py --mode live --emit text | uv run --locked eai-robot voice --stdin
 # 真机运动：--enable 且必须显式确认；同一串口只允许一个进程
-uv run --locked eai-course voice --stdin --enable
+uv run --locked eai-robot voice --stdin --enable
 ```
 
 运动前置条件与既有工具一致：GUI 与其他控制进程先断开、操作者支撑机械臂、串口独占。

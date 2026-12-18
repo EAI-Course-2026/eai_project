@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
 from eai_robot.runtime.camera_broker import Observer, Unavailable, atomic, owner, publish, resolve, status
-from robot_tools import CameraTools
+from eai_robot.interfaces.cli.robot_tools import CameraTools
 
 
 class BrokerTests(unittest.TestCase):

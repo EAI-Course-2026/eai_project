@@ -15,7 +15,7 @@ from eai_robot.geometry.joint_mapping import (
     load_raw_to_urdf_deg,
     load_sidecar,
 )
-from scripts import calibrate_kinematics as kin
+from scripts.calibration import calibrate_kinematics as kin
 
 
 def make_calibration():

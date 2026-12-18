@@ -28,7 +28,7 @@ FRAME = np.zeros((48, 64, 3), np.uint8)
 
 def load_script():
     spec = importlib.util.spec_from_file_location(
-        "camera_probe_under_test", ROOT / "scripts/camera_probe.py")
+        "camera_probe_under_test", ROOT / "scripts/diagnostics/camera_probe.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -246,7 +246,7 @@ class DiagnosisTests(unittest.TestCase):
         result = diagnose(self.failed(opened=True, error='打开成功但读不到帧'),
                           '', DEVICES, 'GENERAL WEBCAM')
         self.assertEqual(result['verdict'], 'no_frames')
-        self.assertTrue(any('arm_desk' in action for action in result['actions']))
+        self.assertTrue(any('eai-robot desk' in action for action in result['actions']))
 
     def test_index_past_opencvs_table_is_a_stale_device_list(self):
         # The ffmpeg listing offered a desk-view lens at 4; OpenCV only has 0-2.

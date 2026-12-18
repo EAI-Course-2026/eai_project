@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from scripts import tip_grid as g
+from scripts.experiments import tip_grid as g
 
 
 class TipGridTests(unittest.TestCase):

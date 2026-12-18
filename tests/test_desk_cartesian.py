@@ -38,7 +38,7 @@ class CartesianDeskTests(unittest.TestCase):
         # only bounds offline planning, not stream leases or motion timeouts.
         return self.settle(service, timeout=30)['cartesian']['preview']
 
-    def test_fk_is_read_only_and_mapping_matches_course_for_reverse_axes(self):
+    def test_fk_is_read_only_and_mapping_matches_reference_for_reverse_axes(self):
         service, bus = self.ready(False)
         self.assertEqual(bus.packets, [])
         self.assertEqual(bus.writes, [])

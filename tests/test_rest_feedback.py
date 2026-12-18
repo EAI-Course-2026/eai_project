@@ -9,7 +9,7 @@ from eai_robot.interfaces.cli.tools.cartesian_plan import raw_outside_calibratio
 
 
 class RestFeedbackTests(unittest.TestCase):
-    def test_course_start_clamps_small_drift_without_expanding_goals(self):
+    def test_start_clamps_small_drift_without_expanding_goals(self):
         for boundary, drift in (("range_min", -4), ("range_min", -5), ("range_max", 5)):
             with self.subTest(boundary=boundary):
                 robot = make_robot("FAKE")
