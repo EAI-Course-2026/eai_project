@@ -82,6 +82,10 @@ def hardware(args):
     if motion and (not args.enable_motion or args.acknowledge != "MATCHED_CHECKPOINT_WITH_OPERATOR_STOP"):
         raise ValueError("run requires --enable-motion and --acknowledge MATCHED_CHECKPOINT_WITH_OPERATOR_STOP")
     budgets = Budgets(**json.loads(Path(args.budgets).read_text()))
+    if motion:
+        budgets.require_motion_limits()
+    elif args.remote and budgets.response_timeout_s is None:
+        raise ValueError("Remote shadow requires an explicit response timeout")
     owner = HardwareOwner(manifest, args.hardware_config)
     # Validate before loading a model or connecting anything.
     manifest.require_robot_semantics(owner.config["calibration"], motion=motion)
@@ -121,6 +125,7 @@ def record_demo(args):
         raise ValueError("Collection requires --enable-motion and --acknowledge OPERATOR_DEMONSTRATION_WITH_STOP")
     manifest = Manifest.load(args.manifest)
     budgets = Budgets(**json.loads(Path(args.budgets).read_text()))
+    budgets.require_motion_limits()
     owner = HardwareOwner(manifest, args.hardware_config)
     manifest.require_robot_semantics(owner.config["calibration"])
     source = KeyboardJog(step=budgets.max_step / 2)

@@ -35,7 +35,7 @@ class IntegrationTests(unittest.TestCase):
             check_framework(FORK_SHA)
 
     def test_new_manifests_record_the_installed_framework(self):
-        fake = json.loads((ROOT / "configs/policy/fake.json").read_text())
+        fake = json.loads((ROOT / "tests/fixtures/policy_fake_manifest.json").read_text())
         self.assertEqual(fake["framework_sha"], FORK_SHA)  # an existing manifest keeps its origin
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "base"
