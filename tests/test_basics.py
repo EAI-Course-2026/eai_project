@@ -8,8 +8,8 @@ import io
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
-from eai_robot.control.planning.mapping import ratio_to_position
-from eai_robot.hardware.drivers.scs import command, parse_reply, ProtocolError
+from eai_robot.calibration.servo.results import JointCalibration
+from eai_scs215.protocol import command, parse_reply, ProtocolError
 from eai_robot.config import ROOT as CONFIG_ROOT, load_config
 
 
@@ -26,12 +26,12 @@ class Basics(unittest.TestCase):
             parse_reply(b'', 1, 2)
 
     def test_mapping(self):
-        self.assertEqual(ratio_to_position(.5, 100, 500), 300)
-        self.assertEqual(ratio_to_position(0, 100, 500, -1), 500)
-        self.assertEqual(ratio_to_position(1, 100, 500, -1), 100)
+        self.assertEqual(JointCalibration(1, 0, 0, 100, 500).position(.5), 300)
+        self.assertEqual(JointCalibration(1, 1, 0, 100, 500).position(0), 500)
+        self.assertEqual(JointCalibration(1, 1, 0, 100, 500).position(1), 100)
         for x in (-.1, 1.1, float('nan'), float('inf')):
             with self.assertRaises(ValueError):
-                ratio_to_position(x, 0, 512)
+                JointCalibration(1, 0, 0, 0, 512).position(x)
 
     def test_project_root(self):
         self.assertEqual(CONFIG_ROOT, ROOT)

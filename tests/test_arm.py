@@ -18,7 +18,7 @@ from eai_robot.calibration.servo.results import JOINTS, JointCalibration, load, 
 from eai_robot.input import parse_ratios
 from eai_robot.runtime.execution.arm import ArmController
 from eai_robot.interfaces.cli.tools.arm import calibrate, import_hardware_calibration, main
-from eai_robot.hardware.drivers.scs import Bus, ProtocolError
+from eai_scs215.protocol import Bus, ProtocolError
 
 
 def calibration():
@@ -292,7 +292,7 @@ class ArmTests(unittest.TestCase):
         self.assertEqual(ser.packets[0], expected)
 
     def test_lerobot_and_plain_backend_produce_identical_sync_packet(self):
-        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
+        from lerobot_robot_scs215.bus import SCS215MotorsBus
         bus = SCS215MotorsBus("FAKE")
         self.assertEqual(bus.protocol_version, 1)
         self.assertEqual(bus.model_number_table, {"scs215": 1315})
@@ -318,7 +318,7 @@ class ArmTests(unittest.TestCase):
         bus.port_handler.ser = None
 
     def test_plugin_bus_is_not_the_framework_feetech_driver(self):
-        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
+        from lerobot_robot_scs215.bus import SCS215MotorsBus
         from lerobot.motors.feetech import FeetechMotorsBus
         # 0.7.0 turns FeetechMotorsBus into an alias of the rustypot SerialMotorsBus, which has no SCS215.
         self.assertFalse(issubclass(SCS215MotorsBus, FeetechMotorsBus))
@@ -371,7 +371,7 @@ class ArmTests(unittest.TestCase):
         self.assertTrue(all(bus.read(s, "Torque_Enable") == 0 for s in (1, 3, 4, 5, 6)))
 
     def test_lerobot_verified_write_discards_ack_before_read(self):
-        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
+        from lerobot_robot_scs215.bus import SCS215MotorsBus
         bus = SCS215MotorsBus("FAKE")
         class AckSerial:
             """Answers the unacknowledged torque/running-time write with a status packet anyway."""

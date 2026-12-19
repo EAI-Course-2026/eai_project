@@ -12,10 +12,12 @@ Reserve these artifact families:
 - `rigs/<rig_id>/hand_eye.json` — calibrated transform, explicit source and
   destination frames, units, and the camera/robot mounting identity it applies
   to.
+- `rigs/<rig_id>/extrinsics.json` — fixed camera-to-workstation transform
+  (`destination_T_source`, metres) with explicit frames and validity scope.
 
-Only the approved `intrinsics.json` and `hand_eye.json` result files are
-allowlisted for Git. Keep raw images, pose samples, solver intermediates, and
-unapproved candidates in ignored
+Only the approved `intrinsics.json`, `hand_eye.json` and `extrinsics.json`
+result files are allowlisted for Git. Keep raw images, pose samples, solver
+intermediates, and unapproved candidates in ignored
 `local_artifacts/experiments/<timestamp>_vision-calibration/` directories.
 Each promoted result needs enough provenance and residual/error information to
 judge whether it is valid for the current physical setup. Do not put host camera
@@ -23,7 +25,19 @@ indices, usernames, or absolute machine paths in shared files.
 
 ## Currently tracked
 
-The collaborator-supplied results are tracked under the flat names that the
+Reviewed top-camera files promoted on 2026-12-19:
+
+- `cameras/top_icspring_b/intrinsics.json` — 640x480 pinhole from the
+  2026-12-18 40-view ChArUco fit, RMS 0.54 px, max per-view 0.84 px; status
+  `candidate`, physical asset label pending confirmation.
+- `rigs/b_top_v1/extrinsics.json` — `mat_T_cam_top` from 8 hand-read mat grid
+  anchors with 11 holdout points, RMS 0.98 mm, max 1.73 mm; status `candidate`,
+  valid for the cutting-mat top frame until camera or mat moves. Translation was
+  rebased on 2026-12-19 from the old provisional mat origin (width 22 cm, length
+  21 cm) to the confirmed origin (width 20 cm, length 15 cm), shifting camera XY
+  by +60/-20 mm.
+
+The collaborator-supplied results remain tracked under the flat names that the
 servo code and the offline tests load, because a clean checkout otherwise cannot
 run either:
 

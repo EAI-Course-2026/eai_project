@@ -1,1 +1,0 @@
-../../../interfaces/desktop/assets/camera.js

@@ -12,7 +12,8 @@ sidecars and metadata, for a separately registered arm such as `arm_02`.
 | `calibration/scs215_so101.meta.json` | Hardware asset label, capture method/date and verification evidence | Yes |
 | `calibration/history/` | Superseded snapshots, inactive candidates, paired old poses and write receipts | Yes; never selected by default |
 | `calibration/vision/` | Reviewed camera intrinsics and robot-camera hand-eye results, keyed by stable asset IDs | Yes, after review |
-| `src/eai_robot/calibration/` | Calibration algorithms and command workflows | Yes; source code |
+| `calibration/workstation/` | Reviewed workstation geometry: surface/mount transforms and profile references; schema in [workstation/README.md](workstation/README.md) | Yes, after review |
+| `src/eai_robot/calibration/` | Calibration algorithms, read-only workstation loader and command workflows | Yes; source code |
 | `local/arm-calibration/` | Active per-arm calibration bundle for locally calibrated arms such as `arm_02` | No; ignored |
 | `local_artifacts/experiments/` | Raw captures, pose samples, solver intermediates and unreviewed candidates | No; ignored |
 | `local_artifacts/validation/` | Frozen historical evidence and superseded calibration snapshots | No; ignored |

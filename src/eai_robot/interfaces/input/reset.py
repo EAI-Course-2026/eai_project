@@ -8,8 +8,10 @@ import time
 import tty
 
 from eai_robot.config import ROOT, load_config
-from eai_robot.skills.ready import pair_ready
-from eai_robot.skills.ready.reset import ResetSkill
+from eai_robot.calibration.servo import anchors
+from eai_robot.runtime.execution import power
+from eai_robot.control.reset import pair_ready
+from eai_robot.control.reset.reset import ResetSkill
 
 
 def configure_b(args):
@@ -24,7 +26,7 @@ def configure_b(args):
     args.port, args.calibration = arms[1]["port"], arms[1]["calibration"]
     if not args.port or args.port == arms[0].get("port"):
         raise ValueError("请核对 B 独立串口")
-    args.anchor = pair_ready.reference(pair_ready.inspect(args.ready, settings, arms))
+    args.anchor = anchors.reference(anchors.inspect(args.ready, settings, arms))
 
 
 @contextmanager
@@ -52,16 +54,14 @@ def reset_menu(owner, args, state):
     skill = ResetSkill(owner, args.anchor, compensate=args.compensate_home)
     with terminal() as key:
         while not state.quit_requested.is_set():
-            print("\n确认 B 空爪且整条关节插值路径净空，按 y 回位，其余键取消。途中任意键停止。", flush=True)
-            if key() != b"y" or state.quit_requested.is_set():
-                return False
+            print("B 空爪回位，途中任意键停止。", flush=True)
             trace = args.trace.with_name(f"reset-{time.time_ns()}.jsonl")
             print(f"回位记录 {trace}", flush=True)
             try:
-                skill.reset(empty=True, path_clear=True, read_key=key, trace=trace)
+                skill.reset(read_key=key, trace=trace)
                 print("B 已稳定到位。", flush=True)
                 return True
-            except pair_ready.ResetSupplyError as exc:
+            except power.ResetSupplyError as exc:
                 print(f"{exc}。保持目标，检查供电，按 h 重试或其他键停止。", flush=True)
                 if key() != b"h":
                     return False
@@ -84,8 +84,3 @@ def release_supported(robot, names):
     robot.torque_touched = False
     print("六轴扭矩回读均为 0。")
     return torque
-
-
-def main():
-    from .keyboard import main as keyboard_main
-    return keyboard_main(reset_only=True)

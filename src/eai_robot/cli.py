@@ -3,18 +3,20 @@ import importlib
 import sys
 
 COMMANDS = {
+    "demos": "interfaces.cli.demos",
+    "policy": "interfaces.cli.tools.policy",
     "desk": "interfaces.desktop.server",
     "arm-serial": "interfaces.cli.tools.arm",
     "arm-lerobot": "interfaces.cli.tools.arm",
     "mapping": "interfaces.cli.tools.check_mapping",
     "fk": "interfaces.cli.tools.check_fk",
     "plan": "interfaces.cli.tools.cartesian_plan",
-    "reset": "interfaces.input.reset",
+    "reset": "interfaces.input.keyboard",
     "keyboard": "interfaces.input.keyboard",
-    "vision": "skills.visual_servo.ball",
+    "vision": "interfaces.cli.visual_servo.ball",
     "aruco-preview": "interfaces.cli.visual_servo.aruco_preview",
     "visual-servo": "interfaces.cli.visual_servo.cli",
-    "aruco-experiment": "skills.visual_servo.experiment",
+    "aruco-experiment": "interfaces.cli.visual_servo.experiment",
     "voice": "interfaces.cli.voice",
     "agent": "interfaces.cli.agent.cli",
     "agent-config": "interfaces.cli.agent.configure",
@@ -35,7 +37,10 @@ def main():
         return 2
     try:
         args = [command[4:]] if command.startswith("arm-") else []
-        return importlib.import_module("eai_robot." + COMMANDS[command]).main(*args) or 0
+        entry = importlib.import_module("eai_robot." + COMMANDS[command]).main
+        if command == "reset":
+            return entry(reset_only=True) or 0
+        return entry(*args) or 0
     except KeyboardInterrupt:
         print("Interrupted.", file=sys.stderr)
         return 130

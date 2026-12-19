@@ -19,9 +19,9 @@ Agent 已参照 pi 分为 `harness/model_io`、`harness/agents`、`harness/robot
 
 ## Python 包边界
 
-按[源码导航](../src/README.md)查找实现。设备线程与执行归 `runtime`，任务流程归 `skills`，
+按[源码导航](../src/README.md)查找实现。设备线程与执行归 `runtime`，回位与遥操归 `control`，只读 SDK 归 [robot](robot_sdk.md)，
 策略推理和执行归 `policies`，界面与命令归 `interfaces`。
-[路径迁移对照](source_layout_migration.md)列出旧导入及资源的兼容方式。
+[路径迁移对照](source_layout_migration.md)列出旧导入及资源的替代路径。
 
 运行时读取 `calibration/servo/results.py`，不加载标定采样流程；
 插件保持独立安装，不反向依赖应用。目录整理没有把所有执行路径合并为同一个控制器。
@@ -112,7 +112,7 @@ Homing Offset 初始化。日常控制和扭矩释放不解锁 EEPROM。
 IK 与范围检查生成 raw 目标，由同一个后端执行。夹爪保持原位，可单独点动。
 
 连续输入采用会话与递增序号，300 ms 不续期即暂停保持。暂停保留扭矩，释放关闭
-扭矩；硬件故障尝试释放。页面失焦/切换清除方向，需重新开启键盘。目标、编码器 FK
+扭矩；设备故障停止写入并锁定会话，托稳后显式释放。页面失焦/切换清除方向，需重新开启键盘。目标、编码器 FK
 与跟随误差分别显示。第一版只约束位置，朝向可能变化，没有碰撞规划；FK 是模型
 估算。详见[操作指南](experiments/scs215_desk.md)和今日报告。
 

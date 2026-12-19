@@ -1,6 +1,6 @@
 # 脚本导航与迁移表
 
-从仓库根运行。Python 文件用 `uv run --locked python 路径`，eai-robot 用 `uv run --locked eai-robot`。保留 eai-course 别名。环境检查、demos、pair_ready、policy 仍在顶层。双击根目录的 `双路旁观.command` 等同 `./robot watch`。
+从仓库根运行。Python 文件用 `uv run --locked python 路径`，eai-robot 用 `uv run --locked eai-robot`。保留 eai-course 别名。环境检查、demos、pair_ready、policy 仍在顶层。macOS Finder 双击启动器放在 [`scripts/launchers/`](launchers/README.md)，其中 `双路旁观.command` 等同 `./robot watch`。新增控制响应检查 `scripts/control_check.py`，用法见[控制响应快测](../docs/control_check.md)。
 
 | 原脚本 | 新入口 |
 |---|---|

@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
-from eai_robot.skills.visual_servo.joint_center import wait_for_target
+from eai_robot.control.visual_servo.joint_center import wait_for_target
 
 
 class ReacquisitionTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class ReacquisitionTest(unittest.TestCase):
         runtime=SimpleNamespace(read_frame=read,robot=Mock())
         detector=SimpleNamespace(detect=lambda f:(marker,None))
         preview=Mock()
-        with patch('eai_robot.skills.visual_servo.joint_center.time.sleep'):
+        with patch('eai_robot.control.visual_servo.joint_center.time.sleep'):
             _,detected=wait_for_target(runtime,detector,preview,SimpleNamespace(stop_requested=threading.Event()),3)
         self.assertIs(detected,marker)
         self.assertEqual(preview.show.call_count,5)

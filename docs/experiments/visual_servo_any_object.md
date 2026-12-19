@@ -151,7 +151,7 @@ k = depth_ref_m · extent_px_ref  # 参考路线：卷尺 + 那一次的像素�
 
 ## 7. 运行器与守卫
 
-`skills/visual_servo/object_servo.py`。守卫完全复用：
+`control/visual_servo/object_servo.py`。守卫完全复用：
 
 | 守卫 | 内容 |
 |---|---|

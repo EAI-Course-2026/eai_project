@@ -12,7 +12,8 @@ class MotionPaused(Exception):
 class ArmController:
     def __init__(self, backend, calibration, margin=0, max_step=5, interval=0.05,
                  velocity=None, tolerance=10, timeout=5.0, motion="direct",
-                 allow_wide_range=False, feedback_slack=DEFAULT_FEEDBACK_SLACK, progress_timeout=None):
+                 allow_wide_range=False, feedback_slack=DEFAULT_FEEDBACK_SLACK, progress_timeout=None,
+                 retain_on_fault=False):
         self.backend = backend
         self.calibration = validate(calibration)
         if not (type(max_step) is int and 1 <= max_step <= 50
@@ -32,6 +33,7 @@ class ArmController:
         self.enabled = False
         self.torque_touched = False
         self.motion_guard = None
+        self.retain_on_fault = retain_on_fault
         for cal in calibration.values():
             cal.bounds(margin)
             if cal.range_max - cal.range_min >= 900 and not allow_wide_range:
@@ -84,7 +86,8 @@ class ArmController:
                 self.backend.write(sid, "Torque_Enable", 1)
             self.enabled = True
         except BaseException:
-            self.disable()
+            if not self.retain_on_fault:
+                self.disable()
             raise
 
     def recover_startup(self, *, max_overtravel=8, max_step=10, max_recovery=60,
@@ -227,7 +230,8 @@ class ArmController:
             self._check_pose(self.positions())
             return trace
         except BaseException:
-            self.disable()
+            if not self.retain_on_fault:
+                self.disable()
             raise
 
     def _verify_goals(self, targets):
@@ -301,7 +305,8 @@ class ArmController:
         except MotionPaused:
             raise
         except BaseException:
-            self.disable()
+            if not self.retain_on_fault:
+                self.disable()
             raise
 
     def disable(self):

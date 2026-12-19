@@ -338,7 +338,7 @@ def main(argv=None):
             if hardware_skills:
                 hardware_skills.backend.stop()
             if service.snapshot()['connected']:
-                service.submit('stop')
+                service.submit('pause')
         if not args.agent_config and args.agent_env_file:
             parser.error('--agent-env-file requires --agent-config')
         if not args.speech_config and args.speech_env_file:

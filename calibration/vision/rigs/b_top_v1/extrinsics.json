@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "kind": "camera_extrinsics",
+  "asset_id": "b_top_v1_extrinsics",
+  "status": "candidate",
+  "units": "m",
+  "transform_convention": "destination_T_source",
+  "destination_frame": "mat",
+  "source_frame": "cam_top",
+  "transform": [
+    [
+      -0.999967797528,
+      -0.007519806649,
+      0.002802929826,
+      0.156489983926
+    ],
+    [
+      -0.005550914402,
+      0.900343966784,
+      0.435143572658,
+      -0.255539532128
+    ],
+    [
+      -0.005795796489,
+      0.435114001136,
+      -0.900356715285,
+      0.572599276699
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "provenance": {
+    "method": "solvePnP on 8 hand-read cutting-mat grid anchors from live.jpg with top_camera intrinsics from the 40-view ChArUco fit",
+    "date": "2026-12-18",
+    "source_sha256": "ce636188144e580c9d71c3d37a5ee8e89bfdd9fcee552e1cc02fd30b97909183",
+    "intrinsics_asset": "top_icspring_b",
+    "validity": "cutting-mat top frame; raw 640x480 camera optical frame; re-register if camera or mat moves",
+    "origin_revision": "2026-12-19: mat origin changed from ruler (width 22 cm, length 21 cm) to (width 20 cm, length 15 cm) per operator; camera position shifted +60 mm X, -20 mm Y in mat frame; rotation and residuals unchanged"
+  },
+  "quality": {
+    "holdout_points": 11,
+    "holdout_rms_mm": 0.9834236831014693,
+    "holdout_max_mm": 1.7295079616737736,
+    "note": "Holdout is in-plane mat points on the same image; independent scene points are still required."
+  }
+}

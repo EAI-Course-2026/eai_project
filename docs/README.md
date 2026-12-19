@@ -4,6 +4,11 @@
 
 ## 机械臂与标定
 
+- [FK 精度网格校验](kinematics_check.md)
+- [控制响应快测：reset / track / load](control_check.md)
+- [低成本舵机平台经验小结](low_cost_platform_lessons.md)
+
+- [工作台配置与坐标系](workstation.md)
 - [SO-101 工作台标定指南](experiments/rua_calibration.md)
 - [验收证据](milestones.md)
 - [硬件登记](hardware.md)

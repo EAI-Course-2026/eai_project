@@ -289,7 +289,7 @@ def triple_angles(line):
 
 
 def triple_live(bus, folder, rows):
-    from eai_robot.skills.collection.demos import single_keys
+    from eai_robot.input import single_keys
     if len(rows)>9 or any(r.get("pose") != i//3+1 or r["kind"] != TRIPLE[i%3]
                           for i,r in enumerate(rows)):
         raise ValueError("请使用独立的三姿态目录")
@@ -359,7 +359,7 @@ def capture(folder, arm, rows, wrist=False, triple=False):
             save(folder/"marks.json",[])
         print("零扭矩，当前 raw",initial["raw"])
         if wrist or triple:
-            from eai_robot.skills.collection.demos import single_keys
+            from eai_robot.input import single_keys
             try:
                 if triple:
                     return triple_live(bus, folder, rows)

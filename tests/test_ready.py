@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock
 import numpy as np
 
-from eai_robot.skills.ready.ready import ReturnPath, policy_entry
+from eai_robot.control.reset.ready import ReturnPath, policy_entry
 
 
 class TestReady(unittest.TestCase):
@@ -94,7 +94,7 @@ class TestReady(unittest.TestCase):
         from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import patch
-        from eai_robot.skills.collection import demos
+        from eai_robot.interfaces.cli import demos
 
         manifest = SimpleNamespace(data={"action_hz": 15}, fingerprint="test")
         card = dict(scene_id="one", task="pick")

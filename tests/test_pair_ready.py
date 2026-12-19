@@ -6,7 +6,10 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from eai_robot.skills.ready import pair_ready as pair
+from eai_robot.calibration.servo import anchors
+from eai_robot.runtime.execution import feedback
+from eai_robot.runtime.execution import power
+from eai_robot.control.reset import pair_ready as pair
 
 
 class PairReadyTest(unittest.TestCase):
@@ -16,21 +19,21 @@ class PairReadyTest(unittest.TestCase):
         self.path = Path(root.name) / "pair.json"
         cal = Path(__file__).resolve().parents[1] / "calibration/scs215_so101.json"
         self.arms = [{"calibration": cal}] * 2
-        self.data = pair.identity({}, self.arms)
-        self.cal = pair.load(cal)
+        self.data = anchors.identity({}, self.arms)
+        self.cal = anchors.load(cal)
         self.q = [(self.cal[j].range_min + self.cal[j].range_max)//2 for j in pair.JOINTS]
-        self.data["samples"] = [[dict(raw=self.q.copy()) for _ in self.arms] for _ in range(pair.N)]
+        self.data["samples"] = [[dict(raw=self.q.copy()) for _ in self.arms] for _ in range(anchors.N)]
 
     def report(self):
         self.path.write_text(json.dumps(self.data))
-        return pair.inspect(self.path, {}, self.arms)
+        return anchors.inspect(self.path, {}, self.arms)
 
     def test_reject_clipped_or_moving(self):
         row = self.data["samples"][0][1]["raw"]
         for value in (self.cal["elbow_flex"].range_max + 3, self.q[2] + 5):
             row[2] = value
             with self.assertRaises(ValueError):
-                pair.reference(self.report())
+                anchors.reference(self.report())
 
     def test_wrong_identity(self):
         self.data["calibration"][1] = "different"
@@ -38,7 +41,7 @@ class PairReadyTest(unittest.TestCase):
             self.report()
 
     def test_dock(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         q = ref.follower.copy()
         q[0] += 2
         np.testing.assert_allclose(pair.docking_path(ref, q).ready, ref.follower)
@@ -48,9 +51,9 @@ class PairReadyTest(unittest.TestCase):
                 pair.docking_path(ref, q)
             q[i] -= 2
 
-    @patch("eai_robot.skills.teleoperation.leader_follower.leader_state")
+    @patch("eai_robot.control.teleoperation.leader_follower.leader_state")
     def test_rebase_and_recheck(self, state):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         a, b = Mock(), Mock()
         b.robot.calibration = self.cal
         goals = dict(zip(pair.JOINTS,self.q))
@@ -86,7 +89,7 @@ class PairReadyTest(unittest.TestCase):
         owner.robot.calibration = self.cal.copy()
         owner.robot.calibration["elbow_flex"] = SimpleNamespace(range_min=188, range_max=802)
         raw = self.q.copy()
-        with patch.object(pair, "read_raw", return_value=raw):
+        with patch.object(feedback, "read_raw", return_value=raw):
             for raw[2] in (804, 807):
                 self.assertEqual(pair.validate_start(owner)[2], raw[2])
             raw[2] = 808
@@ -94,7 +97,7 @@ class PairReadyTest(unittest.TestCase):
                 pair.validate_start(owner)
 
     def test_raw_return_and_stall(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner = Mock()
         owner.robot.calibration = self.cal
         current = self.q.copy()
@@ -113,7 +116,7 @@ class PairReadyTest(unittest.TestCase):
             now[0] += dt
         def run():
             return pair.return_home(owner,ref,wait,Mock(),clock=lambda:now[0])
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             np.testing.assert_equal(run(),self.q)
             current[2] += 50
             owner.send.side_effect = lambda *a,**kw: {}
@@ -121,7 +124,7 @@ class PairReadyTest(unittest.TestCase):
                 run()
 
     def test_loaded_return(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner = Mock()
         owner.robot.calibration = self.cal
         current = self.q.copy()
@@ -142,7 +145,7 @@ class PairReadyTest(unittest.TestCase):
             now[0] += dt
         def run():
             return pair.return_home(owner,ref,wait,Mock(),compensate=True,clock=lambda:now[0])
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             self.assertLessEqual(abs(run()[2]-self.q[2]),2)
             owner.robot.bus.read.return_value = -500
             owner.robot.bus.read.side_effect = None
@@ -150,7 +153,7 @@ class PairReadyTest(unittest.TestCase):
                 run()
 
     def test_stable_gripper_miss_and_single_opening_trim(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner = Mock()
         owner.robot.calibration = self.cal
         owner.robot.bus.read.side_effect = lambda k,*a,**kw: 49
@@ -161,7 +164,7 @@ class PairReadyTest(unittest.TestCase):
             now[0] += dt
         def run():
             return pair.return_home(owner,ref,wait,Mock(),compensate=True,clock=lambda:now[0])
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             with self.assertRaisesRegex(pair.ReadyPrecisionError, "夹爪"):
                 run()
             goals = [c.args[0][-1] for c in owner.send.call_args_list]
@@ -180,7 +183,7 @@ class PairReadyTest(unittest.TestCase):
             self.assertEqual(current[-1],self.q[-1]+5)
 
     def test_retry_preserves_elbow_hold_and_expands_gripper_trim(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner = Mock()
         owner.robot.calibration = self.cal
         current = self.q.copy()
@@ -203,7 +206,7 @@ class PairReadyTest(unittest.TestCase):
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             result = pair.return_home(owner,ref,wait,Mock(),compensate=True,
                                       retry_band=2,clock=lambda:now[0])
             self.assertEqual(result[-1],self.q[-1]-3)
@@ -233,7 +236,7 @@ class PairReadyTest(unittest.TestCase):
         return owner, current
 
     def test_single_supply_dip_pauses_then_recovers(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner, current = self.supply_owner(voltage=[44])
         events, logs = [], []
         now = [0.]
@@ -241,7 +244,7 @@ class PairReadyTest(unittest.TestCase):
             now[0] += dt
         def log(i, measured, sent, supply=None):
             logs.append(supply)
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             result = pair.return_home(owner, ref, wait, log, event=events.append,
                                       clock=lambda: now[0], deadline=10.)
         np.testing.assert_equal(result, self.q)
@@ -249,46 +252,74 @@ class PairReadyTest(unittest.TestCase):
         self.assertTrue(logs and logs[0]["shoulder_lift"]["voltage"] == 49)
 
     def test_three_supply_dips_continue_same_attempt(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner, current = self.supply_owner(voltage=[44, 49, 49, 49]*3 + [49]*4)
         events = []
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             result = pair.return_home(owner, ref, wait, Mock(), event=events.append,
                                       clock=lambda: now[0], deadline=10.)
         np.testing.assert_equal(result, self.q)
         self.assertEqual([e["event"] for e in events], ["supply_dip", "supply_recovered"]*3)
 
-    def test_fourth_supply_dip_aborts_recoverably(self):
-        ref = pair.reference(self.report())
+    def test_fourth_supply_dip_locks_session(self):
+        ref = anchors.reference(self.report())
         owner, current = self.supply_owner(voltage=[44, 49, 49, 49]*4)
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
-            with self.assertRaisesRegex(pair.ResetSupplyError, "次数超限"):
+        with patch.object(feedback, "read_raw", return_value=current):
+            with self.assertRaisesRegex(power.ResetPowerFault, "次数超限"):
                 pair.return_home(owner, ref, wait, Mock(), clock=lambda: now[0], deadline=10.)
 
+    def test_sliding_window_supply_pauses_allow_spaced_dips_and_lock_bursts(self):
+        owner, current = self.supply_owner(voltage=[45, 48, 48, 48] * 8)
+        now = [0.]
+        def check(delay=0):
+            now[0] += delay
+        with patch.object(feedback, "read_raw", return_value=current):
+            observe = power.supply_observer(
+                owner, check, lambda: None, lambda *a, **kw: None,
+                lambda: now[0], .05, pause_window_s=10.0,
+            )
+            # Four dips spaced 5s apart: 4th dip at t~15s drops the 1st dip from the 10s window.
+            for _ in range(4):
+                observe()
+                now[0] += 5.0
+            # Four dips in a tight burst within 10s must still lock.
+            with self.assertRaisesRegex(power.ResetPowerFault, "10 s 内超过 3 次"):
+                for _ in range(4):
+                    observe()
+                    now[0] += 1.0
+
     def test_unrecovered_supply_pause_times_out(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner, current = self.supply_owner(voltage=[44] + [46]*40)
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
-            with self.assertRaisesRegex(pair.ResetSupplyError, "未恢复.*4.4 V"):
+        with patch.object(feedback, "read_raw", return_value=current):
+            with self.assertRaisesRegex(power.ResetPowerFault, "未恢复.*4.4 V"):
                 pair.return_home(owner, ref, wait, Mock(), clock=lambda: now[0], deadline=10.)
 
+    def test_mixed_supply_fault_is_not_recoverable_undervoltage(self):
+        owner, current = self.supply_owner(voltage=[56, 44, 44])
+        with patch.object(feedback, "read_raw", return_value=current):
+            observe = power.supply_observer(owner, Mock(), Mock(), Mock(), lambda: 0, .05)
+            with self.assertRaises(power.ResetPowerFault):
+                observe()
+        owner.send.assert_not_called()
+
     def test_sustained_low_voltage_is_recoverable(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner, current = self.supply_owner(voltage=[44]*10)
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
-            with self.assertRaisesRegex(pair.ResetSupplyError, "4.4 V"):
+        with patch.object(feedback, "read_raw", return_value=current):
+            with self.assertRaisesRegex(power.ResetSupplyError, "4.4 V"):
                 pair.return_home(owner, ref, wait, Mock(), clock=lambda: now[0])
 
     def tracking_owner(self, *, bias=None):
@@ -308,12 +339,12 @@ class PairReadyTest(unittest.TestCase):
         return owner, current
 
     def test_wrist_flex_endpoint_bias_corrects_stable_miss(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner, current = self.tracking_owner(bias={3: 5})
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             result = pair.return_home(owner, ref, wait, Mock(), compensate=True,
                                       clock=lambda: now[0], deadline=10.)
         error_points = abs(result[3]-self.q[3]) * 200 / (self.cal['wrist_flex'].range_max
@@ -322,26 +353,26 @@ class PairReadyTest(unittest.TestCase):
         self.assertGreater(result[3], self.q[3])
 
     def test_stable_precision_miss_stops_early_with_axes(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner, current = self.tracking_owner(bias={0: 5})
         log = Mock()
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
+        with patch.object(feedback, "read_raw", return_value=current):
             with self.assertRaises(pair.ReadyPrecisionError) as ctx:
-                pair.return_home(owner, ref, wait, log, compensate=True,
+                pair.return_home(owner, ref, wait, log, compensate=False,
                                  clock=lambda: now[0], deadline=10.)
         self.assertEqual(ctx.exception.axes, [0])
         endpoint_samples = [c for c in log.call_args_list if c.args[0] == 2]
         self.assertEqual(len(endpoint_samples), 5)
 
     def test_confirmed_overload_latches(self):
-        ref = pair.reference(self.report())
+        ref = anchors.reference(self.report())
         owner, current = self.supply_owner(load=-500)
         now = [0.]
         def wait(dt):
             now[0] += dt
-        with patch.object(pair, "read_raw", return_value=current):
-            with self.assertRaises(pair.ResetPowerFault):
+        with patch.object(feedback, "read_raw", return_value=current):
+            with self.assertRaises(power.ResetPowerFault):
                 pair.return_home(owner, ref, wait, Mock(), clock=lambda: now[0])

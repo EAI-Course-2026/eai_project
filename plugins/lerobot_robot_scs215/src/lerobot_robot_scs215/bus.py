@@ -1,7 +1,7 @@
 """One SCS215 transport for direct scripts and the standard LeRobot Robot API.
 
 The bus speaks the SCS protocol through `eai_scs215` and pyserial. It does not build on the
-framework's Feetech driver, so it is the same code under the course fork 0.6.2 and official 0.7.0,
+framework's Feetech driver, so it is the same code under the 0.6.2 fork and official 0.7.0,
 and neither rustypot nor the Feetech SDK takes part in any register access.
 """
 

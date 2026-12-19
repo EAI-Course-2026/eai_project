@@ -18,7 +18,7 @@ access uses pyserial only: no servo SDK and no rustypot on this path. The behavi
 the fork's: model 1315, protocol 1, 1024 ticks, big-endian words, input flushed before
 each frame, unacknowledged torque writes confirmed by read-back, the same normalisation
 and sign-magnitude encoding (checked value by value against the fork in both releases).
-`eai_robot/hardware/drivers/scs.py` re-exports the same protocol for native diagnostics.
+Native diagnostics import `eai_scs215.protocol` directly.
 
 ## Direct scripts
 

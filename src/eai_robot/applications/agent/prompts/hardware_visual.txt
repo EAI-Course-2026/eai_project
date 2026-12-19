@@ -1,1 +1,0 @@
-../../../harness/prompts/hardware_visual.txt

@@ -11,12 +11,14 @@ import json
 import math
 from pathlib import Path
 from queue import Empty, Queue
-from threading import Event, Lock, Thread
+from threading import Event, Lock, Thread, current_thread
 import time
 import secrets
 
 import numpy as np
 
+from eai_robot.runtime.ownership import Preempted
+from eai_robot.runtime.execution import power
 from eai_robot.config import ROOT
 from eai_robot.calibration.servo.results import JOINTS, feedback_in_range, load
 from eai_robot.calibration.servo.workflow import save_manual_candidate
@@ -27,6 +29,7 @@ from eai_robot.runtime.execution.demo import run_stage
 from eai_robot.runtime.execution.demo import teach_home
 
 from eai_robot.control.planning.cartesian import DeskCartesian, PERIOD, LEASE_SECONDS, vector, speed
+from eai_robot.control.reset.pair_ready import ReadyPrecisionError, ResetDeadline, ResetIncomplete
 
 BAUDRATES = (1_000_000, 500_000, 250_000, 128_000, 115_200, 57_600, 38_400, 19_200)
 MARGIN = 20
@@ -37,8 +40,10 @@ class MotionCancelled(Exception):
 
 
 class InterruptibleBackend:
-    def __init__(self, backend, stop_event):
+    def __init__(self, backend, stop_event, packet=None):
+        self.packet = packet or (lambda label, send: send())
         self.backend, self.stop_event = backend, stop_event
+        self.last_goals = None
 
     def read(self, sid, register):
         if register == 'Present_Position' and self.stop_event.is_set():
@@ -48,12 +53,14 @@ class InterruptibleBackend:
     def write(self, sid, register, value):
         if self.stop_event.is_set() and not (register == 'Torque_Enable' and value == 0):
             raise MotionCancelled('已请求停止运动')
-        return self.backend.write(sid, register, value)
+        return self.packet((sid, register, value), lambda: self.backend.write(sid, register, value))
 
     def sync_positions(self, targets):
         if self.stop_event.is_set():
             raise MotionCancelled('已请求停止运动')
-        return self.backend.sync_positions(targets)
+        result = self.packet(targets, lambda: self.backend.sync_positions(targets))
+        self.last_goals = dict(targets)
+        return result
 
     def close(self):
         return self.backend.close()
@@ -75,6 +82,10 @@ class ArmDeskService:
             home_required = True
         self.backend_factory = backend_factory or self._backend_factory
         self.idle_poll_seconds = idle_poll_seconds
+        self.ownership = self._lease = None
+        self._operator_release = self._serial_fenced = False
+        self._supply_pauses = 0
+        self.trace = self.table = self.tip = self.attitude = None
         self.watchdog_seconds = watchdog_seconds
         self.lock = Lock()
         self.queue = Queue()
@@ -92,7 +103,7 @@ class ArmDeskService:
         self.homed = False
         self.last_client_seen = time.monotonic()
         self.captures = {name: [None, None] for name in JOINTS}
-        self.state = {'connected': False, 'busy': False, 'stopping': False,
+        self.state = {'connected': False, 'busy': False, 'stopping': False, 'faulted': False,
                       'homed': False, 'torque_on': False, 'control_enabled': False,
                       'motion_state': 'idle', 'targets': None,
                       'cartesian': {'frame': 'URDF base', 'tcp': 'gripper_frame_link',
@@ -126,9 +137,10 @@ class ArmDeskService:
         with self.lock:
             self.state.update(values)
 
-    def snapshot(self):
+    def snapshot(self, *, observer=False):
         with self.lock:
-            self.last_client_seen = time.monotonic()
+            if not observer:
+                self.last_client_seen = time.monotonic()
             result = json.loads(json.dumps(self.state, ensure_ascii=False))
         result['calibration'] = [
             {'id': self.calibration[name].id, 'name': name,
@@ -196,9 +208,103 @@ class ArmDeskService:
         except ValueError as exc:
             raise ValueError(str(exc).replace('本演示入口', '归位入口（仅用于归位/演示）')) from exc
 
-    def submit(self, action, payload=None):
+    def _supply(self):
+        return {sid: dict(load=self.backend.read(sid, "Present_Load"),
+                          voltage=self.backend.read(sid, "Present_Voltage")) for sid in (2, 3)}
+
+    def _healthy_supply(self, label):
+        started = time.monotonic()
+        bad = good = 0
+        hard = paused = False
+        while True:
+            snap = self._supply()
+            if self.trace:
+                self.trace(self._lease, label, snap)
+            if any(abs(v["load"]) > power.LOAD_TRIP or not power.VOLTAGE_LOW_TRIP <= v["voltage"]
+                   <= power.VOLTAGE_HIGH_TRIP for v in snap.values()):
+                if not paused:
+                    self._supply_pauses += 1
+                    if self._supply_pauses > power.SUPPLY_PAUSE_EVENTS:
+                        raise power.ResetPowerFault("supply pause limit exceeded")
+                paused = True
+                bad += 1
+                good = 0
+                hard |= any(abs(v["load"]) > power.LOAD_TRIP or v["voltage"] > power.VOLTAGE_HIGH_TRIP
+                            for v in snap.values())
+                if bad >= power.SUPPLY_CONFIRM_SAMPLES:
+                    raise (power.ResetPowerFault if hard else power.ResetSupplyError)(str(snap))
+            elif not paused:
+                return
+            else:
+                bad = 0
+                hard = False
+                recovered = all(abs(v["load"]) <= power.LOAD_CLEAR and v["voltage"] >= power.VOLTAGE_LOW_CLEAR
+                                for v in snap.values())
+                good = good + 1 if recovered else 0
+                if good >= power.SUPPLY_RECOVER_SAMPLES:
+                    return
+            if time.monotonic() - started > power.SUPPLY_RECOVERY_WINDOW:
+                raise power.ResetPowerFault(str(snap))
+            time.sleep(power.SUPPLY_PAUSE_BACKOFF)
+
+    def check_table(self, q):
+        if self.table is None:
+            return
+        t = self.table @ self.cartesian.fk.forward_kinematics(q)
+        if self.tip is None:
+            raise ValueError("missing fixed finger calibration")
+        if min(t[2, 3]*1000, t[2, 3]*1000 + t[2, :3] @ self.tip) <= 0:
+            raise ValueError("TCP intersects tabletop")
+
+    def _wire_send(self, packet, transmit):
+        if current_thread() is not self.worker:
+            raise RuntimeError("serial write outside device worker")
+        # The only lease-free write is terminal x, exactly Torque_Enable=0.
+        if self._operator_release and packet[4:-1] == bytes((3, 40, 0)):
+            return transmit()
+        return self.ownership.send(self._lease, transmit)
+
+    def _packet(self, label, send):
+        if self.ownership is None:
+            return send()
+        if self._operator_release and isinstance(label, tuple) and label[1:] == ("Torque_Enable", 0):
+            try:
+                self.trace(None, label, self._supply())
+            except Exception as exc:
+                self._event(f"释放时遥测不可用：{exc}")
+            return send()
+        self.ownership.check(self._lease)
+        if isinstance(label, dict):
+            try:
+                self.check_table(self.cartesian.angles(label))
+            except ValueError as exc:
+                raise MotionPaused(str(exc)) from exc
+        self._healthy_supply(label)
+        if isinstance(label, dict) and self.arm.enabled:
+            for sid in range(1, 7):
+                if self.backend.read(sid, "Status") or self.backend.read(sid, "Torque_Enable") != 1:
+                    raise RuntimeError(f"ID {sid} status alarm or torque lost")
+        if not (isinstance(label, tuple) and label[1:] == ("Torque_Enable", 0)):
+            self._motion_guard()
+        return send() if self._serial_fenced else self.ownership.send(self._lease, send)
+
+    def confirm_hold(self):
+        done, confirmed = Event(), Event()
+        self.queue.put(("confirm_hold", (done, confirmed), None))
+        return done.wait(5) and confirmed.is_set()
+
+    def operator_release(self):
+        self.ownership.fault()
+        self.stop_event.set()
+        self._set(busy=True, stopping=True)
+        self.queue.put(("operator_release", {}, None))
+
+    def submit(self, action, payload=None, *, lease=None):
+        if self.ownership and action not in ("connect", "cartesian_preview"):
+            self.ownership.check(lease)
+
         payload = {} if payload is None else payload
-        if action not in {'connect', 'disconnect', 'enable_control', 'jog', 'home', 'move', 'demo', 'stop',
+        if action not in {'robot_goto', 'robot_home', 'robot_gripper', 'connect', 'disconnect', 'enable_control', 'jog', 'home', 'move', 'demo', 'stop',
                           'capture', 'save_calibration', 'teach_home', 'pause', 'cartesian_preview',
                           'cartesian_execute', 'cartesian_step', 'cartesian_start', 'cartesian_intent'}:
             raise ValueError('未知操作')
@@ -235,7 +341,7 @@ class ArmDeskService:
                 if self.state['busy']:
                     return
                 self.state['busy'] = True
-            self.queue.put((action, payload))
+            self.queue.put((action, payload, lease))
             return
         if action == 'stop':
             with self.lock:
@@ -246,7 +352,7 @@ class ArmDeskService:
                 self.state['status'] = '正在停止并关闭扭矩…'
             self.stop_event.set()
             self.pause_event.set()
-            self.queue.put((action, payload))
+            self.queue.put((action, payload, lease))
             return
         # Validate untrusted input before it reaches the hardware worker.
         if action == 'connect':
@@ -287,13 +393,18 @@ class ArmDeskService:
         with self.lock:
             if self.state['busy'] or self.state['stopping']:
                 raise RuntimeError('当前任务正在执行，请先等待或停止')
+            if self.state['faulted'] and action != 'disconnect':
+                raise RuntimeError('设备会话已锁定，托稳后显式释放并断开连接')
+            if action == 'disconnect' and self.state['torque_on']:
+                raise RuntimeError('请先托稳并显式释放扭矩')
             if action == 'connect' and self.state['connected']:
                 raise RuntimeError('已经连接，请先断开')
             if action != 'connect' and not self.state['connected']:
                 raise RuntimeError('请先连接机械臂')
             if action in ('home', 'demo') and self.home is None:
                 raise RuntimeError('当前校准尚无匹配起点，请先示教')
-            if action in ('move', 'jog', 'cartesian_start', 'cartesian_step', 'cartesian_execute') and not self.state['control_enabled']:
+            if (action.startswith("robot_") or action in ('move', 'jog', 'cartesian_start', 'cartesian_step',
+                                                         'cartesian_execute')) and not self.state['control_enabled']:
                 raise RuntimeError('请先从当前姿态启用控制；停止后需重新启用')
             if action == 'jog':
                 cal = self.calibration[payload['joint']]
@@ -305,6 +416,9 @@ class ArmDeskService:
             if action in ('capture', 'save_calibration', 'teach_home') and self.state['torque_on']:
                 raise RuntimeError('先停止并关闭扭矩，再采集校准')
             self.pause_event.clear()
+            if action in ('enable_control', 'home', 'demo', 'move', 'jog', 'cartesian_start',
+                          'cartesian_step', 'cartesian_execute'):
+                self.last_client_seen = time.monotonic()
             if action == 'cartesian_start':
                 now = time.monotonic()
                 self.cancelled_owners = {o: t for o, t in self.cancelled_owners.items() if t > now}
@@ -321,18 +435,39 @@ class ArmDeskService:
             self.state['busy'] = True
             self.state['error'] = None
             self.state['status'] = '正在执行…'
-            if action in ('move', 'jog', 'home', 'demo', 'cartesian_start', 'cartesian_step', 'cartesian_execute'):
+            if action in ('robot_goto', 'robot_home', 'robot_gripper', 'move', 'jog', 'home', 'demo', 'cartesian_start', 'cartesian_step', 'cartesian_execute'):
                 self.state['motion_state'] = 'moving'
-        self.queue.put((action, payload))
+        self.queue.put((action, payload, lease))
 
     def _loop(self):
         while not self.shutdown_event.is_set():
             try:
-                action, payload = self.queue.get(timeout=self.idle_poll_seconds)
+                action, payload, self._lease = self.queue.get(timeout=self.idle_poll_seconds)
             except Empty:
                 self._idle()
                 continue
+            if action == "shutdown":
+                self.queue.task_done()
+                return
+            self._supply_pauses = 0
+            self._operator_release = action == "operator_release"
+            if self._operator_release:
+                action = "stop"
             try:
+                if action == "confirm_hold":
+                    if not self.arm or self.state["faulted"]:
+                        raise RuntimeError("device unavailable")
+                    self.preview = None
+                    self._cart_set(preview=None)
+                    self._refresh()
+                    self._healthy_supply("HOLD")
+                    if not self.arm.enabled and self.state["torque_on"]:
+                        raise RuntimeError("partial torque")
+                    self._hold("已确认保持")
+                    payload[1].set()
+                    continue
+                if self.ownership and not self._operator_release and action not in ("connect", "cartesian_preview"):
+                    self.ownership.check(self._lease)
                 if action == 'stop':
                     self._stop()
                     self.stop_event.clear()
@@ -343,41 +478,24 @@ class ArmDeskService:
                     if self.stop_event.is_set():
                         raise MotionCancelled('已请求停止运动')
                     self._dispatch(action, payload)
+            except (Preempted, power.ResetSupplyError, ReadyPrecisionError, ResetIncomplete, ResetDeadline) as exc:
+                if self.arm and self.arm.torque_touched and not self.arm.enabled:
+                    self._fault(exc)
+                else:
+                    self._set(error=f"{type(exc).__name__}: {exc}")
+                    self._pause_or_fault(str(exc))
             except MotionPaused as exc:
-                try:
-                    self._hold(str(exc))
-                except Exception as hold_error:
-                    self._set(error=f'保持失败：{hold_error}', motion_state='failed')
-                    try:
-                        self._stop()
-                    except Exception as release_error:
-                        self._event(f'扭矩关闭未确认：{release_error}')
+                if self.arm and self.arm.torque_touched and not self.arm.enabled:
+                    self._fault(exc)
+                else:
+                    self._pause_or_fault(str(exc))
             except Exception as exc:
-                cancelled = isinstance(exc, MotionCancelled)
-                self._set(error=None if cancelled else f'{type(exc).__name__}: {exc}', homed=False,
-                          motion_state='stopped' if cancelled else 'failed')
-                self.homed = False
-                self._event(f'操作停止：{type(exc).__name__}: {exc}')
-                try:
-                    self._stop()
-                except Exception as release_error:
-                    self._event(f'扭矩关闭未确认：{release_error}；请切断舵机电源')
+                if not isinstance(exc, MotionCancelled) or not self.stop_event.is_set():
+                    self._fault(exc)
             finally:
-                # A stop may have arrived while an operation was finishing.
-                if action != 'stop' and self.stop_event.is_set():
-                    try:
-                        self._stop()
-                    except Exception as exc:
-                        self._set(error=f'关闭扭矩失败：{exc}')
+                # Explicit release has a dedicated queued stop, never retry it here.
                 if self.pause_event.is_set() and not self.stop_event.is_set():
-                    try:
-                        if self.arm and self.arm.enabled:
-                            self._hold('已暂停运动；保持扭矩')
-                        else:
-                            self.pause_event.clear()
-                    except Exception as exc:
-                        self._set(error=f'暂停失败：{exc}')
-                        self._stop()
+                    self._pause_or_fault("已暂停运动，保持最后目标")
                 if action in ('cartesian_start', 'cartesian_step', 'cartesian_execute'):
                     with self.lock:
                         self.stream = None
@@ -390,6 +508,10 @@ class ArmDeskService:
                         self.state['busy'] = True
                     else:
                         self.state['busy'] = False
+                if action == "confirm_hold":
+                    payload[0].set()
+                self._lease = None
+                self._operator_release = False
                 self.queue.task_done()
 
     def _dispatch(self, action, payload):
@@ -399,8 +521,11 @@ class ArmDeskService:
             kind, port, baudrate = payload['backend'], payload['port'].strip(), payload['baudrate']
             backend = self.backend_factory(kind, port, baudrate)
             try:
-                arm = ArmController(InterruptibleBackend(backend, self.stop_event), self.calibration,
-                                    tolerance=15, timeout=8, motion='direct', allow_wide_range=True)
+                if self.ownership and hasattr(type(backend), "bind_fence"):
+                    backend.bind_fence(self._wire_send)
+                    self._serial_fenced = True
+                arm = ArmController(InterruptibleBackend(backend, self.stop_event, self._packet), self.calibration,
+                                    tolerance=15, timeout=8, motion='direct', allow_wide_range=True, retain_on_fault=True)
                 arm.motion_guard = self._motion_guard
                 arm.inspect()
                 self.backend, self.arm = backend, arm
@@ -418,11 +543,44 @@ class ArmDeskService:
             if self.backend is not None:
                 self.backend.close()
             self.backend = self.arm = None
-            self._set(connected=False, positions=None, joints=[], torque_on=False, homed=False, control_enabled=False, targets=None)
+            self._set(connected=False, faulted=False, positions=None, joints=[], torque_on=False, homed=False, control_enabled=False, targets=None)
             self._cart_set(actual=None, command_mm=None, requested_mm=None, feedback_at=None)
             self._event('已断开串口，扭矩关闭')
         elif action == 'pause':
             self._hold('已暂停运动；保持扭矩')
+        elif action.startswith("robot_"):
+            from . import primitives
+            self._refresh()
+            start = self.arm.positions()
+            self.arm._check_pose(start)
+            try:
+                if action == "robot_goto":
+                    plan, velocity, ik, attitude = primitives.plan_goto(self, payload, start)
+                elif action == "robot_home":
+                    anchor = primitives.ready_anchor(self)
+                else:
+                    goals, raw = primitives.gripper(self, payload)
+            except (ValueError, OSError, KeyError, TypeError, OverflowError) as exc:
+                self._set(error=str(exc))
+                raise MotionPaused(str(exc)) from exc
+            if action == "robot_goto":
+                start[6] = self.arm.backend.last_goals[6]
+                self._execute_cartesian(plan, start, velocity, ik=ik)
+                self.attitude = (self._lease, attitude)
+            elif action == "robot_home":
+                primitives.home(self, anchor)
+            else:
+                while goals[6] != raw:
+                    self._motion_guard()
+                    self.arm._check_pose(self.arm.positions())
+                    goals[6] += max(-5, min(5, raw-goals[6]))
+                    self.arm.backend.sync_positions(dict(goals))
+                    self.arm._verify_goals(goals)
+                    self._set(targets=dict(goals))
+                    self.pause_event.wait(PERIOD)
+                self._wait_jog(6, raw)
+                self._refresh()
+                self._set(motion_state="reached")
         elif action == 'cartesian_preview':
             self._refresh()
             start = self.arm.positions()
@@ -435,13 +593,13 @@ class ArmDeskService:
                 return
             summary = self.cartesian.summary(plan, start, payload['speed'])
             identifier = secrets.token_hex(16)
-            self.preview = dict(id=identifier, plan=plan, start=start, speed=payload['speed'],
+            self.preview = dict(id=identifier, lease=self._lease, plan=plan, start=start, speed=payload['speed'],
                                 expires=time.monotonic() + 30)
             self._cart_set(preview=dict(summary, id=identifier, expires_at=time.time() + 30))
             self._event(summary['message'])
         elif action == 'cartesian_execute':
             preview = self.preview
-            if not preview or preview['id'] != payload['preview_id'] or time.monotonic() >= preview['expires']:
+            if not preview or preview['lease'] != self._lease or preview['id'] != payload['preview_id'] or time.monotonic() >= preview['expires']:
                 raise MotionPaused('预览已过期，请重新预览')
             self._refresh()
             start = self.arm.positions()
@@ -561,8 +719,11 @@ class ArmDeskService:
         self._refresh()
         raw = self.arm.positions()
         self.arm._check_pose(raw)
-        goals = {c.id: max(c.range_min, min(c.range_max, raw[c.id])) for c in self.calibration.values()}
-        self.arm.backend.sync_positions(goals)
+        # A moving servo may lag behind the last compensated command.
+        # HOLD verifies that command without issuing another packet.
+        goals = self.arm.backend.last_goals
+        if goals is None or set(goals) != set(range(1, 7)):
+            raise RuntimeError("缺少六轴目标记录，无法确认保持")
         self.arm._verify_goals(goals)
         self._set(targets=goals, motion_state='paused', homed=False)
         self._cart_set(command_mm=self.cartesian.pose(goals)['xyz_mm'], requested_mm=None,
@@ -650,12 +811,13 @@ class ArmDeskService:
                 last_telemetry = time.monotonic()
             self.pause_event.wait(max(0, PERIOD - (time.monotonic() - tick)))
 
-    def _execute_cartesian(self, plan, start, velocity):
+    def _execute_cartesian(self, plan, start, velocity, *, ik=None):
         self._motion_guard()
         q = self.cartesian.angles(start)
         previous = dict(start)
-        self._cart_set(requested_mm=(plan.requested_target * 1000).tolist(), notice='正在执行直线；末端朝向可能变化')
-        self._event('完整路径预检通过，正在执行末端直线')
+        self._cart_set(requested_mm=(plan.requested_target * 1000).tolist(),
+                       notice='执行五轴位姿轨迹' if ik else '正在执行直线；末端朝向可能变化')
+        self._event('完整路径预检通过，正在执行末端轨迹')
         for index, waypoint in enumerate(plan.waypoints):
             tick = time.monotonic()
             self._cart_feedback(q)
@@ -671,22 +833,41 @@ class ArmDeskService:
         deadline = time.monotonic() + self.arm.timeout
         last_trim = time.monotonic()
         sent, stable, trims = previous, 0, 0
+        recent_raw = []
+        trims_exhausted = False
+        outcome = "reached"
         while True:
             raw = self._cart_feedback(q)
-            actual_mm = np.array(self.cartesian.pose(raw)['xyz_mm'])
+            actual_mm = (ik.pose(self.cartesian.angles(raw))[:3] if ik else
+                         np.array(self.cartesian.pose(raw)['xyz_mm']))
             error_mm = float(np.linalg.norm(actual_mm - plan.requested_target * 1000))
+            max_joint_err = max(abs(raw[s] - previous[s]) for s in range(1, 6))
+            recent_raw.append([raw[s] for s in range(1, 6)])
+            if len(recent_raw) > 4:
+                recent_raw.pop(0)
+            settled = (len(recent_raw) >= 4
+                       and max(max(col) - min(col) for col in zip(*recent_raw)) <= 1)
+            coarse_ok = max_joint_err <= 15 and error_mm <= 10.0
             self._cart_set(tracking_error_mm=error_mm)
             if self.endpoint_trim:
                 self._cart_set(last_endpoint=dict(
                     target_mm=(plan.requested_target * 1000).tolist(), measured_mm=actual_mm.tolist(),
-                    error_mm=error_mm, nominal_counts=previous, sent_counts=sent, trims=trims))
-            arrived = max(abs(raw[s] - previous[s]) for s in range(1, 6)) <= 4 and error_mm <= 3
+                    error_mm=error_mm, max_joint_err_counts=max_joint_err,
+                    nominal_counts=previous, sent_counts=sent, trims=trims, outcome=outcome))
+            arrived = max_joint_err <= 4 and error_mm <= 3
             stable = stable + 1 if arrived else 0
             if arrived and (not self.endpoint_trim or stable >= 3):
+                outcome = "reached"
+                break
+            if self.endpoint_trim and trims_exhausted and settled and coarse_ok:
+                outcome = "settled"
                 break
             if time.monotonic() >= deadline:
+                if self.endpoint_trim and settled and coarse_ok:
+                    outcome = "settled"
+                    break
                 raise MotionPaused('末端未在时限内到位；已暂停并保持，目标不再累积')
-            if self.endpoint_trim and not arrived and trims < 5 and time.monotonic()-last_trim >= .35:
+            if self.endpoint_trim and not arrived and trims < 8 and time.monotonic() - last_trim >= .35:
                 corrected = self.endpoint_trim(self.calibration, previous, sent, raw)
                 if corrected != sent:
                     self._motion_guard()
@@ -694,16 +875,27 @@ class ArmDeskService:
                     self.arm._verify_goals(corrected)
                     self._set(targets=corrected)
                     sent = corrected
-                trims += 1
+                    trims += 1
+                    if trims >= 8:
+                        trims_exhausted = True
+                else:
+                    trims_exhausted = True
                 last_trim = time.monotonic()
             self.pause_event.wait(PERIOD)
         self._refresh()
         if self.endpoint_trim:
             self._cart_set(command_mm=(plan.requested_target * 1000).tolist(),
-                           tracking_error_mm=error_mm, endpoint_trims=trims)
-        self._set(motion_state='reached')
-        self._cart_set(notice='末端已到位；扭矩保持')
-        self._event('末端已到位；扭矩保持')
+                           tracking_error_mm=error_mm, endpoint_trims=trims,
+                           last_endpoint=dict(
+                               target_mm=(plan.requested_target * 1000).tolist(),
+                               measured_mm=actual_mm.tolist(), error_mm=error_mm,
+                               max_joint_err_counts=max_joint_err,
+                               nominal_counts=previous, sent_counts=sent,
+                               trims=trims, outcome=outcome))
+        self._set(motion_state=outcome)
+        notice = '末端已到位；扭矩保持' if outcome == 'reached' else f'末端已停稳（残差 {error_mm:.1f} mm）；扭矩保持'
+        self._cart_set(notice=notice)
+        self._event(notice)
 
     def _wait_jog(self, sid, target):
         # A 5-count jog needs tighter arrival confirmation for the moved axis;
@@ -772,10 +964,14 @@ class ArmDeskService:
             positions[sid] = raw
             joints.append({'id': sid, 'name': name, 'raw': raw,
                            'ratio': self.calibration[name].ratio(raw),
+                           'goal_raw': self.backend.read(sid, 'Goal_Position'),
+                           'load': self.backend.read(sid, 'Present_Load') if self.ownership else None,
                            'voltage': self.backend.read(sid, 'Present_Voltage')/10,
                            'temperature': self.backend.read(sid, 'Present_Temperature'),
                            'status': self.backend.read(sid, 'Status'),
                            'torque': self.backend.read(sid, 'Torque_Enable')})
+        if self.ownership and self.arm and self.arm.enabled:
+            self.arm._check_pose(positions)
         self._set(positions=positions, joints=joints,
                   torque_on=any(j['torque'] for j in joints))
         try:
@@ -808,7 +1004,7 @@ class ArmDeskService:
             for sid in range(1, 7):
                 try:
                     if self.backend.read(sid, 'Torque_Enable'):
-                        self.backend.write(sid, 'Torque_Enable', 0)
+                        self.arm.backend.write(sid, 'Torque_Enable', 0)
                 except Exception as exc:
                     failures.append(f'ID {sid}: {exc}')
         self.homed = False
@@ -820,43 +1016,56 @@ class ArmDeskService:
             if self.state['torque_on']:
                 raise RuntimeError('扭矩回读仍开启')
 
+    def _fault(self, exc):
+        """Latch a fault without further device writes or automatic retries."""
+        if self.ownership:
+            self.ownership.fault()
+        self.homed = False
+        self.pause_event.clear()
+        with self.lock:
+            self.stream = self.preview = None
+            self.state.update(faulted=True, control_enabled=False, homed=False,
+                              motion_state="failed", error=f"{type(exc).__name__}: {exc}")
+            if self.arm and self.arm.torque_touched:
+                # Until explicit release is verified, assume torque may be on.
+                self.state["torque_on"] = True
+        self._cart_set(stream_active=False, preview=None)
+        self._event(f"会话已锁定，停止发令，托稳后显式释放：{exc}")
+
+    def _pause_or_fault(self, message):
+        try:
+            self._hold(message)
+        except Exception as exc:
+            self._fault(exc)
+
     def _watchdog_loop(self):
-        while not self.shutdown_event.wait(.5):
+        while not self.shutdown_event.wait(.1):
+            if self.ownership:
+                self.ownership.expire()
+                continue
             with self.lock:
                 stale = time.monotonic() - self.last_client_seen > self.watchdog_seconds
-                must_stop = self.state['torque_on'] and stale and not self.state['stopping']
-                if must_stop:
-                    self.state['stopping'] = True
-                    self.state['status'] = '浏览器失去连接，正在关闭扭矩…'
-            if must_stop:
-                self.stop_event.set()
-                self.queue.put(('stop', {}))
+                pause = (stale and self.state["control_enabled"]
+                         and self.state["motion_state"] != "paused"
+                         and not self.state["stopping"])
+            if pause:
+                self.submit("pause")
 
     def _idle(self):
-        if self.backend is None:
-            return
-        with self.lock:
-            idle_for = time.monotonic() - self.last_client_seen
-        if self.arm and self.arm.enabled and idle_for > self.watchdog_seconds:
-            try:
-                self._stop()
-                self._event('浏览器失去连接，已自动关闭扭矩')
-            except Exception as exc:
-                self._set(error=f'自动关闭扭矩失败：{exc}')
+        if self.backend is None or self.state["faulted"]:
             return
         try:
-            self._refresh()
+            if self.ownership and self.pause_event.is_set() and not self.stop_event.is_set():
+                self._hold("控制租约已中止，保持最后目标")
+            else:
+                self._refresh()
         except Exception as exc:
-            self._set(error=f'反馈读取失败：{exc}', motion_state='failed', control_enabled=False)
-            try:
-                self._stop()
-            except Exception:
-                pass
+            self._fault(exc)
 
     def close(self):
         self.stop_event.set()
         self.shutdown_event.set()
-        self.queue.put(('stop', {}))
+        self.queue.put(('shutdown' if self.ownership else 'stop', {}, None))
         self.worker.join(timeout=10)
         self.watchdog.join(timeout=2)
         # If a backend call is unresponsive, never race a second serial owner.

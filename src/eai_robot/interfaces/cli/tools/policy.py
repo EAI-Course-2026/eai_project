@@ -160,7 +160,8 @@ def record_demo(args):
     from eai_robot.policies.execution.runner import HardwareOwner
     from eai_robot.data.recording import Journal
     from eai_robot.policies.execution.safety import Budgets
-    from eai_robot.skills.teleoperation.teleoperation import KeyboardJog, record_demonstration
+    from eai_robot.interfaces.input.jog import KeyboardJog
+    from eai_robot.data.collection.demonstration import record_demonstration
     if not args.enable_motion or args.acknowledge != "OPERATOR_DEMONSTRATION_WITH_STOP":
         raise ValueError("Collection requires --enable-motion and --acknowledge OPERATOR_DEMONSTRATION_WITH_STOP")
     manifest = Manifest.load(args.manifest)

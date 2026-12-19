@@ -14,12 +14,13 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from eai_robot.skills.collection import demos
-from eai_robot.skills.collection import demo_collection
+from eai_robot.interfaces.cli import demos
+from eai_robot.data.collection import sessions
+from eai_robot.data.collection import demo_collection
 from eai_robot.calibration.servo.results import DEFAULT_FEEDBACK_SLACK
 from eai_robot.core.contracts import JOINTS, KEYS, Manifest
 from eai_robot.data.recording import Journal, validate_episode
-from eai_robot.skills.teleoperation.leader_follower import GripperFollow, follow, leader_state, passive_state
+from eai_robot.control.teleoperation.leader_follower import GripperFollow, follow, leader_state, passive_state
 from eai_robot.policies.execution.runner import HardwareOwner
 from eai_robot.policies.execution.safety import Budgets
 from eai_robot.core.observations import Observation
@@ -169,7 +170,7 @@ class ABTeleoperationTests(unittest.TestCase):
             self.assertEqual({c["scene"]["target_zone"] for c in cards[group]}, {"近左", "中间"})
         self.assertEqual(Counter(c["scene"]["difficulty"] for c in cards["B"]),
                          {"spaced": 20, "green_distractor": 20, "near_distractor": 10})
-        for split in demos.SPLITS:
+        for split in sessions.SPLITS:
             paired = list(demo_collection.cards("B", split))
             for first, second in zip(paired[::2], paired[1::2], strict=True):
                 self.assertEqual(first["scene_id"], second["scene_id"])
@@ -194,21 +195,21 @@ class ABTeleoperationTests(unittest.TestCase):
             demo_collection.print_card(cards[0], 50)
         self.assertIn("机械臂正前方", prompt.getvalue())
 
-        for role in demos.SPLITS:
+        for role in sessions.SPLITS:
             (self.session / "episodes" / role).mkdir(parents=True)
         for card, outcome in ((cards[0], "success"), (cards[25], "unlabeled")):
             path = self.session / "episodes/train" / card["slot"]
             path.mkdir()
-            demos.write_json(path / "collection.json", card)
-            demos.write_json(path / "episode.json", {"outcome": outcome})
-        saved, total, pending, upcoming = demos.collection_progress(self.session, "A", "train")
+            sessions.write_json(path / "collection.json", card)
+            sessions.write_json(path / "episode.json", {"outcome": outcome})
+        saved, total, pending, upcoming = sessions.collection_progress(self.session, "A", "train")
         self.assertEqual((saved, total, pending, upcoming["slot"]), (1, 50, [], "A-03"))
         for card in cards[1:25]:
             path = self.session / "episodes/train" / card["slot"]
             path.mkdir()
-            demos.write_json(path / "collection.json", card)
-            demos.write_json(path / "episode.json", {"outcome": "success"})
-        self.assertEqual(demos.collection_progress(self.session, "A", "train"), (25, 50, ["A-02"], None))
+            sessions.write_json(path / "collection.json", card)
+            sessions.write_json(path / "episode.json", {"outcome": "success"})
+        self.assertEqual(sessions.collection_progress(self.session, "A", "train"), (25, 50, ["A-02"], None))
 
     def test_collection_a_holdout_uses_two_distinct_scenes_per_stratum(self):
         from collections import Counter
@@ -217,9 +218,9 @@ class ABTeleoperationTests(unittest.TestCase):
         for card in demo_collection.cards("A", "train"):
             path = self.base / card["slot"]
             path.mkdir()
-            demos.write_json(path / "collection.json", card)
+            sessions.write_json(path / "collection.json", card)
             selected.append(("train", path, card["scene_id"]))
-        partition = demos.hold_out_a(selected, 2)
+        partition = sessions.hold_out_a(selected, 2)
         self.assertEqual([role for role, _, _ in partition], ["train"] * 42 + ["evaluation"] * 8)
         self.assertEqual(len({scene for _, _, scene in partition}), 50)
         held_out = [demo_collection.read_collection(path)["scene"] for _, path, _ in partition[42:]]
@@ -238,13 +239,13 @@ class ABTeleoperationTests(unittest.TestCase):
                 continue
             path = self.base / card["slot"]
             path.mkdir()
-            demos.write_json(path / "collection.json", card)
+            sessions.write_json(path / "collection.json", card)
             selected.append(("train", path, card["scene_id"]))
-        partition = demos.hold_out_a(selected, 1)
+        partition = sessions.hold_out_a(selected, 1)
         self.assertEqual(Counter(role for role, _, _ in partition), {"train": 13, "evaluation": 3})
         partial = [row for row in selected if demo_collection.read_collection(row[1])["slot"] != "A-04"]
         with self.assertRaisesRegex(ValueError, "须保留训练和评估样本"):
-            demos.hold_out_a(partial, 1)
+            sessions.hold_out_a(partial, 1)
 
     def test_reset_after_stop_exports_all_task_frames(self):
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -268,7 +269,7 @@ class ABTeleoperationTests(unittest.TestCase):
                 self.clock.now += 1 / 15
 
         with patch.object(demos, "follow", side_effect=simulated_follow), redirect_stdout(io.StringIO()):
-            for role in demos.SPLITS:
+            for role in sessions.SPLITS:
                 card = dict(next(demo_collection.cards("A", role)),task_only=True)
                 keys = iter((None, None, None, None, None, None, None, "s"))
                 recorded = demos.capture_episode(
@@ -306,7 +307,7 @@ class ABTeleoperationTests(unittest.TestCase):
                 self.clock.now += 1 / 15
 
         with patch.object(demos, "follow", side_effect=simulated_follow), redirect_stdout(io.StringIO()):
-            for role in demos.SPLITS:
+            for role in sessions.SPLITS:
                 card = next(demo_collection.cards("D-cup", role))
                 keys = iter((None, None, "n", None, "n", None, "m", None))
                 recorded = demos.capture_episode(
@@ -317,7 +318,7 @@ class ABTeleoperationTests(unittest.TestCase):
                 annotation = demo_collection.read_collection(recorded.directory)["annotation"]
                 self.assertEqual(annotation["stage_starts"], [0, 2, 4])
                 self.assertEqual(annotation["task_end_frame_exclusive"], 6)
-                self.assertEqual(demos.collection_progress(self.session, "D-cup", role)[0], 1)
+                self.assertEqual(sessions.collection_progress(self.session, "D-cup", role)[0], 1)
             cli = ["--session", str(self.session)]
             self.assertEqual(demos.main(["annotate", recorded.directory.name, *cli, "--stage-starts", "0", "2", "4",
                                          "--task-end", "6", "--recovery", "1:2:regrasp", "--pen-angle-deg", "-35"]), 0)
@@ -331,7 +332,7 @@ class ABTeleoperationTests(unittest.TestCase):
             "timestamp", "frame_index", "episode_index", "index", "task_index",
         }
         for profile in ("task", "fineart"):
-            info = demos.read_json(self.session / profile / "meta/info.json")
+            info = sessions.read_json(self.session / profile / "meta/info.json")
             self.assertEqual(info["codebase_version"], "v3.0")
             self.assertEqual((info["fps"], info["robot_type"]), (15, "scs215_so101_follower"))
             extra = {"language_persistent", "language_events"} if profile == "fineart" else set()
@@ -489,7 +490,7 @@ class ABTeleoperationTests(unittest.TestCase):
             device.robot.enable_motion.assert_not_called()
 
     def test_first_tick_keeps_hold_then_relative_motion(self):
-        from eai_robot.skills.teleoperation.leader_follower import HeldAlignment
+        from eai_robot.control.teleoperation.leader_follower import HeldAlignment
         a = np.array([1.1,-.88,1.04,3.26,0.,10.])
         b = self.follower.feedback()
         held = b.copy()
@@ -734,7 +735,7 @@ class ABTeleoperationTests(unittest.TestCase):
 
     def test_discard_then_keep_in_same_session_and_hold_until_release(self):
         for bucket in ("episodes", "discarded"):
-            for split in demos.SPLITS:
+            for split in sessions.SPLITS:
                 (self.session / bucket / split).mkdir(parents=True)
         follower = Mock()
         follower.observe.side_effect = self.follower.observe
@@ -769,11 +770,11 @@ class ABTeleoperationTests(unittest.TestCase):
         follower.robot.enable_motion.assert_called_once()
         self.leader.robot.enable_motion.assert_not_called()
         outcomes = sorted(
-            demos.read_json(path / "episode.json")["outcome"]
-            for _, path in demos.episodes(self.session, "episodes")
+            sessions.read_json(path / "episode.json")["outcome"]
+            for _, path in sessions.episodes(self.session, "episodes")
         )
         self.assertEqual(outcomes, ["success", "unlabeled"])
-        self.assertEqual(len(list(demos.episodes(self.session, "discarded"))), 1)
+        self.assertEqual(len(list(sessions.episodes(self.session, "discarded"))), 1)
         terminal = output.getvalue()
         self.assertIn("已录制 1 条 · 已放弃 0 条 · 已保存 0 条 · 待处理 1 条", terminal)
         self.assertIn("已录制 1 条 · 已放弃 1 条 · 已保存 0 条 · 待处理 0 条", terminal)
@@ -784,7 +785,7 @@ class ABTeleoperationTests(unittest.TestCase):
         self.assertIn("按 x 释放扭矩", terminal)
 
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            selected, problems = demos.check(self.session, self.manifest)
+            selected, problems = sessions.check(self.session, self.manifest)
         self.assertEqual(len(selected), 1)
         self.assertEqual(len(problems), 1)
         self.assertIn(gap_detail, problems[0])

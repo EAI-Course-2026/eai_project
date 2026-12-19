@@ -26,6 +26,7 @@ from lerobot_robot_scs215 import (
     SCS215SO101FollowerConfig,
 )
 from lerobot_robot_scs215.safety import JOINTS, feedback_in_range
+from eai_robot.runtime.execution import power
 from eai_robot.calibration.servo.results import load
 from eai_robot.hardware.robots.so101 import DEFAULT_CALIBRATION, SO101Follower, SO101MotorsBus
 from eai_robot.interfaces.input import keyboard as keyboard_controller
@@ -101,8 +102,7 @@ class PluginTests(unittest.TestCase):
         self.operator_terminal()
         hardware = SimulatedArm()
         hardware.voltage = 74
-        with hardware.active(), patch("builtins.input", return_value="START KEYBOARD CONTROL"), \
-             redirect_stdout(io.StringIO()), self.assertRaises(keyboard_controller.pair_ready.ResetPowerFault):
+        with hardware.active(), redirect_stdout(io.StringIO()), self.assertRaises(power.ResetPowerFault):
             keyboard_controller.run_controller(self.keyboard_args())
         self.assertEqual(hardware.writes, [])
 
@@ -124,8 +124,7 @@ class PluginTests(unittest.TestCase):
                     return set()
                 def confirm(delay=None):
                     return b"y" if delay is None else None
-                phrase = "START B RESET" if standalone else "START KEYBOARD CONTROL"
-                with hardware.active(), patch("builtins.input", return_value=phrase), \
+                with hardware.active(), \
                      patch.object(keyboard_controller, "keyboard", Mock()), \
                      patch.object(keyboard_controller, "KeyboardState", return_value=state), \
                      patch.object(state, "snapshot", side_effect=stop), \
@@ -180,7 +179,6 @@ class PluginTests(unittest.TestCase):
             patch.object(state, "snapshot", side_effect=press_then_release),
             patch.object(keyboard_controller, "KeyboardState", return_value=state),
             patch.object(keyboard_controller, "keyboard", Mock()),
-            patch("builtins.input", return_value="START KEYBOARD CONTROL"),
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(
@@ -220,18 +218,13 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(len(idle), 3)
         self.assertTrue(all(not row["sent"] and not row["keys"] for row in idle))
 
-    def test_keyboard_rechecks_feedback_tolerance_after_confirmation(self):
+    def test_keyboard_rejects_out_of_tolerance_start_feedback(self):
         self.operator_terminal()
         hardware = SimulatedArm()
         elbow_endpoint = hardware.calibration["elbow_flex"].range_max
-        hardware.positions["elbow_flex"] = elbow_endpoint + 5
+        hardware.positions["elbow_flex"] = elbow_endpoint + 6
 
-        def confirm(_prompt):
-            hardware.positions["elbow_flex"] = elbow_endpoint + 6
-            return "START KEYBOARD CONTROL"
-
-        with hardware.active(), patch("builtins.input", side_effect=confirm), \
-             redirect_stdout(io.StringIO()):
+        with hardware.active(), redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "exceeds calibration tolerance.*elbow_flex=778"):
                 keyboard_controller.run_controller(self.keyboard_args())
         self.assertEqual(hardware.writes, [])
@@ -257,7 +250,6 @@ class PluginTests(unittest.TestCase):
             patch.object(state, "snapshot", side_effect=press_open),
             patch.object(keyboard_controller, "KeyboardState", return_value=state),
             patch.object(keyboard_controller, "keyboard", Mock()),
-            patch("builtins.input", side_effect=["START KEYBOARD CONTROL", ""]),
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(keyboard_controller.run_controller(args), 0)
@@ -302,7 +294,6 @@ class PluginTests(unittest.TestCase):
             patch.object(state, "snapshot", side_effect=next_keys),
             patch.object(keyboard_controller, "KeyboardState", return_value=state),
             patch.object(keyboard_controller, "keyboard", Mock()),
-            patch("builtins.input", side_effect=["START KEYBOARD CONTROL", ""]),
             redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(keyboard_controller.run_controller(args, trace), 0)
@@ -362,9 +353,6 @@ assert not robot.is_connected
         )
 
     def test_built_and_direct_bus_share_the_plugin_classes(self):
-        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus as DirectBus
-
-        self.assertIs(DirectBus, SCS215MotorsBus)
         self.assertIs(SO101MotorsBus, SCS215MotorsBus)
         self.assertIs(SO101Follower, SCS215SO101Follower)
         from eai_robot.calibration.servo import results as native
@@ -381,7 +369,7 @@ assert not robot.is_connected
         bus = Mock(is_connected=False)
         bus.connect.side_effect = OSError("device unavailable")
         with patch(
-            "eai_robot.hardware.drivers.lerobot_scs215.SCS215MotorsBus", return_value=bus
+            "lerobot_robot_scs215.bus.SCS215MotorsBus", return_value=bus
         ) as factory:
             with self.assertRaisesRegex(OSError, "device unavailable"):
                 LeRobotBackend("FAKE", 500_000)

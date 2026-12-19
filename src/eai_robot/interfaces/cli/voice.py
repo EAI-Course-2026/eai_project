@@ -27,8 +27,8 @@ from pathlib import Path
 from eai_robot.calibration.servo.results import JOINTS, load as load_calibration
 from eai_robot.control.planning.poses import POSES_PATH, load_poses
 from eai_robot.hardware.robots.so101 import DEFAULT_CALIBRATION, default_port
-from eai_robot.skills.teleoperation import intent as intent_module
-from eai_robot.skills.teleoperation.dispatcher import Dispatcher
+from eai_robot.interfaces.input import intent as intent_module
+from eai_robot.interfaces.input.dispatcher import Dispatcher
 
 CONFIRM_PHRASE = "START VOICE CONTROL"
 
