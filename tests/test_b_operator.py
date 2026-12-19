@@ -6,7 +6,8 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from eai_robot.interfaces.input import keyboard, reset
-from eai_robot.skills.ready import pair_ready as pair
+from eai_robot.runtime.execution import power
+from eai_robot.control.reset import pair_ready as pair
 
 
 class OperatorTests(TestCase):
@@ -23,19 +24,19 @@ class OperatorTests(TestCase):
             factory.assert_called_once_with(self.owner, self.args.anchor, compensate=True)
             return result, factory.return_value.reset
 
-    def test_no_scene_confirmation_no_motion(self):
-        result, run = self.menu([b"n"], [])
-        self.assertFalse(result)
-        run.assert_not_called()
+    def test_explicit_reset_needs_no_second_key(self):
+        result, run = self.menu([], [None])
+        self.assertTrue(result)
+        run.assert_called_once()
 
-    def test_undervoltage_requires_h_and_new_confirmation(self):
-        result, run = self.menu([b"y", b"h", b"y"], [pair.ResetSupplyError(), None])
+    def test_undervoltage_requires_h(self):
+        result, run = self.menu([b"h"], [power.ResetSupplyError(), None])
         self.assertTrue(result)
         self.assertEqual(run.call_count, 2)
         self.assertNotEqual(*(call.kwargs["trace"] for call in run.call_args_list))
 
     def test_fault_does_not_offer_retry(self):
-        for fault in (pair.ResetPowerFault, ConnectionError, pair.ResetCancelled):
+        for fault in (power.ResetPowerFault, ConnectionError, pair.ResetCancelled):
             with self.assertRaises(fault):
                 self.menu([b"y"], [fault()])
 

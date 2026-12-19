@@ -274,14 +274,15 @@ def sample(args):
 
 
 def prepare_hardware(args):
-    from eai_robot.skills.collection import demos
+    from eai_robot.config import load_config
+    from eai_robot.runtime.pair_config import arm_config, follower_cameras
 
     manifest = Manifest.load(args.manifest)
-    settings = demos.load_config()
+    settings = load_config()
     teleop = settings.get("teleop", {})
-    follower = demos.arm_config(settings, teleop.get("follower", "arm_02"))
+    follower = arm_config(settings, teleop.get("follower", "arm_02"))
     manifest.require_robot_semantics(follower["calibration"])
-    follower["cameras"] = demos.follower_cameras(teleop, require_dual=True)
+    follower["cameras"] = follower_cameras(teleop, require_dual=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if args.output.exists():
         if read_json(args.output) != follower:

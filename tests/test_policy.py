@@ -416,7 +416,7 @@ class RecordingTests(unittest.TestCase):
                 export_dataset(episodes, manifest, root=directory / "bad", repo_id="local/policy_test", split_file=split)
 
     def test_operator_collection_records_actual_send_and_stop(self):
-        from eai_robot.skills.teleoperation.teleoperation import record_demonstration
+        from eai_robot.data.collection.demonstration import record_demonstration
         manifest = fixture()
         clock = FakeClock()
 

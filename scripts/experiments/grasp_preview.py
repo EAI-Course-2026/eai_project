@@ -4,7 +4,7 @@ import numpy as np
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.experiments.mat_scan import BASE, read, ruler, corrected
+from scripts.experiments.mat_scan import BASE, GRID_HALF_MM, read, ruler, corrected
 
 
 def preview(model, obj, block, height, gap, yaw, face, margin=3., lift=4.):
@@ -18,8 +18,9 @@ def preview(model, obj, block, height, gap, yaw, face, margin=3., lift=4.):
     theta=np.deg2rad(yaw)
     axis=np.array([np.cos(theta),np.sin(theta)])
     tip=obj-axis*(block/2+margin+face)
-    if np.max(abs(tip))>20:
-        raise ValueError("固定指尖落在 40×40 mm 验证范围外")
+    limit = GRID_HALF_MM + 10
+    if np.max(abs(tip))>limit:
+        raise ValueError(f"固定指尖落在 ±{limit:.0f} mm 验证范围外")
     touch=float(np.r_[1,tip]@model["z"])
     return dict(tip_xy_mm=tip.tolist(),command_xy_mm=corrected(tip,model).tolist(),
                 estimated_touch_z_mm=touch,grasp_z_mm=touch+lift,approach_z_mm=touch+lift+40,

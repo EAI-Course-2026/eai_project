@@ -277,7 +277,7 @@ document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',(
 $('save-cal-btn').addEventListener('click',()=>action('save_calibration'));
 $('teach-btn').addEventListener('click',()=>action('teach_home'));
 window.addEventListener('pagehide',()=>{
-  if(current?.torque_on) fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-Arm-Desk':'1'},body:JSON.stringify({action:'stop',payload:{}})}).catch(()=>{});
+  if(current?.torque_on) fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-Arm-Desk':'1'},body:JSON.stringify({action:'pause',payload:{}})}).catch(()=>{});
 });
 document.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>{
   cancelDirection(true);keyboardArmed=false;updateKeyboard();

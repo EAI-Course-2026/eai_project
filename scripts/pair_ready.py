@@ -4,8 +4,10 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from eai_robot.skills.collection.demos import configured_pair, require_serial_pair, load_config, ROOT
-from eai_robot.skills.ready.pair_ready import capture, inspect, reference, offset, JOINTS
+from eai_robot.runtime.pair_config import configured_pair, require_serial_pair
+from eai_robot.config import load_config, ROOT
+from eai_robot.policies.execution.runner import HardwareOwner
+from eai_robot.calibration.servo.anchors import capture, inspect, reference, offset, JOINTS
 
 
 def main():
@@ -22,7 +24,7 @@ def main():
     path = args.file
     if args.capture:
         require_serial_pair(follower, leader)
-        path = capture(settings, arms, ROOT/"local/ready/captures")
+        path = capture(settings, arms, ROOT/"local/ready/captures", owner_factory=HardwareOwner)
     r = inspect(path, settings, arms)
     print(*JOINTS)
     for k, v in r.items():

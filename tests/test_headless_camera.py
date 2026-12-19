@@ -57,7 +57,7 @@ class HeadlessCameraTest(unittest.TestCase):
                  patch.object(aruco_preview,'ArucoMarkerDetector') as detector, \
                  patch.object(aruco_preview.cv2,'VideoCapture',return_value=camera), \
                  patch.object(aruco_preview.cv2,'imshow') as opencv_show, \
-                 patch('eai_robot.skills.visual_servo.ball.PreviewWindow') as preview:
+                 patch('eai_robot.interfaces.cli.visual_servo.ball.PreviewWindow') as preview:
                 detector.return_value.detect.return_value=None
                 with self.assertRaisesRegex(RuntimeError,'stopped'):
                     aruco_preview.main()

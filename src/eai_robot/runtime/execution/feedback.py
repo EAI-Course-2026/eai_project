@@ -1,6 +1,7 @@
 """Shared feedback checks for the LeRobot execution path; no device ownership."""
 from __future__ import annotations
 import time
+from eai_robot.core.contracts import JOINTS
 from typing import TYPE_CHECKING
 import numpy as np
 from eai_robot.calibration.servo.results import feedback_in_range
@@ -81,3 +82,27 @@ def wait_for_waypoint(
         if time.monotonic() >= deadline:
             raise TimeoutError(f"Waypoint timeout; maximum joint error is {error:.2f} degrees")
         time.sleep(0.05)
+
+
+def read_raw(owner, *, powered=False):
+    owner._thread()
+    bus = owner.robot.bus
+    raw = []
+    for name in JOINTS:
+        if bus.read("Torque_Enable", name, normalize=False) != int(powered):
+            raise RuntimeError(f"{name} 扭矩状态异常")
+        if bus.read("Status", name, normalize=False):
+            raise RuntimeError(f"{name} 报警")
+        raw.append(bus.read("Present_Position", name, normalize=False))
+    return raw
+
+
+def validate_start(owner, *, powered=False):
+    from eai_robot.calibration.servo.results import feedback_in_range
+
+    raw = read_raw(owner, powered=powered)
+    for name, value in zip(JOINTS, raw, strict=True):
+        cal = owner.robot.calibration[name]
+        if not feedback_in_range(value, cal.range_min, cal.range_max):
+            raise ValueError(f"{name} 反馈 {value} 超出允许启动范围")
+    return raw

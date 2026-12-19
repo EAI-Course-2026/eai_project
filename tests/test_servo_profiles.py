@@ -4,12 +4,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from eai_robot.config import ROOT
-from eai_robot.skills.visual_servo.profiles import load_profile
+from eai_robot.control.visual_servo.profiles import load_profile
 
 
 class ServoProfileTest(unittest.TestCase):
     def test_validated_mvp_profile_never_enables_hardware_or_handover(self):
-        from eai_robot.skills.visual_servo.ball import parse_args
+        from eai_robot.runtime.visual import parse_args
         profile=ROOT/'configs/visual_servo/aruco_center_mvp.toml'
         with patch.object(sys,'argv',['vision','--profile',str(profile),'--camera-index','0','--max-runtime-s','12']):
             args=parse_args()
@@ -21,7 +21,7 @@ class ServoProfileTest(unittest.TestCase):
         self.assertFalse(args.adopt_hold)
 
     def test_parse_args_accepts_explicit_argv_for_agent_adapter(self):
-        from eai_robot.skills.visual_servo.ball import parse_args
+        from eai_robot.runtime.visual import parse_args
         profile=ROOT/'configs/visual_servo/aruco_center_mvp.toml'
         args=parse_args(['--profile',str(profile),'--camera-index','0','--port','FAKE',
                          '--max-runtime-s','60','--execute'])
@@ -33,7 +33,7 @@ class ServoProfileTest(unittest.TestCase):
     def test_shutdown_reports_torque_released_only_after_zero_readback(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from eai_robot.skills.visual_servo.ball import VisionArmRuntime
+        from eai_robot.runtime.visual import VisionArmRuntime
 
         for disable_error, expected in ((None, False), (OSError("failed"), True)):
             with self.subTest(disable_error=disable_error):

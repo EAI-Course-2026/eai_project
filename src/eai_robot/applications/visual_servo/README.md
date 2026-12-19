@@ -1,1 +1,0 @@
-../../skills/visual_servo/README.md

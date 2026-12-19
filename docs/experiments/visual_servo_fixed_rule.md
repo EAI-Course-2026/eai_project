@@ -115,8 +115,8 @@ ArUco码中心落在画面的左/右/上/下区域时，相机向该方向移动
 |---|---|---|
 | 数值 | `control/visual_servo/camera_step.py` | 把1cm相机平移转成一阶图像效应，再解成量化关节目标；死区主动集、整步等比缩放、多尺度回退、响应模型 |
 | 决策 | `control/visual_servo/fixed_rule.py` | 五区域分类、相位（align/approach）、预算与停靠判定、实测反馈折叠 |
-| 执行 | `skills/visual_servo/fixed_rule_servo.py` | 唯一设备所有者：取帧、读编码器、下发目标、读回、记录 |
-| 守卫 | `skills/visual_servo/joint_center.py` | `BoundedJointMotion`，与回中循环共用同一套安全判定 |
+| 执行 | `control/visual_servo/fixed_rule_servo.py` | 唯一设备所有者：取帧、读编码器、下发目标、读回、记录 |
+| 守卫 | `control/visual_servo/joint_center.py` | `BoundedJointMotion`，与回中循环共用同一套安全判定 |
 
 关键设计点：
 

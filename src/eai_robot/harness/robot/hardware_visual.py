@@ -32,7 +32,7 @@ _VALIDATED_CENTER_PROFILE = {
 
 
 def _validate_profile(path: Path) -> None:
-    from eai_robot.skills.visual_servo.profiles import load_profile
+    from eai_robot.control.visual_servo.profiles import load_profile
 
     values = load_profile(path)
     if values != _VALIDATED_CENTER_PROFILE:
@@ -105,7 +105,7 @@ class ArucoCenterHardwareBackend:
             return self._frame, self._frame_sequence
 
     def _args(self, execute: bool):
-        from eai_robot.skills.visual_servo.ball import parse_args
+        from eai_robot.runtime.visual import parse_args
 
         argv = ["--profile", str(self.profile), "--port", self.port,
                 "--camera-index", str(self.camera_index),
@@ -161,9 +161,8 @@ class ArucoCenterHardwareBackend:
             return self.snapshot()
 
     def _run_preview(self):
-        from eai_robot.skills.visual_servo.ball import (
-            ArucoCenterDetector, StopState, VisionArmRuntime,
-        )
+        from eai_robot.runtime.visual import StopState, VisionArmRuntime
+        from eai_robot.control.visual_servo.sampling import ArucoCenterDetector
         runtime = VisionArmRuntime(self._args(False), StopState())
         try:
             runtime.connect(camera_only=True)
@@ -191,9 +190,8 @@ class ArucoCenterHardwareBackend:
             return self.snapshot()
 
     def detect(self):
-        from eai_robot.skills.visual_servo.ball import (
-            ArucoCenterDetector, StopState, VisionArmRuntime, median_detection,
-        )
+        from eai_robot.runtime.visual import StopState, VisionArmRuntime
+        from eai_robot.control.visual_servo.sampling import ArucoCenterDetector, median_detection
 
         preview = self.stop_preview()
         if preview["camera_preview"]:
@@ -258,11 +256,9 @@ class ArucoCenterHardwareBackend:
         return self.snapshot()
 
     def _run(self):
-        from eai_robot.skills.visual_servo.ball import (
-            ArucoCenterDetector, StopRequestedError, StopState, VisionArmRuntime,
-            median_detection,
-        )
-        from eai_robot.skills.visual_servo.joint_center import run_joint_center
+        from eai_robot.runtime.visual import StopState, VisionArmRuntime
+        from eai_robot.control.visual_servo.sampling import ArucoCenterDetector, StopRequestedError, median_detection
+        from eai_robot.control.visual_servo.joint_center import run_joint_center
 
         runtime = None
         try:

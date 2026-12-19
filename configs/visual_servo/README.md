@@ -22,4 +22,4 @@
 精密IBVS尚未验收，暂不提供名称看似可直接真机运行的precision配置。
 
 下一步见[精细伺服计划](../../docs/experiments/visual_servo_precision.md)。
-配置读取与字段白名单见[profiles.py](../../src/eai_robot/applications/visual_servo/profiles.py)。
+配置读取与字段白名单见[profiles.py](../../src/eai_robot/control/visual_servo/profiles.py)。

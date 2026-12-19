@@ -8,7 +8,8 @@ from __future__ import annotations
 from eai_robot.config import ROOT
 
 from eai_robot.interfaces.input.reset import configure_b, release_supported, reset_menu
-from eai_robot.skills.ready import pair_ready
+from eai_robot.runtime.execution import power
+from eai_robot.control.reset import pair_ready
 from eai_robot.policies.execution.runner import HardwareOwner
 
 import argparse
@@ -43,7 +44,14 @@ from eai_robot.runtime.execution.feedback import (
 
 
 DEFAULT_URDF = SO101_URDF
-MOVEMENT_KEYS = frozenset({"w", "s", "a", "d", "r", "f", "j", "l", "o", "c"})
+MOVEMENT_KEYS = frozenset({"w", "s", "a", "d", "r", "f", "i", "k", "j", "l", "o", "c"})
+WRIST_FLEX = "wrist_flex"
+PITCH_INDEX = ARM_JOINT_NAMES.index(WRIST_FLEX)
+PITCH_SPEED_DEG_S = 15.0
+PITCH_SCALE_M_PER_RAD = 0.08
+ORTHO_TRIM_DEADBAND_M = 0.002
+ORTHO_TRIM_GAIN = 0.20
+ORTHO_TRIM_MAX_RATIO = 0.50
 WRIST_ROLL = "wrist_roll"
 WRIST_INDEX = ARM_JOINT_NAMES.index(WRIST_ROLL)
 WRIST_SPEED_DEG_S = 12.0
@@ -69,6 +77,18 @@ def direction_from_keys(keys: Iterable[str]) -> np.ndarray:
     )
     norm = float(np.linalg.norm(direction))
     return direction / norm if norm > 0 else direction
+
+
+def orthogonal_trim(measured_pos: np.ndarray, line_origin: np.ndarray,
+                    direction: np.ndarray, max_step_m: float) -> np.ndarray:
+    """Compute a bounded corrective step perpendicular to the commanded line."""
+    delta = measured_pos - line_origin
+    ortho = delta - float(delta @ direction) * direction
+    norm = float(np.linalg.norm(ortho))
+    if norm <= ORTHO_TRIM_DEADBAND_M or max_step_m <= 0:
+        return np.zeros(3, dtype=float)
+    magnitude = min((norm - ORTHO_TRIM_DEADBAND_M) * ORTHO_TRIM_GAIN, max_step_m)
+    return -(ortho / norm) * magnitude
 
 
 def read_raw_motors(robot, names):
@@ -135,7 +155,8 @@ class EncoderJog:
         self.degrees_per_count = (upper_angles - self.origin) / (self.maximum - self.minimum)
         self.corners = np.array(list(product((False, True), repeat=len(ARM_JOINT_NAMES))))
 
-    def select(self, step, current_angles, lower_deg, upper_deg, max_joint_step_deg, previous_count_step=None):
+    def select(self, step, current_angles, lower_deg, upper_deg, max_joint_step_deg, previous_count_step=None,
+               *, target_pitch_deg: float | None = None, pitch_scale_m_per_rad: float = PITCH_SCALE_M_PER_RAD):
         lower_deg = np.maximum(lower_deg, current_angles - max_joint_step_deg)
         upper_deg = np.minimum(upper_deg, current_angles + max_joint_step_deg)
         endpoints = (np.stack((lower_deg, upper_deg)) - self.origin) / self.degrees_per_count + self.minimum
@@ -154,6 +175,9 @@ class EncoderJog:
             position = self.fk.forward_kinematics(angles)[:3, 3]
             error = position - step.achieved_position
             cost = float(error @ error)
+            if target_pitch_deg is not None and pitch_scale_m_per_rad > 0:
+                pitch_err = np.deg2rad(float(np.sum(angles[1:4])) - target_pitch_deg) * pitch_scale_m_per_rad
+                cost += float(pitch_err * pitch_err)
             if previous_count_step is not None:
                 step_change = (raw - expected_counts) * COUNT_STEP_CHANGE_COST_M
                 cost += float(step_change @ step_change)
@@ -162,8 +186,7 @@ class EncoderJog:
                 best_raw, best_position = raw, position
         return dict(zip(ARM_JOINT_NAMES, map(int, best_raw), strict=True)), best_position
 
-    def wrist_count(self, degrees, lower_deg, upper_deg):
-        index = WRIST_INDEX
+    def joint_count(self, index: int, degrees: float, lower_deg: float, upper_deg: float) -> int:
         origin = self.origin[index]
         scale = self.degrees_per_count[index]
         offset = self.minimum[index]
@@ -172,6 +195,9 @@ class EncoderJog:
         high = min(self.maximum[index], int(np.floor(endpoints[1] + 1e-9)))
         requested = round((degrees - origin) / scale + offset)
         return int(np.clip(requested, low, high))
+
+    def wrist_count(self, degrees, lower_deg, upper_deg):
+        return self.joint_count(WRIST_INDEX, degrees, lower_deg, upper_deg)
 
     def action(self, counts):
         # The bus truncates within each count bin. Encode its midpoint to avoid
@@ -206,12 +232,19 @@ class JogDynamics:
             self.reset()
             self.direction = direction.copy()
         previous_speed = self.speed_fraction
-        # Existing holding error is not necessarily movement lag.
-        dynamic_error = (self.error - self.settled_error) / self.following_scale_deg
+        # Existing holding error is not necessarily movement lag, and gravity droop
+        # relaxing back toward zero should never be penalized as growing lag.
+        relaxing = (
+            (np.sign(self.error) == np.sign(self.settled_error))
+            & (np.abs(self.error) <= np.abs(self.settled_error))
+        )
+        raw_dynamic = np.where(relaxing, 0.0, self.error - self.settled_error)
+        raw_dynamic = np.sign(raw_dynamic) * np.minimum(np.abs(raw_dynamic), np.abs(self.error))
+        dynamic_error = raw_dynamic / self.following_scale_deg
         requested_fraction = 1 / np.hypot(1, np.max(np.abs(dynamic_error)))
         self.speed_fraction += float(np.clip(requested_fraction - self.speed_fraction,
                                              -self.speed_increment, self.speed_increment))
-        weights = 1 + np.square(self.error / self.following_scale_deg)
+        weights = 1 + np.square(dynamic_error)
         preferred = self.preferred_step
         if preferred is not None and self.speed_fraction < previous_speed:
             preferred = preferred * (self.speed_fraction / previous_speed)
@@ -373,8 +406,8 @@ def parse_args(reset_only=False) -> argparse.Namespace:
 
 def print_controls() -> None:
     print("\n键盘遥操 · 方向以机械臂基座为准")
-    print("  W/S 前后，A/D 左右，R/F 上下。松开方向键后保持目标。")
-    print(f"  J/L 独立滚转腕部（−/+，{WRIST_SPEED_DEG_S:g}°/s）。转腕时暂停 XYZ，平移保持腕角。")
+    print("  W/S 前后，A/D 左右，R/F 上下。平移锁定当前腕俯仰角与腕滚转角，松键保持目标。")
+    print(f"  I/K 独立俯仰腕部（−/+，{PITCH_SPEED_DEG_S:g}°/s）；J/L 独立滚转腕部（−/+，{WRIST_SPEED_DEG_S:g}°/s）。")
     print("  按住 C 闭合，检测到接触后进入夹持；按 O 张开并解除夹持。")
     print("  G 和 J5 显示目标 / 编码器读数。H 申请 B 空爪回位。")
     print("  Q、Esc 或空格停止发令，托稳后按 X 释放扭矩。")
@@ -400,6 +433,7 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
     control_period = 1.0 / args.control_hz
     feedback_period = 1.0 / args.feedback_hz
     cartesian_step_m = (args.speed_mm_s / 1000.0) * control_period
+    pitch_step_deg = PITCH_SPEED_DEG_S * control_period
     wrist_step_deg = WRIST_SPEED_DEG_S * control_period
     ik = DampedLeastSquaresIK(fk, joint_margin_deg=args.joint_margin_deg)
     dynamics = JogDynamics(control_period, args.ramp_s, FOLLOWING_SCALE_DEG)
@@ -435,8 +469,9 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
             raise pair_ready.ResetCancelled("停止发令")
 
     def sample(powered):
-        return pair_ready.supply_observer(owner, check, lambda: None, note, time.perf_counter,
-                                          control_period, powered=powered)
+        window = 10.0 if powered else None
+        return power.supply_observer(owner, check, lambda: None, note, time.perf_counter,
+                                          control_period, powered=powered, pause_window_s=window)
 
     def guard():
         check()
@@ -479,16 +514,6 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
         if not args.reset_only:
             print_controls()
 
-        phrase = "START B RESET" if args.reset_only else "START KEYBOARD CONTROL"
-        if input(f'\n托稳机械臂，确认工作区净空后输入 {phrase} 启用扭矩：').strip() != phrase:
-            print("确认文字不匹配，扭矩未启用。")
-            return 0
-
-        # Confirmation may take time while the supported, unpowered arm moves.
-        # Refresh the pose before starting. The Robot performs the torque/status
-        # checks and seeds goals itself; never write goals before those checks.
-        raw = read_raw_motors(robot, ALL_MOTOR_NAMES)
-        hold = startup_hold_counts(mapper, raw)
         _, supply, _ = sample(False)()
         note("enable_hold", supply=supply, goal_counts=hold)
         robot.enable_motion(list(ALL_MOTOR_NAMES))
@@ -496,7 +521,10 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
         command_raw = {}
         measured_raw = read_motion_feedback(robot, mapper, None, goal_readback=command_raw, command_raw=hold)
         command_q = arm_degrees_from_raw(mapper, command_raw)
+        pitch_target = command_q[PITCH_INDEX]
         wrist_target = command_q[WRIST_INDEX]
+        line_origin = None
+        target_pitch_deg = None
         gripper_jog = GripperJog(mapper, command_raw[GRIPPER_NAME], args.gripper_reversed,
                                  args.gripper_speed_pct_s, control_period)
         command_position = fk.forward_kinematics(command_q)[:3, 3]
@@ -556,7 +584,10 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                 command_q = arm_degrees_from_raw(mapper, command_raw)
                 measured_q = arm_degrees_from_raw(mapper, measured_raw)
                 command_position = fk.forward_kinematics(command_q)[:3, 3]
+                pitch_target = command_q[PITCH_INDEX]
                 wrist_target = command_q[WRIST_INDEX]
+                line_origin = None
+                target_pitch_deg = None
                 gripper_jog = GripperJog(mapper, command_raw[GRIPPER_NAME], args.gripper_reversed,
                                          args.gripper_speed_pct_s, control_period)
                 dynamics.reset()
@@ -572,10 +603,11 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
             now = time.perf_counter()
             generation = state.generation
             keys = state.snapshot()
+            pitch_direction = int("k" in keys) - int("i" in keys)
             wrist_direction = int("l" in keys) - int("j" in keys)
-            direction = np.zeros(3) if wrist_direction else direction_from_keys(keys)
+            direction = np.zeros(3) if (wrist_direction or pitch_direction) else direction_from_keys(keys)
             translating = bool(np.any(direction))
-            moving = translating or bool(wrist_direction)
+            moving = translating or bool(wrist_direction) or bool(pitch_direction)
             feedback_counts = None
             goal_readback = {} if now >= next_feedback else None
             step = None
@@ -605,19 +637,32 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                 next_feedback = now + feedback_period
 
             current_angles = arm_degrees_from_raw(mapper, command_raw)
+            pitch_angle = current_angles[PITCH_INDEX]
             wrist_angle = current_angles[WRIST_INDEX]
             if translating and not tracking_paused:
                 if not np.array_equal(direction, dynamics.direction):
                     command_q = current_angles
+                    line_origin = fk.forward_kinematics(measured_q)[:3, 3]
+                    target_pitch_deg = float(np.sum(command_q[1:4]))
                 ik.lower_deg = np.minimum(interior_lower, current_angles)
                 ik.upper_deg = np.maximum(interior_upper, current_angles)
                 # The same bounds also pin the integer servo target in EncoderJog.
                 ik.lower_deg[WRIST_INDEX] = ik.upper_deg[WRIST_INDEX] = wrist_angle
                 started = time.perf_counter() if trace is not None else 0.0
                 speed_fraction, weights, preferred = dynamics.update(direction)
+                step_m = cartesian_step_m * speed_fraction
+                trim = orthogonal_trim(
+                    fk.forward_kinematics(measured_q)[:3, 3], line_origin, direction,
+                    step_m * ORTHO_TRIM_MAX_RATIO,
+                )
+                pitch_delta_rad = np.deg2rad(float(np.clip(
+                    target_pitch_deg - float(np.sum(command_q[1:4])),
+                    -args.max_joint_step_deg, args.max_joint_step_deg,
+                )))
                 step = ik.differential_step(
-                    command_q, direction * (cartesian_step_m * speed_fraction), args.max_joint_step_deg,
+                    command_q, direction * step_m + trim, args.max_joint_step_deg,
                     joint_weights=weights, preferred_step_deg=preferred,
+                    pitch_delta_rad=pitch_delta_rad, pitch_scale_m_per_rad=PITCH_SCALE_M_PER_RAD,
                 )
                 if trace is not None:
                     work_ms["ik"] = (time.perf_counter() - started) * 1000
@@ -628,6 +673,7 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                     arm_targets, target_position = encoder.select(
                         step, current_angles, ik.lower_deg, ik.upper_deg, args.max_joint_step_deg,
                         previous_count_step=dynamics.previous_count_step,
+                        target_pitch_deg=target_pitch_deg,
                     )
                     if trace is not None:
                         work_ms["quantization"] = (time.perf_counter() - started) * 1000
@@ -649,6 +695,18 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
             else:
                 dynamics.reset()
                 blocked_direction = None
+                line_origin = None
+                target_pitch_deg = None
+
+            if pitch_direction and not tracking_paused:
+                lower = max(min(interior_lower[PITCH_INDEX], pitch_angle), pitch_angle - args.max_joint_step_deg)
+                upper = min(max(interior_upper[PITCH_INDEX], pitch_angle), pitch_angle + args.max_joint_step_deg)
+                pitch_target = float(np.clip(pitch_target + pitch_direction * pitch_step_deg, lower, upper))
+                targets[WRIST_FLEX] = encoder.joint_count(PITCH_INDEX, pitch_target, lower, upper)
+                command_q = arm_degrees_from_raw(mapper, targets)
+                command_position = fk.forward_kinematics(command_q)[:3, 3]
+            else:
+                pitch_target = pitch_angle
 
             if wrist_direction and not tracking_paused:
                 lower = max(min(interior_lower[WRIST_INDEX], wrist_angle), wrist_angle - args.max_joint_step_deg)
@@ -693,13 +751,16 @@ def run_controller(args: argparse.Namespace, trace=None) -> int:
                     if paused or generation != state.generation or state.home.is_set():
                         dynamics.reset()
                         command_q = current_angles
+                        pitch_target = pitch_angle
                         wrist_target = wrist_angle
+                        line_origin = None
+                        target_pitch_deg = None
                         continue
                     guard()
                     note("write", goal_counts=targets, supply=supply)
                     robot.send_action(encoder.action(targets), before_write=guard,
                                       on_position_read=sampled_positions.update)
-                except pair_ready.ResetSupplyError as exc:
+                except power.ResetSupplyError as exc:
                     print(f"{exc}。暂停发令，检查供电后按 h 回位或 q 停止。")
                     supply_locked = True
                     continue

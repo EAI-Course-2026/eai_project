@@ -16,9 +16,18 @@ from eai_robot.runtime.execution.arm import ArmController
 from eai_robot.runtime.execution.demo import check_status
 
 BASE = ph.ROOT / "local_artifacts/experiments/mat-B"
-GRID = {k: ((i%3-1)*20,(1-i//3)*20) for i,k in enumerate("ABCDEFGHI")}
-GRID.update(J=(-10,10), K=(10,10), L=(-10,-10), M=(10,-10))
-CENTER = np.array([578.,524.,635.,756.,229.,368.])
+ORIGIN_WIDTH_CM = 20.0
+ORIGIN_LENGTH_CM = 15.0
+READING_RANGE_CM = 10.0
+GRID_STEP_MM = 50
+GRID_HALF_MM = 50
+SOLVE_LIMIT_MM = 65
+GRID = {k: ((i%3-1)*GRID_STEP_MM,(1-i//3)*GRID_STEP_MM) for i,k in enumerate("ABCDEFGHI")}
+GRID.update(J=(-GRID_HALF_MM//2,GRID_HALF_MM//2), K=(GRID_HALF_MM//2,GRID_HALF_MM//2),
+            L=(-GRID_HALF_MM//2,-GRID_HALF_MM//2), M=(GRID_HALF_MM//2,-GRID_HALF_MM//2))
+# Finger fixed-tip pose at the operator-confirmed true origin (width 20 cm,
+# length 15 cm), sampled read-only on 2026-12-19 with zero torque.
+CENTER = np.array([512.,545.,617.,762.,236.,465.])
 
 
 def read(path):
@@ -27,9 +36,11 @@ def read(path):
 
 def ruler(line):
     w,l = map(float,line.replace("，"," ").replace(","," ").replace("；"," ").replace(";"," ").split())
-    if not (17 <= w <= 27 and 16 <= l <= 26):
-        raise ValueError("请核对厘米和读数顺序")
-    return np.array([l*10-210,220-w*10])
+    wlow, whigh = ORIGIN_WIDTH_CM-READING_RANGE_CM, ORIGIN_WIDTH_CM+READING_RANGE_CM
+    llow, lhigh = ORIGIN_LENGTH_CM-READING_RANGE_CM, ORIGIN_LENGTH_CM+READING_RANGE_CM
+    if not (wlow <= w <= whigh and llow <= l <= lhigh):
+        raise ValueError(f"请核对厘米和读数顺序（宽应在 {wlow:.0f}..{whigh:.0f} cm，长应在 {llow:.0f}..{lhigh:.0f} cm）")
+    return np.array([l*10-ORIGIN_LENGTH_CM*10, ORIGIN_WIDTH_CM*10-w*10])
 
 
 def fit(rows):
@@ -65,11 +76,12 @@ class Rig:
         q=ph.angles(self.mapper,dict(zip(ph.N,v)))
         return ph.point(ph.FK.forward_kinematics(q),self.tip)
 
-    def solve(self,xy):
-        if not np.isfinite(xy).all() or max(abs(np.asarray(xy)))>23:
-            raise ValueError("超出已测局部区域")
-        goal=self.xyz(CENTER)+np.array([xy[1],-xy[0],0])
-        v=CENTER.copy()
+    def solve(self,xy,center=None):
+        center=CENTER if center is None else np.asarray(center,dtype=float)
+        if not np.isfinite(xy).all() or max(abs(np.asarray(xy)))>SOLVE_LIMIT_MM:
+            raise ValueError(f"超出已测局部区域（±{SOLVE_LIMIT_MM:g} mm）")
+        goal=self.xyz(center)+np.array([xy[1],-xy[0],0])
+        v=center.copy()
         for _ in range(7):
             J=np.array([self.xyz(v+d)-self.xyz(v) for d in np.eye(6)[[0,2,3]]]).T
             v[[0,2,3]]+=np.linalg.solve(J,goal-self.xyz(v))
@@ -78,13 +90,16 @@ class Rig:
         return v.round().astype(int)
 
 
-def route(old,v):
-    def at(r,s,e,w):
-        return np.array([r[0]+2,s,r[2]+e,min(860,r[3]+w),229,368])
-    path=[at(old,513,-30,27),at(old,513,-76,80),at(v,513,-76,80),
-          at(v,513,-52,47),at(v,515,-30,23),at(v,517,-13,7),
-          at(v,519,-5,1),at(v,523,1,-4)]
-    if np.any(np.array(path)<[490,470,480,680,210,350]) or np.any(np.array(path)>[650,560,745,860,250,390]):
+def route(old,v,center=None):
+    center=CENTER if center is None else np.asarray(center,dtype=float)
+    def at(r,ds,de,dw):
+        return np.array([r[0]+2,center[1]+ds,r[2]+de,min(860,r[3]+dw),center[4],center[5]])
+    path=[at(old,-11,-30,27),at(old,-11,-76,80),at(v,-11,-76,80),
+          at(v,-11,-52,47),at(v,-9,-30,23),at(v,-7,-13,7),
+          at(v,-5,-5,1),at(v,-1,1,-4)]
+    low=center-np.array([88,54,155,110,19,18])
+    high=center+np.array([72,36,110,104,21,22])
+    if np.any(np.array(path)<low) or np.any(np.array(path)>high):
         raise ValueError("路径超出测试范围")
     return path
 
@@ -128,7 +143,7 @@ def report(folder,rows):
         out.writerow(["point","width_cm","length_cm","error_mm","fk_z_mm"])
         for r in rows:
             x,y=r["actual"]
-            out.writerow([r["point"],22-y/10,21+x/10,round(r["error"],3),r["fk"][2]])
+            out.writerow([r["point"],ORIGIN_WIDTH_CM-y/10,ORIGIN_LENGTH_CM+x/10,round(r["error"],3),r["fk"][2]])
     err=np.array([r["error"] for r in rows if r["point"] in "JKLM"])
     if len(err):
         print(f"验证 {len(err)} 次，平均 {err.mean():.2f}，RMS {np.sqrt(np.mean(err**2)):.2f}，最大 {err.max():.2f} mm，≤5 mm {sum(err<=5)}/{len(err)}")
@@ -148,14 +163,35 @@ def run(args):
         raw=arm.inspect()
         goal=np.array([raw[i] for i in range(1,7)])
         print("当前 raw",goal)
-        if np.any(abs(goal-CENTER)>[34,7,9,34,5,7]) or abs(rig.xyz(goal)[2])>10:
-            raise ValueError("请在零扭矩下将固定指轻放回原 E 点，保持原腕向和夹爪开度")
+        center=CENTER.copy()
+        confirmed=False
+        diff=abs(goal-CENTER)
+        branch_tolerance=np.array([34,20,25,25,5,7])
+        if np.any(diff>branch_tolerance):
+            raise ValueError(
+                f"当前 B 构型与上次 E 构型相差太大（逐轴差 {diff.astype(int).tolist()}，"
+                f"允许 {branch_tolerance.tolist()}）。请把固定指尖摆回接近上次构型——"
+                f"大致为肩抬 {CENTER[1]:.0f}、肘 {CENTER[2]:.0f}、腕俯仰 {CENTER[3]:.0f}——后再试；"
+                "换到另一支 IK 构型会让固定指尖局部模型失配。"
+            )
+        if np.any(diff>[34,7,9,34,5,7]) or abs(rig.xyz(goal)[2])>10:
+            print("当前 raw",goal.astype(int).tolist(),"与上次记录的 E 姿态",CENTER.astype(int).tolist(),"不同")
+            answer=input("托稳并确认固定指尖仍在 E（宽20/长15）后输入 y，用当前姿态开始本轮；其他退出 > ").strip().lower()
+            if answer not in ("y","yes","是"):
+                raise ValueError("取消：未确认固定指尖位于 E")
+            center=goal.copy()
+            confirmed=True
+        ph.save(folder/"center.json",dict(raw=center.tolist(),xyz_mm=rig.xyz(center).tolist(),
+                                           stored_raw=CENTER.tolist(),confirmed=confirmed))
         old=goal.copy()
         try:
             for i,k in enumerate(sequence):
                 xy=GRID[k] if k in "ABCDEFGHI" else corrected(GRID[k],model)
-                v=rig.solve(xy)
-                path=route(old,v)
+                try:
+                    v=rig.solve(xy,center)
+                except ValueError as exc:
+                    raise ValueError(f"第 {i+1} 点 {k}（目标 {xy}）求解失败: {exc}") from exc
+                path=route(old,v,center)
                 while True:
                     ans=input(f"[{i+1}/{len(sequence)}] {k}  手离开，回车移动，u 改上条，q 退出 > ").strip().lower()
                     if ans=="q":
@@ -197,13 +233,13 @@ def run(args):
 
 def enter(row):
     while True:
-        line=input("宽 长（厘米），如 23.75 21.25，q 退出 > ").strip()
+        line=input("宽 长（厘米），如 20.35 15.10（尽量读到 0.05 cm），q 退出 > ").strip()
         if line.lower()=="q":
             raise SystemExit
         try:
             actual=ruler(line)
-        except ValueError:
-            print("请输入两个厘米数")
+        except ValueError as exc:
+            print(exc)
             continue
         choice=input(f"读数 {line}，手离开后回车保存，u 重输，q 退出 > ").strip().lower()
         if choice=="q":

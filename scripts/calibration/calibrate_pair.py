@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from eai_robot.skills.collection.demos import single_keys
+from eai_robot.input import single_keys
 from eai_robot.calibration.servo.results import JOINTS, load
 from eai_robot.config import ROOT, load_config
 from eai_robot.policies.execution.runner import PortLease

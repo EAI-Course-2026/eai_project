@@ -106,7 +106,7 @@ uv run --locked eai-course agent --harness --provider-config "$PROVIDER_TOML" \
 
 ## 双路实时旁观
 
-在 Finder 双击项目根目录的 `双路旁观.command` 或运行 `./robot watch`。按 Esc、Q 或关闭窗口退出。旁观进程不连接机械臂，不打开相机，不调用 state，不续期运动看门狗，也不启动或停止设备服务。无帧时显示等待，数据恢复后自动继续。`./robot preview` 仍用于单独占用设备的预览，不要在运行控制时启动它。
+在 Finder 双击 `scripts/launchers/双路旁观.command` 或运行 `./robot watch`。按 Esc、Q 或关闭窗口退出。旁观进程不连接机械臂，不打开相机，不调用 state，不续期运动看门狗，也不启动或停止设备服务。无帧时显示等待，数据恢复后自动继续。`./robot preview` 仍用于单独占用设备的预览，不要在运行控制时启动它。
 
 - 默认优先显示 Policy，其次显示 Agent 的 Camera Broker。指定 `./robot watch --source policy` 或 `./robot watch --source broker` 可固定来源。
 - `./robot watch --check` 无窗口统计三秒内成功解码的双路帧数。窗口帧率是旁观刷新率，不代表 Policy 推理或采集频率。

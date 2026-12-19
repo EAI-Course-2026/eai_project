@@ -85,7 +85,7 @@ def main() -> int:
         # Tk/Pillow works with the project's opencv-python-headless build. The
         # preview stays in this foreground process while controllers consume
         # the separately published JPEG frames.
-        from eai_robot.skills.visual_servo.ball import PreviewWindow, StopState
+        from eai_robot.interfaces.cli.visual_servo.ball import PreviewWindow, StopState
         stop = StopState()
         preview = PreviewWindow(stop)
         stop.armed.set()

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "model": "opencv_pinhole",
+  "distortion_model": "opencv_pinhole",
+  "asset_id": "top_icspring_b",
+  "status": "candidate",
+  "image_size": {
+    "width": 640,
+    "height": 480
+  },
+  "camera_matrix": [
+    [499.1458629350953, 0.0, 310.3581018832925],
+    [0.0, 496.95549202936814, 226.8710285338859],
+    [0.0, 0.0, 1.0]
+  ],
+  "distortion": [
+    0.02406559252459446,
+    -0.025214419331596793,
+    0.00782151866986985,
+    -0.004071916923413511,
+    0.0
+  ],
+  "distortion_order": ["k1", "k2", "p1", "p2", "k3"],
+  "frame": "cam_top",
+  "provenance": {
+    "source": "40-view ChArUco top-view capture, 7x5 board with 36/26 mm cells, 2026-12-18",
+    "source_sha256": "50fe7b1d53dd0a955d43c064d63a1f0bb2ac1e9fa03b5a6f526f7db65a92af9",
+    "views": 40,
+    "rms_px": 0.5396569976734843,
+    "mean_per_view_px": 0.5172527534621102,
+    "max_per_view_px": 0.8428140878677368,
+    "rotation_note": "Raw camera orientation; preview display rotation is a separate concern."
+  },
+  "validity": {
+    "resolution": "640x480",
+    "device_label": "icspring camera",
+    "asset_identity": "pending physical label confirmation",
+    "recalibrate_if": "focus, resolution, lens or camera mounting changes"
+  }
+}

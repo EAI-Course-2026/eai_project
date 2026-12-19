@@ -19,36 +19,13 @@ class SourceArchitectureTests(unittest.TestCase):
         root = ROOT / 'src/eai_robot'
         packages = {p.name for p in root.iterdir() if (p / '__init__.py').is_file()}
         self.assertEqual(packages, {
-            'applications', 'policy', 'vision',  # import compatibility only
             'hardware', 'calibration', 'geometry', 'perception', 'control', 'core',
-            'runtime', 'skills', 'policies', 'data', 'harness', 'interfaces'})
+            'runtime', 'robot', 'policies', 'data', 'harness', 'interfaces'})
 
-    def test_legacy_modules_are_only_redirects(self):
+    def test_retired_paths_are_absent(self):
         root = ROOT / 'src/eai_robot'
-        destinations = set()
-        for package in ('applications', 'policy', 'vision', 'control/execution', 'control/kinematics'):
-            for path in (root / package).rglob('*.py'):
-                tree = ast.parse(path.read_text())
-                if path.name == '__init__.py':
-                    self.assertFalse(any(isinstance(n, (ast.ClassDef, ast.FunctionDef)) for n in tree.body))
-                    continue
-                with self.subTest(path=path):
-                    _, helper, redirect = tree.body
-                    self.assertEqual(helper.module, 'eai_robot._compat')
-                    self.assertEqual(redirect.value.func.id, 'redirect')
-                    target = redirect.value.args[1].value
-                    self.assertTrue((ROOT / 'src' / (target.replace('.', '/') + '.py')).is_file())
-                    self.assertNotIn(target, destinations)
-                    destinations.add(target)
-
-    def test_shared_module_identity(self):
-        for old, new in [('control.kinematics.position_ik', 'geometry.position_ik'),
-                         ('applications.arm_broker', 'runtime.arm_broker'),
-                         ('applications.camera_broker', 'runtime.camera_broker'),
-                         ('policy.execution.pair_ready', 'skills.ready.pair_ready'),
-                         ('vision.perception.registry', 'perception.perception.registry')]:
-            self.assertIs(importlib.import_module('eai_robot.' + old),
-                          importlib.import_module('eai_robot.' + new))
+        for name in ('skills', 'applications', 'policy', 'vision', 'control/execution', 'control/kinematics', '_compat.py'):
+            self.assertFalse((root / name).exists(), name)
 
     def test_camera_contract_is_shared(self):
         from eai_robot.core.snapshot import Snapshot
@@ -68,7 +45,7 @@ class SourceArchitectureTests(unittest.TestCase):
 
     def test_command_names_are_preserved(self):
         from eai_robot.cli import COMMANDS
-        self.assertEqual(set(COMMANDS), {'reset', 'desk', 'arm-serial', 'arm-lerobot', 'mapping', 'fk', 'plan', 'keyboard', 'vision', 'aruco-experiment',
+        self.assertEqual(set(COMMANDS), {'demos', 'policy', 'reset', 'desk', 'arm-serial', 'arm-lerobot', 'mapping', 'fk', 'plan', 'keyboard', 'vision', 'aruco-experiment',
                          'aruco-preview', 'visual-servo', 'voice', 'agent', 'agent-config', 'speech', 'poses', 'record-pose', 'reindex'})
 
     def test_runtime_results_and_pure_motion_do_not_load_workflows_or_devices(self):
@@ -101,7 +78,7 @@ assert not any(n == 'eai_robot' or n.startswith('eai_robot.') for n in sys.modul
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_capability_modules_do_not_import_application_or_legacy_packages(self):
-        for folder in ('calibration', 'control', 'hardware', 'perception', 'geometry', 'core', 'data', 'runtime', 'skills', 'policies', 'harness', 'interfaces'):
+        for folder in ('calibration', 'control', 'hardware', 'perception', 'geometry', 'core', 'data', 'runtime', 'robot', 'policies', 'harness', 'interfaces'):
             for file in (ROOT / 'src/eai_robot' / folder).rglob('*.py'):
                 tree = ast.parse(file.read_text())
                 for node in ast.walk(tree):

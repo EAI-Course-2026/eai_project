@@ -17,8 +17,8 @@ from eai_robot.calibration.servo.results import load as load_calibration
 from eai_robot.interfaces.cli.poses import POSES_PATH, load_poses
 from eai_robot.hardware.robots.so101 import DEFAULT_CALIBRATION
 from eai_robot.interfaces.cli import voice as voice_cli
-from eai_robot.skills.teleoperation import intent as voice_intent
-from eai_robot.skills.teleoperation.dispatcher import Dispatcher, POSE_SEQUENCES, build_plan
+from eai_robot.interfaces.input import intent as voice_intent
+from eai_robot.interfaces.input.dispatcher import Dispatcher, POSE_SEQUENCES, build_plan
 
 POSES = load_poses(POSES_PATH, load_calibration(DEFAULT_CALIBRATION))
 
@@ -241,7 +241,7 @@ class CliTests(unittest.TestCase):
 class ModuleBoundaryTests(unittest.TestCase):
     def test_intent_and_dispatcher_do_not_import_hardware_modules(self):
         source = "\n".join(
-            (ROOT / "src/eai_robot/skills/teleoperation" / name).read_text(encoding="utf-8")
+            (ROOT / "src/eai_robot/interfaces/input" / name).read_text(encoding="utf-8")
             for name in ("intent.py", "dispatcher.py"))
         for forbidden in ("import serial", "pyserial", "from lerobot", "import lerobot"):
             self.assertNotIn(forbidden, source)

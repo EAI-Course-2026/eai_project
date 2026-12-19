@@ -8,7 +8,7 @@ class JointCenterTest(unittest.TestCase):
         import threading
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
-        import eai_robot.skills.visual_servo.joint_center as module
+        import eai_robot.control.visual_servo.joint_center as module
 
         runtime = SimpleNamespace(read_frame=Mock(
             side_effect=module.PreviewFrameUnavailable('no fresh frame')))
@@ -24,7 +24,7 @@ class JointCenterTest(unittest.TestCase):
         detector.detect.assert_not_called()
 
     def test_probe_start_uses_marker_edge_margin_not_central_half(self):
-        from eai_robot.skills.visual_servo.joint_center import target_has_probe_margin
+        from eai_robot.control.visual_servo.joint_center import target_has_probe_margin
         from eai_robot.perception.detection.ball import BallDetection
         target = lambda x, y: BallDetection(x, y, 20, 1200, 1, 1)
         # This is outside the old central half but leaves the complete marker
@@ -84,7 +84,7 @@ class JointCenterRuntimeTest(unittest.TestCase):
         from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
-        import eai_robot.skills.visual_servo.joint_center as module
+        import eai_robot.control.visual_servo.joint_center as module
         from eai_robot.perception.detection.ball import BallDetection
         names = module.ARM_JOINT_NAMES
         state = dict(zip(names, [500, 300, 500, 400, 300]))
@@ -139,7 +139,7 @@ class JointCenterRuntimeTest(unittest.TestCase):
              patch.object(module,'raw_outside_calibration',return_value=[]), \
              patch.object(module.time,'sleep'), \
              patch.object(module.time,'monotonic',side_effect=lambda: clock.__setitem__(0,clock[0]+.06) or clock[0]), \
-             patch('eai_robot.skills.visual_servo.ball.median_detection',side_effect=lambda *a: detection()):
+             patch('eai_robot.control.visual_servo.sampling.median_detection',side_effect=lambda *a: detection()):
             try:
                 module.run_joint_center(runtime,detector,args,stop,SimpleNamespace(show=show))
             except RuntimeError:
@@ -202,7 +202,7 @@ class ForwardMotionEvidenceTest(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
         import threading
-        import eai_robot.skills.visual_servo.joint_center as module
+        import eai_robot.control.visual_servo.joint_center as module
         names = module.ARM_JOINT_NAMES
         before = dict(zip(names, [481, 341, 588, 358, 252]))
         state = dict(before)
@@ -269,7 +269,7 @@ class GuardStepToleranceTest(unittest.TestCase):
 
     def guard(self, mapper=None, **overrides):
         from types import SimpleNamespace
-        import eai_robot.skills.visual_servo.joint_center as module
+        import eai_robot.control.visual_servo.joint_center as module
         args = SimpleNamespace(joint_margin_deg=2.0, max_joint_step_deg=5.0,
                                max_travel_mm=400.0, max_joint_excursion_deg=120.0)
         for key, value in overrides.items():
@@ -281,7 +281,7 @@ class GuardStepToleranceTest(unittest.TestCase):
 
     def reject(self, guard, raw, reference, **kwargs):
         from unittest.mock import patch
-        import eai_robot.skills.visual_servo.joint_center as module
+        import eai_robot.control.visual_servo.joint_center as module
         with patch.object(module, 'raw_outside_calibration', return_value=[]), \
              patch.object(module, 'ensure_execution_start_is_safe'), \
              patch.object(module, 'arm_degrees_from_raw',
@@ -322,7 +322,7 @@ class HoldHandoverTest(unittest.TestCase):
     def test_stationary_hold_is_read_only_and_faults_are_rejected(self):
         from unittest.mock import Mock, patch
         from types import SimpleNamespace
-        import eai_robot.skills.visual_servo.joint_center as module
+        import eai_robot.control.visual_servo.joint_center as module
         raw = {n:100 for n in module.ARM_JOINT_NAMES}
         for fault in (None,'torque','status','goal','drift'):
             bus = Mock()

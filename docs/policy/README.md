@@ -1,6 +1,6 @@
 # ACT、SmolVLA、π0.5 推理基建
 
-应用层实现位于 `src/eai_robot/policy/`，入口为 `python scripts/policy.py`。本页维护当前命令和能力边界；导入、诊断、下载、离线推理和服务器不连接硬件。
+应用层实现位于 `src/eai_robot/policies/`，入口为 `python scripts/policy.py`。本页维护当前命令和能力边界；导入、诊断、下载、离线推理和服务器不连接硬件。
 
 接手前补齐的任务、设备与数据条件见[接续条件](next_session.md)。2026-10-03 的测量及当时 PR 状态保存在历史交接，不据此宣称新版本通过 GPU 或实物验收。Agent 集成阶段见[路线图](../development_workstreams.md)和[推理边界](../inference_boundaries.md)。
 

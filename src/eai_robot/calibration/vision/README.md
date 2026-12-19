@@ -20,5 +20,5 @@ intrinsics.py 已提供内参读取，采集与求解待实现。求解函数应
 [`calibration/vision/`](../../../../calibration/vision/README.md)，原始样本和候选留在本机实验目录。
 
 图像检测位于 `perception/detection/`，视觉控制律位于 `control/visual_servo/`，
-命令预览位于 `interfaces/cli/visual_servo/`，闭环流程位于 `skills/visual_servo/`；标定算法不混入这三者。
+命令预览位于 `interfaces/cli/visual_servo/`，闭环流程位于 `control/visual_servo/`；标定算法不混入这三者。
 完整分工见 [`src/README.md`](../../../README.md)。

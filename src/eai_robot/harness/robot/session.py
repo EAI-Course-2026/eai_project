@@ -3,7 +3,7 @@ from dataclasses import asdict
 from importlib.resources import files
 from threading import Event, Lock, Thread
 
-from eai_robot.skills.teleoperation.intent import normalize
+from eai_robot.core.text import normalize
 from eai_robot.harness.agents.loop import AgentSession
 
 from .capabilities import RobotCapabilities

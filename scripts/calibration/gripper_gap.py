@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.calibration import phone_tcp as ph
-from scripts.calibration.calibrate_pair import single_keys
+from eai_robot.input import single_keys
 
 BASE = ph.ROOT / "local_artifacts/experiments/gripper-gap-B"
 # Physical suggestions only. Never send them to the arm.

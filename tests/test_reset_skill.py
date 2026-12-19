@@ -6,9 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
 
-from eai_robot.skills.collection import demos
-from eai_robot.skills.ready import pair_ready as pair
-from eai_robot.skills.ready.reset import ResetSkill
+from eai_robot.interfaces.cli import demos
+from eai_robot.runtime.execution import power
+from eai_robot.control.reset import pair_ready as pair
+from eai_robot.control.reset.reset import ResetSkill
 
 
 class ResetTests(unittest.TestCase):
@@ -17,7 +18,7 @@ class ResetTests(unittest.TestCase):
         self.skill = ResetSkill(Mock(), Mock(), True)
 
     def run_reset(self, **kwargs):
-        return self.skill.reset(empty=True, path_clear=True, trace=self.root/'log', **kwargs)
+        return self.skill.reset(trace=self.root/'log', **kwargs)
 
     @patch.object(pair, 'return_home')
     def test_retry_precision_only(self, home):
@@ -59,8 +60,8 @@ class ResetTests(unittest.TestCase):
 
     @patch.object(pair, 'return_home')
     def test_supply_error_not_retried(self, home):
-        home.side_effect = pair.ResetSupplyError("欠压")
-        with self.assertRaises(pair.ResetSupplyError):
+        home.side_effect = power.ResetSupplyError("欠压")
+        with self.assertRaises(power.ResetSupplyError):
             self.run_reset(read_key=lambda t: None)
         home.assert_called_once()
 
@@ -68,19 +69,20 @@ class ResetTests(unittest.TestCase):
     def test_total_deadline_before_attempt(self, home):
         skill = ResetSkill(Mock(), Mock(), True, deadline_s=0)
         with self.assertRaises(pair.ResetDeadline):
-            skill.reset(empty=True, path_clear=True, read_key=lambda t: None, trace=self.root/'log')
+            skill.reset(read_key=lambda t: None, trace=self.root/'log')
         home.assert_not_called()
 
     @patch.object(pair, 'return_home')
     def test_precision_miss_on_fixed_axis_not_retried(self, home):
-        home.side_effect = pair.ReadyPrecisionError("肩转残留", axes=[0])
-        with self.assertRaises(pair.ReadyPrecisionError):
-            self.run_reset(read_key=lambda t: None)
+        home.side_effect = pair.ReadyPrecisionError("固定轴残留", axes=[0])
+        with patch.object(pair, 'ENDPOINT_CAPS', (0, 9, 20, 8, 4, 0)):
+            with self.assertRaises(pair.ReadyPrecisionError):
+                self.run_reset(read_key=lambda t: None)
         home.assert_called_once()
 
     @patch.object(pair, 'return_home')
     def test_precision_miss_on_compensated_axis_retried(self, home):
-        home.side_effect = [pair.ReadyPrecisionError("腕俯仰残留", axes=[3]), np.zeros(6)]
+        home.side_effect = [pair.ReadyPrecisionError("肩转残留", axes=[0]), np.zeros(6)]
         self.run_reset(read_key=lambda t: None)
         self.assertEqual(len(home.call_args_list), 2)
 
@@ -163,7 +165,7 @@ class ResetTests(unittest.TestCase):
         def reset(**kw):
             events.append('reset')
             if len(events) == 2:
-                raise pair.ResetSupplyError("shoulder_lift 负载或供电异常 206, 4.4 V")
+                raise power.ResetSupplyError("shoulder_lift 负载或供电异常 206, 4.4 V")
         stub(ResetSkill, 'reset', side_effect=reset)
         demos.operate(self.root, Mock(), Mock(), SimpleNamespace(data={}), "pick", "train", "one",
                       lambda: next(keys), group="A", auto_reset=True, anchor=Mock())

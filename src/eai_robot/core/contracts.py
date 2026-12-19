@@ -82,7 +82,7 @@ class Manifest:
         if d.get("schema_version") != 1 or d.get("policy_type") not in {"act", "smolvla", "pi05", "fake"}:
             raise ValueError("Unsupported manifest version or policy type")
         if d.get("framework_sha") not in FRAMEWORKS:
-            raise ValueError("Manifest must name a pinned LeRobot build: course fork 0.6.2 or official 0.7.0")
+            raise ValueError("Manifest must name a pinned LeRobot build: 0.6.2 fork or official 0.7.0")
         if tuple(d.get("state_order", ())) != JOINTS or tuple(d.get("action_order", ())) != JOINTS:
             raise ValueError("State/action order must explicitly match all six canonical joints")
         if d.get("state_units") not in {UNITS, "unknown"} or d.get("action_units") not in {UNITS, "unknown"}:

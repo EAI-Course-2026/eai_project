@@ -57,6 +57,7 @@ class DampedLeastSquaresIK:
     def differential_step(
         self, seed_degrees, displacement_m, max_joint_step_deg, *,
         joint_weights=None, preferred_step_deg=None,
+        pitch_delta_rad: float | None = None, pitch_scale_m_per_rad: float = 0.08,
     ) -> IKResult:
         """Take one bounded Cartesian jog step and check its actual FK progress."""
         seed = np.deg2rad(seed_degrees)
@@ -73,17 +74,29 @@ class DampedLeastSquaresIK:
         local_displacement = displacement_m if np.array_equal(q, seed) else target - self._position(q)
         minimum, maximum = lower - q, upper - q
         jacobian = self._numerical_jacobian(q, lower, upper)
+        if pitch_delta_rad is not None and pitch_scale_m_per_rad > 0:
+            pitch_row = np.zeros((1, q.size), dtype=float)
+            pitch_row[0, 1:4] = pitch_scale_m_per_rad
+            task_jacobian = np.vstack((jacobian, pitch_row))
+            task_displacement = np.append(
+                local_displacement,
+                pitch_scale_m_per_rad * (pitch_delta_rad - float(np.sum(q[1:4] - seed[1:4]))),
+            )
+        else:
+            task_jacobian = jacobian
+            task_displacement = local_displacement
         delta = np.zeros_like(q)
         preferred = delta.copy() if preferred_step_deg is None else np.deg2rad(preferred_step_deg)
         inverse_weights = np.ones_like(q) if joint_weights is None else 1 / np.sqrt(joint_weights)
         free = np.ones(q.size, dtype=bool)
+        task_dim = task_jacobian.shape[0]
         for _ in range(q.size + 1):
-            available = jacobian[:, free]
+            available = task_jacobian[:, free]
             weighted = available * inverse_weights[free]
-            residual = (local_displacement - jacobian[:, ~free] @ delta[~free]
+            residual = (task_displacement - task_jacobian[:, ~free] @ delta[~free]
                         - available @ preferred[free])
             correction = weighted.T @ np.linalg.solve(
-                weighted @ weighted.T + self.damping**2 * np.eye(3), residual
+                weighted @ weighted.T + self.damping**2 * np.eye(task_dim), residual
             )
             step = preferred[free] + inverse_weights[free] * correction
             bounded = np.clip(step, minimum[free], maximum[free])

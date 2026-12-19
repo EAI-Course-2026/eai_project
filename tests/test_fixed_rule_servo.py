@@ -692,7 +692,7 @@ class RunnerPlumbingTest(unittest.TestCase):
         return SimpleNamespace(**values)
 
     def test_config_mirrors_the_guard_budgets(self):
-        from eai_robot.skills.visual_servo.fixed_rule_servo import build_config
+        from eai_robot.control.visual_servo.fixed_rule_servo import build_config
         args = self.args()
         config = build_config(args, K)
         config.validate()
@@ -713,7 +713,7 @@ class RunnerPlumbingTest(unittest.TestCase):
         import json
         import tempfile
         from pathlib import Path
-        from eai_robot.skills.visual_servo.fixed_rule_servo import load_camera_matrix
+        from eai_robot.control.visual_servo.fixed_rule_servo import load_camera_matrix
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "intrinsics.json"
             path.write_text(json.dumps({"camera_matrix": [[0, 0, 320], [0, 0, 240],
@@ -724,7 +724,7 @@ class RunnerPlumbingTest(unittest.TestCase):
             ROOT / "calibration/vision/camera_intrinsics.json").shape, (3, 3))
 
     def test_camera_origin_follows_the_mount(self):
-        from eai_robot.skills.visual_servo.fixed_rule_servo import camera_origin
+        from eai_robot.control.visual_servo.fixed_rule_servo import camera_origin
         calibration, mount = load_fixtures()
         fk, _ = create_fk_solver(
             ROOT / "src/eai_robot/geometry/so101_new_calib.urdf")
@@ -1303,7 +1303,7 @@ class FakeRuntime:
 
 
 def runner_args(**overrides):
-    from eai_robot.skills.visual_servo.fixed_rule_servo import (
+    from eai_robot.control.visual_servo.fixed_rule_servo import (
         DEFAULT_HAND_EYE, DEFAULT_INTRINSICS,
     )
     values = dict(
@@ -1325,7 +1325,7 @@ class RunnerIntegrationTest(unittest.TestCase):
 
     @classmethod
     def run_runner(cls, scene, bus=None, args=None, gains=None, runtime=None):
-        from eai_robot.skills.visual_servo import fixed_rule_servo
+        from eai_robot.control.visual_servo import fixed_rule_servo
         from eai_robot.runtime.execution.feedback import (
             arm_degrees_from_raw, read_raw_motors,
         )
@@ -1472,7 +1472,7 @@ class RunnerIntegrationTest(unittest.TestCase):
                 self.assertLessEqual(e['plan']['requested_counts'][name] * sign, 0)
 
     def test_one_approach_does_not_reacquire_or_repeat_a_lost_forward_step(self):
-        from eai_robot.skills.visual_servo.joint_center import (
+        from eai_robot.control.visual_servo.joint_center import (
             BoundedJointMotion, TargetLostError,
         )
         original = BoundedJointMotion.move

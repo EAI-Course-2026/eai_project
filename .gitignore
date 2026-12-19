@@ -31,12 +31,19 @@ dist/
 !/calibration/vision/rigs/
 !/calibration/vision/rigs/*/
 !/calibration/vision/rigs/*/hand_eye.json
+!/calibration/vision/rigs/*/extrinsics.json
 # The collaborator-supplied results, under the flat names the servo code and the
 # offline tests load. Tracked at these paths until the `cameras/<id>/` and
 # `rigs/<id>/` asset ids are agreed with the calibration collaborator; the
 # absolute machine path the hand-eye file arrived with has been removed.
 !/calibration/vision/camera_intrinsics.json
 !/calibration/vision/hand_eye_result.json
+
+# Workstation profile artifacts: only reviewed/shared files are tracked.
+!/calibration/workstation/
+/calibration/workstation/**
+!/calibration/workstation/README.md
+!/calibration/workstation/workspace_*.json
 
 /deliverables/
 # Legacy hand-in paths stay ignored during migration.
@@ -68,5 +75,8 @@ configs/agent/*.local.env
 !/src/eai_robot/data/
 /src/eai_robot/data/*
 !/src/eai_robot/data/*.py
+!/src/eai_robot/data/collection/
+/src/eai_robot/data/collection/*
+!/src/eai_robot/data/collection/*.py
 
 /local/
