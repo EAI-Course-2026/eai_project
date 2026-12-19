@@ -34,7 +34,7 @@
     ]
   ],
   "provenance": {
-    "method": "solvePnP on 8 hand-read cutting-mat grid anchors from live.jpg with top_camera intrinsics from the 40-view ChArUco fit",
+    "method": "solvePnP on 8 hand-read cutting-mat grid anchors from live.jpg with top_camera intrinsics from the 35-view ChArUco fit",
     "date": "2026-12-18",
     "source_sha256": "ce636188144e580c9d71c3d37a5ee8e89bfdd9fcee552e1cc02fd30b97909183",
     "intrinsics_asset": "top_icspring_b",
