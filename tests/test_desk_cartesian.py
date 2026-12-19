@@ -38,7 +38,7 @@ class CartesianDeskTests(unittest.TestCase):
         # only bounds offline planning, not stream leases or motion timeouts.
         return self.settle(service, timeout=30)['cartesian']['preview']
 
-    def test_fk_is_read_only_and_mapping_matches_course_for_reverse_axes(self):
+    def test_fk_is_read_only_and_mapping_matches_reference_for_reverse_axes(self):
         service, bus = self.ready(False)
         self.assertEqual(bus.packets, [])
         self.assertEqual(bus.writes, [])
@@ -109,7 +109,7 @@ class CartesianDeskTests(unittest.TestCase):
         service_time = SimpleNamespace(monotonic=clock, time=time.time, sleep=time.sleep)
         # Only the service clock is controlled. Runner speed cannot consume
         # the modeled lease; real solver and hardware paths still execute.
-        with patch('eai_robot.applications.desktop.service.time', service_time):
+        with patch('eai_robot.runtime.service.time', service_time):
             service.submit('cartesian_start', {'owner': 'one', 'sequence': 1, 'direction': [1, 0, 0], 'speed': 15})
             deadline = time.monotonic() + 30
             while dict(bus.packets[-1]) == before:
@@ -145,7 +145,7 @@ class CartesianDeskTests(unittest.TestCase):
                 raise RuntimeError('test did not release the worker')
             return continuous()
 
-        with (patch('eai_robot.applications.desktop.service.time', service_time),
+        with (patch('eai_robot.runtime.service.time', service_time),
               patch.object(service, '_continuous_cartesian', side_effect=delayed_start)):
             service.submit('cartesian_start', {'owner': 'expired', 'sequence': 1, 'direction': [1, 0, 0], 'speed': 15})
             self.assertTrue(entered.wait(30))

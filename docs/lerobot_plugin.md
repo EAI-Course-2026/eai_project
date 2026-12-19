@@ -12,7 +12,7 @@ the built-in `so101_follower` is the framework's STS3215 driver and cannot drive
 
 LeRobot 0.7.0 reduces `FeetechMotorsBus` to a deprecated alias of its rustypot driver,
 whose model table has no SCS215 and which no longer exposes the serializer the plugin
-extended under the course fork 0.6.2. The plugin therefore ships its own bus,
+extended under the 0.6.2 fork. The plugin therefore ships its own bus,
 `SCS215MotorsBus`, and its own protocol package `eai_scs215` (both in the wheel). Register
 access uses pyserial only: no servo SDK and no rustypot on this path. The behaviour is
 the fork's: model 1315, protocol 1, 1024 ticks, big-endian words, input flushed before
@@ -23,13 +23,13 @@ and sign-magnitude encoding (checked value by value against the fork in both rel
 ## Direct scripts
 
 ```sh
-uv run --locked python scripts/arm_lerobot.py --port /dev/cu.usbmodemYOUR_DEVICE inspect
-uv run --locked python scripts/arm_lerobot.py control --allow-wide-range --dry-run --values 0.5 0.5 0.5 0.5 0.5 0.5
-uv run --locked python scripts/arm_desk.py
+uv run --locked eai-robot arm-lerobot --port /dev/cu.usbmodemYOUR_DEVICE inspect
+uv run --locked eai-robot arm-lerobot control --allow-wide-range --dry-run --values 0.5 0.5 0.5 0.5 0.5 0.5
+uv run --locked eai-robot desk
 ```
 
-Direct scripts, default web/demo backend and course pose tools share the plugin
-bus. `ArmController` keeps the checked motion, homing and 0..1 interface. Course
+Direct scripts, default web/demo backend and pose tools share the plugin
+bus. `ArmController` keeps the checked motion, homing and 0..1 interface. These
 FK/IK, keyboard and vision use the plugin Robot through compatibility aliases.
 Native `arm_serial.py` remains a diagnostics/reference path.
 
@@ -61,7 +61,7 @@ A compatible, separately calibrated teleoperator is required. A physical leader
 has not been validated for this project. This example uses a compatible SO101
 leader with normalized output: **`--teleop.use_degrees=false` is essential**, because
 the framework leader defaults to degrees. Project Cartesian keyboard control
-remains `eai-course keyboard`; generic framework keyboard actions are not six
+remains `eai-robot keyboard`; generic framework keyboard actions are not six
 joint-position actions.
 
 ```sh

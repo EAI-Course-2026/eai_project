@@ -22,7 +22,7 @@ from unittest.mock import patch
 import numpy as np
 
 from eai_robot.config import ROOT
-from eai_robot.control.kinematics.kinematics_backend import create_fk_solver
+from eai_robot.geometry.kinematics_backend import create_fk_solver
 from eai_robot.control.visual_servo.camera_step import (
     ResponseModel, StepInfeasible, counts_per_degree, depth_from_side_px,
     marker_side_px, plan_axis_step, plan_camera_step,
@@ -56,7 +56,7 @@ class Scene:
     def __init__(self, start_degrees, mount, depth_m=0.30, offset_px=(0.0, 0.0),
                  camera_matrix=None):
         self.fk, _ = create_fk_solver(
-            ROOT / "src/eai_robot/control/kinematics/so101_new_calib.urdf")
+            ROOT / "src/eai_robot/geometry/so101_new_calib.urdf")
         self.mount = mount
         self.matrix = K if camera_matrix is None else np.asarray(camera_matrix, float)
         camera = self.fk.forward_kinematics(start_degrees) @ mount
@@ -129,7 +129,7 @@ class FixedRuleSimulationTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from eai_robot.control.kinematics.joint_mapping import (
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         cls.names = ARM_JOINT_NAMES
@@ -453,7 +453,7 @@ class ElbowShareTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from eai_robot.control.kinematics.joint_mapping import (
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         cls.names = ARM_JOINT_NAMES
@@ -692,7 +692,7 @@ class RunnerPlumbingTest(unittest.TestCase):
         return SimpleNamespace(**values)
 
     def test_config_mirrors_the_guard_budgets(self):
-        from eai_robot.applications.visual_servo.fixed_rule_servo import build_config
+        from eai_robot.skills.visual_servo.fixed_rule_servo import build_config
         args = self.args()
         config = build_config(args, K)
         config.validate()
@@ -713,7 +713,7 @@ class RunnerPlumbingTest(unittest.TestCase):
         import json
         import tempfile
         from pathlib import Path
-        from eai_robot.applications.visual_servo.fixed_rule_servo import load_camera_matrix
+        from eai_robot.skills.visual_servo.fixed_rule_servo import load_camera_matrix
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "intrinsics.json"
             path.write_text(json.dumps({"camera_matrix": [[0, 0, 320], [0, 0, 240],
@@ -724,11 +724,11 @@ class RunnerPlumbingTest(unittest.TestCase):
             ROOT / "calibration/vision/camera_intrinsics.json").shape, (3, 3))
 
     def test_camera_origin_follows_the_mount(self):
-        from eai_robot.applications.visual_servo.fixed_rule_servo import camera_origin
+        from eai_robot.skills.visual_servo.fixed_rule_servo import camera_origin
         calibration, mount = load_fixtures()
         fk, _ = create_fk_solver(
-            ROOT / "src/eai_robot/control/kinematics/so101_new_calib.urdf")
-        from eai_robot.control.kinematics.joint_mapping import (
+            ROOT / "src/eai_robot/geometry/so101_new_calib.urdf")
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         mapper = SO101JointMapper(calibration)
@@ -774,7 +774,7 @@ class ForwardPrimitiveTest(unittest.TestCase):
     """Regression: a forward step must pair lift with an opposing wrist."""
 
     def setUp(self):
-        from eai_robot.control.kinematics.joint_mapping import (
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         calibration, self.mount = load_fixtures()
@@ -1091,7 +1091,7 @@ class DiagonalErrorTest(unittest.TestCase):
     DEPTH_M = 0.426
 
     def setUp(self):
-        from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES
+        from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES
         calibration, self.mount = load_fixtures()
         self.names = ARM_JOINT_NAMES
         self.rates = counts_per_degree(calibration)
@@ -1263,14 +1263,14 @@ class SimMarkerDetector:
     """Marker projected from the bus's measured pose instead of from pixels."""
 
     def __init__(self, scene, mapper, bus, marker_id=0, dictionary="DICT_4X4_50"):
-        from eai_robot.vision.detection.ball import BallDetection
+        from eai_robot.perception.detection.ball import BallDetection
         self.scene, self.mapper, self.bus = scene, mapper, bus
         self.marker_id, self.dictionary = marker_id, dictionary
         self.last_marker_id = marker_id
         self._detection = BallDetection
 
     def marker(self, frame_rgb):
-        from eai_robot.vision.detection.aruco import MarkerObservation
+        from eai_robot.perception.detection.aruco import MarkerObservation
         degrees = np.asarray([self.mapper.raw_to_urdf_degrees(name, self.bus.present[name])
                               for name in self.bus.present], dtype=float)
         observation = self.scene.observe(degrees)
@@ -1303,7 +1303,7 @@ class FakeRuntime:
 
 
 def runner_args(**overrides):
-    from eai_robot.applications.visual_servo.fixed_rule_servo import (
+    from eai_robot.skills.visual_servo.fixed_rule_servo import (
         DEFAULT_HAND_EYE, DEFAULT_INTRINSICS,
     )
     values = dict(
@@ -1325,8 +1325,8 @@ class RunnerIntegrationTest(unittest.TestCase):
 
     @classmethod
     def run_runner(cls, scene, bus=None, args=None, gains=None, runtime=None):
-        from eai_robot.applications.visual_servo import fixed_rule_servo
-        from eai_robot.control.execution.feedback import (
+        from eai_robot.skills.visual_servo import fixed_rule_servo
+        from eai_robot.runtime.execution.feedback import (
             arm_degrees_from_raw, read_raw_motors,
         )
         args = args or runner_args()
@@ -1350,14 +1350,14 @@ class RunnerIntegrationTest(unittest.TestCase):
 
     @classmethod
     def scene(cls, depth_m=0.25):
-        from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES
+        from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES
         start = np.array([cls.mapper.raw_to_urdf_degrees(name, RAW[name])
                           for name in ARM_JOINT_NAMES])
         return Scene(start, cls.mount, depth_m=depth_m)
 
     @classmethod
     def setUpClass(cls):
-        from eai_robot.control.kinematics.joint_mapping import (
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         calibration, cls.mount = load_fixtures()
@@ -1472,7 +1472,7 @@ class RunnerIntegrationTest(unittest.TestCase):
                 self.assertLessEqual(e['plan']['requested_counts'][name] * sign, 0)
 
     def test_one_approach_does_not_reacquire_or_repeat_a_lost_forward_step(self):
-        from eai_robot.applications.visual_servo.joint_center import (
+        from eai_robot.skills.visual_servo.joint_center import (
             BoundedJointMotion, TargetLostError,
         )
         original = BoundedJointMotion.move
@@ -1567,7 +1567,7 @@ class MeasuredThresholdRunnerTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from eai_robot.control.kinematics.joint_mapping import (
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         calibration, cls.mount = load_fixtures()
@@ -1621,7 +1621,7 @@ class BaseVersionCompatibilityTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from eai_robot.control.kinematics.joint_mapping import (
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         calibration, cls.mount = load_fixtures()
@@ -1680,7 +1680,7 @@ class BaseVersionCompatibilityTest(unittest.TestCase):
             Observation(corners + [-1.0, 0.0], (640, 480), self.start).validated()
 
     def test_the_geometry_path_agrees_with_the_legacy_corner_path(self):
-        from eai_robot.vision.geometry.targets import TargetGeometry
+        from eai_robot.perception.geometry.targets import TargetGeometry
         legacy = self.scene.observe(self.start)
         geometry = TargetGeometry.from_corners(legacy.corners_px, (640, 480),
                                                0.0, "marker")

@@ -1,6 +1,6 @@
 # 架构与 LeRobot 接入状态
 
-本页描述仓库当前实现。[Robot Use Agent 路线图](development_workstreams.md)维护开发顺序，[技能与执行契约](robot_use_agent_contract.md)定义目标接口。已有模型推理、工件与执行方式见[学习策略指南](policy/README.md)。
+本页描述仓库当前实现。[Robot Use Agent 路线图](development_workstreams.md)维护开发顺序，技能与执行契约定义目标接口。已有模型推理、工件与执行方式见[学习策略指南](policy/README.md)。
 
 SCS215 适配维护在独立仓库 `EAI-Course-2026/eai_project`，以可安装插件
 `lerobot_robot_scs215` 放在 `plugins/lerobot_robot_scs215/`。直接脚本、网页默认后端、
@@ -9,25 +9,20 @@ SO-101 机器人构造器和标准 LeRobot CLI 共用这个插件中的电机总
 ## 项目目标与三层边界
 
 [项目定位](project_scope.md)确定自然语言任务交互、硬件能力边界与任务质量评测。
-Agent 已参照 pi 分为 `policy/model_io`、`policy/agents`、`applications/agent`：模型 I/O、通用核心、机器人应用。
+Agent 已参照 pi 分为 `harness/model_io`、`harness/agents`、`harness/robot`：模型 I/O、通用核心、机器人应用。
 模型层统一消息/JSON/SSE/鉴权；核心管理会话、工具、事件和取消；应用声明能力并注入 prompt/技能。
-详细依赖、生命周期和本轮 pi 快照见[三层说明](agent_layers.md)。
+详细依赖、生命周期和本轮 pi 快照见三层说明。
 
 ## 现有推理与执行路径
 
-`policy/inference` 提供本地学习策略推理和自有 HTTP 服务，`vision/perception` 提供检测器与异步推理接口。上位机 Agent 已装配文字、按回合云语音、演练工具和显式授权的 ArUco 回中。网页手动控制、ArUco 适配层和独立策略 runner 各自持有执行生命周期。三条路径的设备侧调度仍待集成。框架、模型、外部进程和托管 API 见[推理边界](inference_boundaries.md)。
+`policies/inference` 提供本地学习策略推理和自有 HTTP 服务，`vision/perception` 提供检测器与异步推理接口。上位机 Agent 已装配文字、按回合云语音、演练工具和显式授权的 ArUco 回中。网页手动控制、ArUco 适配层和独立策略 runner 各自持有执行生命周期。三条路径的设备侧调度仍待集成。框架、模型、外部进程和托管 API 见[推理边界](inference_boundaries.md)。
 
 ## Python 包边界
 
-当前源码收敛为六个一级能力目录，第二级按功能组织，详见
-[`src/README.md`](../src/README.md)及[路径迁移对照](source_layout_migration.md)。
-`applications/` 包含桌面、遥操作、视觉流程和命令工具；
-`control/` 包含运动学、动作规划、在线执行和视觉控制律；
-`calibration/` 包含舵机标定与相机/手眼接入；`vision/` 包含检测、跟踪与图案；
-`policy/` 包含推理、策略执行与数据；`hardware/` 包含通信和机器人装配。
+按[源码导航](../src/README.md)查找实现。设备线程与执行归 `runtime`，任务流程归 `skills`，
+策略推理和执行归 `policies`，界面与命令归 `interfaces`。
+[路径迁移对照](source_layout_migration.md)列出旧导入及资源的兼容方式。
 
-旧 `arm/`、`poses/`、`motion/`、`kinematics/`、`voice/`、`robots/` 一级包和转发文件已退出源码，
-仓库调用方同步迁移。命令名仍为 `eai-course`，课程资料保持在 `docs/course/`。
 运行时读取 `calibration/servo/results.py`，不加载标定采样流程；
 插件保持独立安装，不反向依赖应用。目录整理没有把所有执行路径合并为同一个控制器。
 
@@ -106,7 +101,7 @@ Homing Offset 初始化。日常控制和扭矩释放不解锁 EEPROM。
 | 实物同步采集、策略回放 | 仍需小规模真实机械臂验收 |
 | CUDA 训练与评估 | 仍需团队 GPU 与实物验证 |
 
-示例见[插件指南](lerobot_plugin.md)，环境与迁移见[共享基线](course/README.md)。
+示例见[插件指南](lerobot_plugin.md)，环境见[环境指南](environments.md)。
 
 ## 上位机 FK/IK 与调度
 
@@ -119,7 +114,7 @@ IK 与范围检查生成 raw 目标，由同一个后端执行。夹爪保持原
 连续输入采用会话与递增序号，300 ms 不续期即暂停保持。暂停保留扭矩，释放关闭
 扭矩；硬件故障尝试释放。页面失焦/切换清除方向，需重新开启键盘。目标、编码器 FK
 与跟随误差分别显示。第一版只约束位置，朝向可能变化，没有碰撞规划；FK 是模型
-估算。详见[操作指南](experiments/scs215_desk.md)和[今日报告](reports/2026-10-02.md)。
+估算。详见[操作指南](experiments/scs215_desk.md)和今日报告。
 
 ## 仓库协作边界
 

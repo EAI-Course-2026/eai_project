@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
 import numpy as np
-from eai_robot.applications.visual_servo import aruco_preview
+from eai_robot.interfaces.cli.visual_servo import aruco_preview
 
 
 class HeadlessCameraTest(unittest.TestCase):
@@ -57,7 +57,7 @@ class HeadlessCameraTest(unittest.TestCase):
                  patch.object(aruco_preview,'ArucoMarkerDetector') as detector, \
                  patch.object(aruco_preview.cv2,'VideoCapture',return_value=camera), \
                  patch.object(aruco_preview.cv2,'imshow') as opencv_show, \
-                 patch('eai_robot.applications.visual_servo.ball.PreviewWindow') as preview:
+                 patch('eai_robot.skills.visual_servo.ball.PreviewWindow') as preview:
                 detector.return_value.detect.return_value=None
                 with self.assertRaisesRegex(RuntimeError,'stopped'):
                     aruco_preview.main()

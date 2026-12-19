@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 import wave
 
-from eai_robot.applications.agent.speech import CloudSpeech, SpeechEndpoint, load_speech, validate_wav
-from eai_robot.policy.model_io.contracts import ProviderError
+from eai_robot.harness.robot.speech import CloudSpeech, SpeechEndpoint, load_speech, validate_wav
+from eai_robot.harness.model_io.contracts import ProviderError
 
 
 def wav_bytes(frames=1600):

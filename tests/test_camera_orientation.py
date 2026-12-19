@@ -18,9 +18,9 @@ from urllib.request import Request, urlopen
 import cv2
 import numpy as np
 
-from eai_robot.applications.desktop.camera import CameraService
-from eai_robot.applications.desktop.server import make_handler
-from eai_robot.vision.capture.orientation import (
+from eai_robot.runtime.camera import CameraService
+from eai_robot.interfaces.desktop.server import make_handler
+from eai_robot.perception.capture.orientation import (
     apply_orientation, describe, normalize_rotation,
 )
 
@@ -58,7 +58,7 @@ class FakeCapture:
 
 def load_script():
     spec = importlib.util.spec_from_file_location(
-        "camera_probe_orientation", ROOT / "scripts/camera_probe.py")
+        "camera_probe_orientation", ROOT / "scripts/diagnostics/camera_probe.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

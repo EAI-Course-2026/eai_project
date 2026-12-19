@@ -35,7 +35,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, URDF_LIMITS
+from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES, URDF_LIMITS
 from eai_robot.control.visual_servo.aruco_ibvs import point_interaction_matrix
 from eai_robot.control.visual_servo.empirical import OBSERVED_MOTION_COUNTS
 from eai_robot.control.visual_servo.joint_adapter import camera_joint_jacobian

@@ -32,7 +32,7 @@ uv run --locked --project environments/training python scripts/check_training_en
 ```
 
 A successful software-only check does not validate a GPU or training job.
-The check rejects a Git or course-fork LeRobot, and a training environment that installed
+The check rejects a Git or 0.6.2-fork LeRobot, and a training environment that installed
 the control application or the hardware plugin.
 **macOS is the only supported platform**; the Windows training installer and
 Conda adapter were removed on 2026-11-28. See [the macOS environment guide](../../docs/environments.md)

@@ -47,3 +47,8 @@ calibrated = false
 backend = "opencv"
 index_or_path = "" # Set an integer locally; never assume the same index on another machine.
 fps = 30 # Must match what the camera reports; many 640x480 modules offer 30 only.
+
+# A 手动示教，B 执行。各臂的 port 和 calibration 在本机 [arms.arm_01]、[arms.arm_02] 登记。
+[teleop]
+leader = "arm_01"
+follower = "arm_02"

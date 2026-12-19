@@ -2,7 +2,7 @@
 
 应用层实现位于 `src/eai_robot/policy/`，入口为 `python scripts/policy.py`。本页维护当前命令和能力边界；导入、诊断、下载、离线推理和服务器不连接硬件。
 
-接手前补齐的任务、设备与数据条件见[接续条件](next_session.md)。2026-10-03 的测量及当时 PR 状态保存在[历史交接](../archive/2026-10-03-policy-infrastructure.md)，不据此宣称新版本通过 GPU 或实物验收。Agent 集成阶段见[路线图](../development_workstreams.md)和[推理边界](../inference_boundaries.md)。
+接手前补齐的任务、设备与数据条件见[接续条件](next_session.md)。2026-10-03 的测量及当时 PR 状态保存在历史交接，不据此宣称新版本通过 GPU 或实物验收。Agent 集成阶段见[路线图](../development_workstreams.md)和[推理边界](../inference_boundaries.md)。
 
 ## 当前可用范围
 
@@ -30,7 +30,7 @@ uv run --locked python scripts/policy.py dry-run --manifest tests/fixtures/polic
 ```
 
 训练环境不安装第二份应用；脚本从该 checkout 的 `src/` 加载应用模块。
-框架工厂与 pre/post processors 来自锁定安装。加载权重前检查框架来源、checkpoint 配置、全文件 SHA256 与外部资产。旧 fork 模型清单需要对应框架，0.7.0 下拒绝加载。迁移证据见[训练验证](../reports/2026-11-28-lerobot-v070-training-verification.md)和[控制验证](../reports/2026-11-28-lerobot-v070-control-migration.md)。
+框架工厂与 pre/post processors 来自锁定安装。加载权重前检查框架来源、checkpoint 配置、全文件 SHA256 与外部资产。旧 fork 模型清单需要对应框架，0.7.0 下拒绝加载。迁移证据见训练验证和控制验证。
 
 ```sh
 # 元数据即可发现单位、维度、视角或统计缺口
@@ -112,7 +112,7 @@ machine hardware config 是另一份本机文件。图像以有界 RGB bytes 的
    串口、共享标定路径以及 manifest 中各相机来源对应的实际设备。A 组使用顶视 `top` 和腕部 `wrist`。
 2. 逐一确认真实视角、RGB、分辨率、帧率及夹爪方向；不能把同一物理相机映射成两路。
 3. 核对模型/data 的归一化单位与标定摘要。基础模型未知契约不能开启真实 shadow。
-4. 只读 HTTP shadow 的本机预算文件填写 `response_timeout_s`。历史同步运动入口使用另一个本机文件，由实测与任务验收确定观测年龄、采集时间差、回复超时、动作有效期、单步变化和跟踪误差。同步运动文件名为 `sync-motion.local.json`，可用字段见 [Budgets](../../src/eai_robot/policy/execution/safety.py)。
+4. 只读 HTTP shadow 的本机预算文件填写 `response_timeout_s`。历史同步运动入口使用另一个本机文件，由实测与任务验收确定观测年龄、采集时间差、回复超时、动作有效期、单步变化和跟踪误差。同步运动文件名为 `sync-motion.local.json`，可用字段见 [Budgets](../../src/eai_robot/policies/execution/safety.py)。
 5. GUI 与其他进程先断开。只有明确运行 `shadow/run/record-demo` 才连接设备。
 
 ```sh
@@ -149,12 +149,12 @@ uv run --locked python scripts/policy.py run \
 ## LeRobot RTC 动作队列的离线检查
 
 SmolVLA 的部署对齐以 [LeRobot RTC](https://huggingface.co/docs/lerobot/en/rtc) 为基准。
-训练环境的 `scripts/smolvla_rtc_queue.py` 直接复用锁定版的 `RTCInferenceConfig` 和
+训练环境的 `scripts/deployment/smolvla_rtc_queue.py` 直接复用锁定版的 `RTCInferenceConfig` 和
 `ActionQueue`，使用官方默认的 30 步补充阈值、10 步引导视野。给它一份留出回放的
 `predictions.jsonl`，可注入实测 HTTP 延迟，检查 15 Hz 的缓冲断粮和模拟观测年龄。
 
 ```sh
-uv run --locked --project environments/training python scripts/smolvla_rtc_queue.py \
+uv run --locked --project environments/training python scripts/deployment/smolvla_rtc_queue.py \
   PATH_TO_REPLAY/predictions.jsonl --hz 15 --chunk-steps 50
 ```
 
@@ -164,7 +164,7 @@ uv run --locked --project environments/training python scripts/smolvla_rtc_queue
 
 ## 人工示范、导出与训练
 
-两支机械臂主从采集见 [B 臂遥操 A 臂与录制](ab_teleop.md)。
+两支机械臂主从采集见 [A 臂遥操 B 臂与录制](ab_teleop.md)。
 
 只有 follower 时，可用 `record-demo` 进行关节键盘采集。不是现有 Cartesian 键盘或 GUI
 的旁路 recorder，也不要求购买 leader。它复用唯一 Robot 与动作门禁；键盘线程仅更新
@@ -241,7 +241,7 @@ uv run --locked --project environments/training python scripts/check_training_en
 ```
 
 离线测试包含真实 ACT checkpoint、官方标准化一次、真实回环 HTTP、门禁故障、
-模拟人工录制、标准 LeRobot 本地数据导出和 π0.5 加载错误。ACT CPU/MPS 模拟短训见[训练验证](../reports/2026-11-28-lerobot-v070-training-verification.md)。真实 RGB 同步录制、NVIDIA/CUDA 和任务策略 rollout 待验。
+模拟人工录制、标准 LeRobot 本地数据导出和 π0.5 加载错误。ACT CPU/MPS 模拟短训见训练验证。真实 RGB 同步录制、NVIDIA/CUDA 和任务策略 rollout 待验。
 
 设计依据按固定源码优先，动态官方文档作参考：
 [ACT](https://huggingface.co/docs/lerobot/main/act)、

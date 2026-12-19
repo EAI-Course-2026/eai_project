@@ -11,12 +11,12 @@ import unittest
 import cv2
 import numpy as np
 
-from eai_robot.applications.visual_servo.cli import load_intrinsics, propose
+from eai_robot.interfaces.cli.visual_servo.cli import load_intrinsics, propose
 from eai_robot.control.visual_servo.aruco_ibvs import desired_square_corners, point_interaction_matrix
 from eai_robot.control.visual_servo.controller import ibvs_step, simple_step
-from eai_robot.vision.detection.aruco import ArucoMarkerDetector
-from eai_robot.vision.features import VisualFeatures
-from eai_robot.vision.tracking.optical_flow import ObjectFlowTracker
+from eai_robot.perception.detection.aruco import ArucoMarkerDetector
+from eai_robot.perception.features import VisualFeatures
+from eai_robot.perception.tracking.optical_flow import ObjectFlowTracker
 
 
 K = np.array([[600., 0, 320], [0, 600., 240], [0, 0, 1]])
@@ -135,7 +135,7 @@ class ServoTests(unittest.TestCase):
             code = '''
 import sys
 from eai_robot.cli import main
-sys.argv = ['eai-course', 'visual-servo', '--image', sys.argv[1], '--marker-id', '0']
+sys.argv = ['eai-robot', 'visual-servo', '--image', sys.argv[1], '--marker-id', '0']
 assert main() == 0
 assert not any(n.startswith(('lerobot', 'serial', 'eai_robot.hardware.robots', 'eai_robot.hardware')) for n in sys.modules)
 '''
@@ -168,7 +168,7 @@ assert not any(n.startswith(('lerobot', 'serial', 'eai_robot.hardware.robots', '
             code = '''
 import sys
 from eai_robot.cli import main
-sys.argv = ['eai-course', 'visual-servo', '--mode', 'ibvs', '--image', sys.argv[1],
+sys.argv = ['eai-robot', 'visual-servo', '--mode', 'ibvs', '--image', sys.argv[1],
             '--marker-id', '0', '--marker-length-m', '0.05', '--intrinsics', sys.argv[2]]
 assert main() == 0
 assert not any(n.startswith(('lerobot', 'serial', 'eai_robot.hardware')) for n in sys.modules)

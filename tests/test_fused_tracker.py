@@ -21,17 +21,17 @@ import numpy as np
 from eai_robot.control.visual_servo.fixed_rule import (
     FixedRuleConfig, FixedRuleController, Observation,
 )
-from eai_robot.vision.geometry.scale import ExtentScale
-from eai_robot.vision.geometry.targets import TargetGeometry
-from eai_robot.vision.perception.async_detector import DetectorHealth
-from eai_robot.vision.perception.detector import Detection, DetectionBatch
-from eai_robot.vision.tracking.base import (
+from eai_robot.perception.geometry.scale import ExtentScale
+from eai_robot.perception.geometry.targets import TargetGeometry
+from eai_robot.perception.perception.async_detector import DetectorHealth
+from eai_robot.perception.perception.detector import Detection, DetectionBatch
+from eai_robot.perception.tracking.base import (
     COASTING, LOST, TRACKING, TrackerReading, TrackerSpec, TrackerStatus,
 )
-from eai_robot.vision.tracking.fused import (
+from eai_robot.perception.tracking.fused import (
     FusedTracker, roi_from_geometry,
 )
-from eai_robot.vision.tracking.support_points import SupportPointTracker
+from eai_robot.perception.tracking.support_points import SupportPointTracker
 
 
 def box_geometry(centre=(320.0, 240.0), side=60.0, captured_at=0.0,

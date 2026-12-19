@@ -38,13 +38,7 @@ dist/
 !/calibration/vision/camera_intrinsics.json
 !/calibration/vision/hand_eye_result.json
 
-# Hand-in payloads stay local. Commit only the directory guides.
-!/deliverables/
-/deliverables/*
-!/deliverables/README.md
-!/deliverables/assignment-[0-9][0-9]/
-/deliverables/assignment-[0-9][0-9]/*
-!/deliverables/assignment-[0-9][0-9]/README.md
+/deliverables/
 # Legacy hand-in paths stay ignored during migration.
 /assignment2_handin/
 /scripts/package_assignment2.py
@@ -70,3 +64,9 @@ configs/agent/*.local.json
 
 # API profile secrets produced by agent-config (also covered by .env.*).
 configs/agent/*.local.env
+
+!/src/eai_robot/data/
+/src/eai_robot/data/*
+!/src/eai_robot/data/*.py
+
+/local/

@@ -11,10 +11,10 @@ import unittest
 
 import numpy as np
 
-from eai_robot.vision.geometry.scale import (
+from eai_robot.perception.geometry.scale import (
     ExtentScale, depth_from_side_px, relative_extent_change,
 )
-from eai_robot.vision.geometry.targets import (
+from eai_robot.perception.geometry.targets import (
     EXTENT_CONVENTIONS, TargetGeometry, convex_hull, mean_edge_px, polygon_area,
     quad_from_points, to_side_equivalent,
 )

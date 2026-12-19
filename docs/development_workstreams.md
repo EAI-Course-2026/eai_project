@@ -2,19 +2,19 @@
 
 以 2026-11-28 的 develop（`6af9148`）为基线。产品入口沿用现有上位机。操作者用文字或按回合语音提交任务，Agent 澄清目标、选择可用的操作技能并展示进度。设备侧执行经授权的计划，独立检查任务结果。上位机提供停止、人工接管和本地试验回看。
 
-首个完整交付是单臂固定场景抓放。操作者说「把红色方块放进蓝色盒子」，Agent 启动抓放任务，现场人员可随时停止，界面根据物体证据显示完成、失败或待确认。随后在同一任务上接入其他执行方式。阶段、接口和评测分别由本文、[技能与执行契约](robot_use_agent_contract.md)及[任务评测与 Episode](robot_use_agent_evaluation.md)维护。
+首个完整交付是单臂固定场景抓放。操作者说「把红色方块放进蓝色盒子」，Agent 启动抓放任务，现场人员可随时停止，界面根据物体证据显示完成、失败或待确认。随后在同一任务上接入其他执行方式。阶段、接口和评测分别由本文、技能与执行契约及任务评测与 Episode维护。
 
 ## 当前起点
 
 | 可复用能力 | 源码入口（应用路径相对 `src/eai_robot/`） | 集成缺口 |
 |---|---|---|
-| 网页文本、按回合 ASR/TTS、工具调用和取消 | `applications/desktop/{agent,agent_config,server}.py`、`applications/agent/session.py`、`policy/agents/` | 跨回合的物理任务状态、执行权和验证仍需应用层管理 |
-| 手动关节 / XYZ、路径预览、反馈守卫 | `applications/desktop/service.py`、`control/` | 当前主要是位置 IK。抓放前须测量 TCP、夹爪姿态、可达区和净空 |
-| 共享帧、ArUco 回中、检测器接口 | `applications/agent/hardware_visual.py`、`applications/visual_servo/`、`vision/` | 回中使用独立视觉执行路径，回中证据只覆盖固定目标对齐。需要接入同一设备执行权并补工作台定位和抓放验证 |
-| 本机/远端策略推理、动作块门禁、采集和导出 | `policy/inference/`、`policy/execution/`、`policy/data/` | 当前 headless 运行器独立持有设备，接入上位机要适配已有 owner。缺本机任务的配对权重、RGB 示范与受控回放 |
+| 网页文本、按回合 ASR/TTS、工具调用和取消 | `interfaces/desktop/{agent,agent_config,server}.py`、`harness/robot/session.py`、`harness/agents/` | 跨回合的物理任务状态、执行权和验证仍需应用层管理 |
+| 手动关节 / XYZ、路径预览、反馈守卫 | `runtime/service.py`、`control/` | 当前主要是位置 IK。抓放前须测量 TCP、夹爪姿态、可达区和净空 |
+| 共享帧、ArUco 回中、检测器接口 | `harness/robot/hardware_visual.py`、`skills/visual_servo/`、`vision/` | 回中使用独立视觉执行路径，回中证据只覆盖固定目标对齐。需要接入同一设备执行权并补工作台定位和抓放验证 |
+| 本机/远端策略推理、动作块门禁、采集和导出 | `policies/inference/`、`policies/execution/`、`data/` | 当前 headless 运行器独立持有设备，接入上位机要适配已有 owner。缺本机任务的配对权重、RGB 示范与受控回放 |
 | SCS215 硬件与 LeRobot 0.7.0 插件 | `plugins/lerobot_robot_scs215/`、`hardware/` | 合并版的 RGB/视觉回归及肘部受阻排查待做。第二臂、相机与外参逐设备核实 |
 
-验收范围查[当前基线](milestones.md)。运行命令查[上位机手册](desktop_agent.md)和[学习策略指南](policy/README.md)。
+验收范围查[当前基线](milestones.md)。运行命令查上位机手册和[学习策略指南](policy/README.md)。
 
 ## 阶段与完成条件
 
@@ -32,12 +32,12 @@
 
 | 顺序 | 任务分支 | 改动与验收 |
 |---|---|---|
-| 1 | `codex/agent-task-dry-run` | 在 `applications/agent` 给一个 P0 演练 handler 接入 start/status/cancel。复用现有 schema、工具循环和 stop 入口。在现有 HTTP 服务中走「提交→查询→验证→终态」，保留文字、语音和旧 ArUco 入口。用两浏览器会话、可控时钟和伪设备验收，生成一个完整 Episode |
+| 1 | `codex/agent-task-dry-run` | 在 `harness/robot` 给一个 P0 演练 handler 接入 start/status/cancel。复用现有 schema、工具循环和 stop 入口。在现有 HTTP 服务中走「提交→查询→验证→终态」，保留文字、语音和旧 ArUco 入口。用两浏览器会话、可控时钟和伪设备验收，生成一个完整 Episode |
 | 2 | `codex/agent-motion-ownership` | 在设备侧统一手动和技能的排他写入。先用假设备接入手动与现有 ArUco 路径。验证争用、取消与写前竞争、反馈故障、停止失败后的禁止接管、路径退出后释放和顺序接管 |
 | 3 | `codex/pnp-scene-replay` | 定义桌面、物体、容器与 TCP 的坐标关系，采集/回放流程先用标注帧与观测夹具。验证漂移、遮挡、帧过期、物体与容器歧义、放置误判。输出预检和验证结果 |
 | 4 | `codex/pnp-p0-rollout` | 串联有界抓放状态机和结果验证。离线跑成功、掉落、目标丢失和停止场景，再单独安排现场授权窗口。只有现场验收后才开放该实体工作台的 P0 真机路由 |
 
-前两项共用[任务与执行契约](robot_use_agent_contract.md)。第一个 PR 的完成条件是同一上位机可看到唯一 `task_id`、阶段、终态、失败原因和对应 Episode。模拟结果带演练标识。启动超时后的重复提交要复用去重键，停止后查状态可看到旧任务终态，一次提交只产生一份执行记录。
+前两项共用任务与执行契约。第一个 PR 的完成条件是同一上位机可看到唯一 `task_id`、阶段、终态、失败原因和对应 Episode。模拟结果带演练标识。启动超时后的重复提交要复用去重键，停止后查状态可看到旧任务终态，一次提交只产生一份执行记录。
 
 ## RUA 并行验证
 

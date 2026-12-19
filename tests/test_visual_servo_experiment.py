@@ -12,7 +12,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from eai_robot.applications.visual_servo import experiment
+from eai_robot.skills.visual_servo import experiment
 from eai_robot.calibration.servo.results import load
 from eai_robot.config import ROOT
 from test_arm import FakeArm

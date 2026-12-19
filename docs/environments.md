@@ -2,8 +2,8 @@
 
 本仓库只支持 **macOS** 上的控制与训练环境。Windows 安装脚本、CUDA-on-Windows 与 Conda 适配已于
 2026-11-28 停用，相关入口从本文、README 与 CI 中移除；源码里少数平台兼容分支保留，但不再有维护与验收承诺。
-历史记录见 [Conda 适配报告](reports/2026-10-22-conda-adapter.md) 与
-[Windows 上位机麦克风验收](reports/2026-10-24-windows-agent-microphone.md)。
+历史记录见 Conda 适配报告 与
+Windows 上位机麦克风验收。
 
 控制环境安装 PyPI 官方发布版 LeRobot **0.7.0** 与本仓库的 `lerobot_robot_scs215` 插件，
 由根目录 `uv.lock` 固定；`scripts/check_env.py` 要求它来自包索引而不是 Git 检出。
@@ -94,8 +94,8 @@ cp configs/hardware.example.toml configs/hardware.local.toml
 不提交；标定属于实体机械臂，换电脑不需要重做。先做只读检查：
 
 ```sh
-uv run --locked python scripts/arm_serial.py inspect
-uv run --locked eai-course fk --hardware --port /dev/tty.usbmodem000000000001
+uv run --locked eai-robot arm-serial inspect
+uv run --locked eai-robot fk --hardware --port /dev/tty.usbmodem000000000001
 ```
 
 软件安装成功不等于硬件验收。同一串口只允许一个控制进程。
@@ -108,7 +108,7 @@ uv run --locked python -c "import tkinter; from PIL import Image, ImageTk; print
 uv run --locked python -m tkinter
 ```
 
-第二条会打开 Tk 演示窗口，关掉后再用 `uv run --locked eai-course vision --preview --camera-index 0` 做纯相机检测，
+第二条会打开 Tk 演示窗口，关掉后再用 `uv run --locked eai-robot vision --preview --camera-index 0` 做纯相机检测，
 按需替换相机序号。省略 `--preview` 保持控制台检测；不加 `--execute` 不会打开电机总线。
 macOS 需要在系统设置中给终端或编辑器授予「相机」权限，键盘监听还需要「输入监控/辅助功能」；
 离线导入和 `--help` 不需要这些权限。

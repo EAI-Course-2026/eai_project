@@ -4,12 +4,12 @@ from unittest.mock import patch, PropertyMock
 from lerobot_robot_scs215 import SCS215MotorsBus
 from eai_robot.calibration.servo.results import feedback_in_range
 from eai_robot.hardware.robots.so101 import make_robot
-from eai_robot.control.kinematics.joint_mapping import SO101JointMapper
-from eai_robot.applications.tools.cartesian_plan import raw_outside_calibration
+from eai_robot.geometry.joint_mapping import SO101JointMapper
+from eai_robot.interfaces.cli.tools.cartesian_plan import raw_outside_calibration
 
 
 class RestFeedbackTests(unittest.TestCase):
-    def test_course_start_clamps_small_drift_without_expanding_goals(self):
+    def test_start_clamps_small_drift_without_expanding_goals(self):
         for boundary, drift in (("range_min", -4), ("range_min", -5), ("range_max", 5)):
             with self.subTest(boundary=boundary):
                 robot = make_robot("FAKE")

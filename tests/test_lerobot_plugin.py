@@ -4,7 +4,7 @@
 writes, torque release and the Robot/CLI code under test are the installed ones.
 """
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, nullcontext
 import importlib
 import importlib.metadata
 import io
@@ -28,7 +28,7 @@ from lerobot_robot_scs215 import (
 from lerobot_robot_scs215.safety import JOINTS, feedback_in_range
 from eai_robot.calibration.servo.results import load
 from eai_robot.hardware.robots.so101 import DEFAULT_CALIBRATION, SO101Follower, SO101MotorsBus
-from eai_robot.applications.teleoperation import keyboard as keyboard_controller
+from eai_robot.interfaces.input import keyboard as keyboard_controller
 from scs215_sim import SimulatedArm
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,6 +74,7 @@ class PluginTests(unittest.TestCase):
             (),
             dict(
                 port="FAKE",
+                reset_only=False, anchor=None,
                 robot_id="test",
                 calibration=DEFAULT_CALIBRATION,
                 urdf=keyboard_controller.DEFAULT_URDF,
@@ -89,7 +90,63 @@ class PluginTests(unittest.TestCase):
             ),
         )()
 
+    def operator_terminal(self):
+        self.enterContext(patch("sys.stdin.isatty", return_value=True))
+        self.enterContext(patch("subprocess.run", return_value=Mock(returncode=1)))
+        self.enterContext(patch("fcntl.ioctl"))
+        self.enterContext(patch("eai_robot.interfaces.input.reset.terminal",
+                                return_value=nullcontext(lambda: b"x")))
+
+    def test_keyboard_overvoltage_prevents_enable(self):
+        self.operator_terminal()
+        hardware = SimulatedArm()
+        hardware.voltage = 74
+        with hardware.active(), patch("builtins.input", return_value="START KEYBOARD CONTROL"), \
+             redirect_stdout(io.StringIO()), self.assertRaises(keyboard_controller.pair_ready.ResetPowerFault):
+            keyboard_controller.run_controller(self.keyboard_args())
+        self.assertEqual(hardware.writes, [])
+
+    def test_b_reset_from_command_and_keyboard_use_same_serial_session(self):
+        from types import SimpleNamespace
+        self.operator_terminal()
+        for standalone in (True, False):
+            with self.subTest(standalone=standalone), tempfile.TemporaryDirectory() as directory:
+                hardware = SimulatedArm()
+                args = self.keyboard_args()
+                args.reset_only = standalone
+                args.trace = Path(directory) / "session.jsonl"
+                args.compensate_home = True
+                args.anchor = SimpleNamespace(follower=np.zeros(6))
+                state = keyboard_controller.KeyboardState()
+                state.home.set()
+                def stop():
+                    state.quit_requested.set()
+                    return set()
+                def confirm(delay=None):
+                    return b"y" if delay is None else None
+                phrase = "START B RESET" if standalone else "START KEYBOARD CONTROL"
+                with hardware.active(), patch("builtins.input", return_value=phrase), \
+                     patch.object(keyboard_controller, "keyboard", Mock()), \
+                     patch.object(keyboard_controller, "KeyboardState", return_value=state), \
+                     patch.object(state, "snapshot", side_effect=stop), \
+                     patch("eai_robot.interfaces.input.reset.terminal",
+                           side_effect=[nullcontext(confirm), nullcontext(lambda: b"x")]), \
+                     redirect_stdout(io.StringIO()):
+                    mapper = keyboard_controller.SO101JointMapper(hardware.calibration)
+                    args.anchor.follower = np.array([mapper.raw_to_normalized(j, hardware.positions[j])
+                                                     for j in JOINTS])
+                    hardware.positions["shoulder_pan"] += 6
+                    trace = io.StringIO()
+                    self.assertEqual(keyboard_controller.run_controller(args, trace), 0)
+                self.assertEqual(set(hardware.torque.values()), {0})
+                report, = Path(directory).glob("reset-*.jsonl")
+                self.assertIn("settled", json.loads(report.read_text().splitlines()[-1]))
+                rows = list(map(json.loads, trace.getvalue().splitlines()))
+                self.assertEqual(sum(r["event"] == "enable_hold" for r in rows), 1)
+                self.assertEqual(sum(r["event"] == "resume" for r in rows), int(not standalone))
+
     def test_keyboard_does_not_seed_goals_before_robot_preflight(self):
+        self.operator_terminal()
         hardware = SimulatedArm()
         elbow_endpoint = hardware.calibration["elbow_flex"].range_max
         hardware.positions["elbow_flex"] = elbow_endpoint + 1
@@ -105,7 +162,6 @@ class PluginTests(unittest.TestCase):
             pressed = next(keys, None)
             if pressed is None:
                 state.quit_requested.set()
-                state.emergency_requested.set()
                 return set()
             return pressed
 
@@ -135,7 +191,13 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(elbow_goals[0], elbow_endpoint)
         self.assertEqual(elbow_goals, sorted(elbow_goals, reverse=True))
         self.assertEqual(set(hardware.torque.values()), {0})
-        start, *ticks = map(json.loads, trace.getvalue().splitlines())
+        rows = list(map(json.loads, trace.getvalue().splitlines()))
+        self.assertEqual(rows[-1]["torque"], dict.fromkeys(JOINTS, 0))
+        start, *ticks = [r for r in rows if r["event"] in {"start", "tick"}]
+        writes = [r for r in rows if r["event"] == "write"]
+        self.assertEqual(len(writes), sum(t["sent"] for t in ticks))
+        for row in writes:
+            self.assertEqual(row["supply"]["shoulder_lift"], {"load": 0, "voltage": 50})
         tick, *_, last_move = [row for row in ticks if row["sent"]]
         self.assertEqual(start["pre_enable_position_counts"]["elbow_flex"], elbow_endpoint + 1)
         self.assertEqual(start["position_counts"]["elbow_flex"], elbow_endpoint)
@@ -149,7 +211,7 @@ class PluginTests(unittest.TestCase):
         self.assertGreater(tick["goal_counts"]["gripper"], gripper)
         close, = [row for row in ticks if row["keys"] == ["c"]]
         self.assertLess(close["goal_counts"]["gripper"], tick["goal_counts"]["gripper"])
-        self.assertEqual(close["gripper_feedback"]["voltage_v"], 7.4)
+        self.assertEqual(close["gripper_feedback"]["voltage_v"], 5.0)
         self.assertEqual(close["gripper_feedback"]["load_raw"], 0)
         self.assertEqual(close["goal_tcp_mm"], ticks[3]["goal_tcp_mm"])
         both, = [row for row in ticks if row["keys"] == ["c", "o"]]
@@ -159,6 +221,7 @@ class PluginTests(unittest.TestCase):
         self.assertTrue(all(not row["sent"] and not row["keys"] for row in idle))
 
     def test_keyboard_rechecks_feedback_tolerance_after_confirmation(self):
+        self.operator_terminal()
         hardware = SimulatedArm()
         elbow_endpoint = hardware.calibration["elbow_flex"].range_max
         hardware.positions["elbow_flex"] = elbow_endpoint + 5
@@ -175,15 +238,19 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(set(hardware.torque.values()), {0})
 
     def test_keyboard_can_open_a_reversed_gripper_without_moving_the_arm(self):
+        self.operator_terminal()
         hardware = SimulatedArm()
         initial = dict(hardware.positions)
         state = keyboard_controller.KeyboardState()
         args = self.keyboard_args()
         args.gripper_reversed = True
 
+        pressed = iter([{"o"}])
         def press_open():
-            state.quit_requested.set()
-            return {"o"}
+            keys = next(pressed, set())
+            if not keys:
+                state.quit_requested.set()
+            return keys
 
         with (
             hardware.active(),
@@ -200,6 +267,7 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(set(hardware.torque.values()), {0})
 
     def test_keyboard_rejects_existing_torque_without_writes_or_release(self):
+        self.operator_terminal()
         hardware = SimulatedArm()
         hardware.torque["shoulder_pan"] = 1
         with hardware.active(), patch("builtins.input") as confirmation:
@@ -210,6 +278,50 @@ class PluginTests(unittest.TestCase):
             confirmation.assert_not_called()
         self.assertEqual(hardware.writes, [])
         self.assertEqual(hardware.torque["shoulder_pan"], 1)
+
+    def test_keyboard_rotates_wrist_independently_and_keeps_its_count_during_translation(self):
+        self.operator_terminal()
+        hardware = SimulatedArm()
+        hardware.positions.update(zip(JOINTS[:-1], (533, 315, 602, 325, 500), strict=True))
+        initial = hardware.positions.copy()
+        state = keyboard_controller.KeyboardState()
+        keys = iter(({"j"}, {"l", "w"}, {"l"}, set(), {"w"}, {"w"}, {"w"}))
+        trace = io.StringIO()
+        args = self.keyboard_args()
+        args.speed_mm_s = 50
+
+        def next_keys():
+            pressed = next(keys, None)
+            if pressed is None:
+                state.quit_requested.set()
+                return set()
+            return pressed
+
+        with (
+            hardware.active(),
+            patch.object(state, "snapshot", side_effect=next_keys),
+            patch.object(keyboard_controller, "KeyboardState", return_value=state),
+            patch.object(keyboard_controller, "keyboard", Mock()),
+            patch("builtins.input", side_effect=["START KEYBOARD CONTROL", ""]),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(keyboard_controller.run_controller(args, trace), 0)
+
+        ticks = [r for r in map(json.loads, trace.getvalue().splitlines()) if r["event"] == "tick"]
+        negative, simultaneous, positive, released, *rest = ticks
+        self.assertLess(negative["goal_counts"]["wrist_roll"], initial["wrist_roll"])
+        self.assertGreater(simultaneous["wrist_goal_deg"], negative["wrist_goal_deg"])
+        self.assertGreater(positive["wrist_goal_deg"], simultaneous["wrist_goal_deg"])
+        for tick in (negative, simultaneous, positive):
+            self.assertTrue(tick["sent"])
+            self.assertEqual({name: tick["goal_counts"][name] for name in JOINTS if name != "wrist_roll"},
+                             {name: value for name, value in initial.items() if name != "wrist_roll"})
+        chosen = positive["goal_counts"]["wrist_roll"]
+        self.assertFalse(released["sent"])
+        self.assertTrue(all(tick["goal_counts"]["wrist_roll"] == chosen for tick in rest))
+        self.assertGreater(rest[-1]["goal_tcp_mm"][0], positive["goal_tcp_mm"][0])
+        self.assertEqual(hardware.positions["wrist_roll"], chosen)
+        self.assertEqual(set(hardware.torque.values()), {0})
 
     def config(self, **kwargs):
         return SCS215SO101FollowerConfig(
@@ -249,7 +361,7 @@ assert not robot.is_connected
             "lerobot_robot_scs215",
         )
 
-    def test_course_and_direct_bus_share_the_plugin_classes(self):
+    def test_built_and_direct_bus_share_the_plugin_classes(self):
         from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus as DirectBus
 
         self.assertIs(DirectBus, SCS215MotorsBus)

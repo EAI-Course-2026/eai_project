@@ -8,11 +8,11 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from eai_robot.applications.agent.demo import DemoProvider
-from eai_robot.applications.desktop.agent import DeskAgent
-from eai_robot.applications.desktop.server import make_handler
-from eai_robot.policy.agents.loop import AgentSession
-from eai_robot.policy.agents.tools import ToolRegistry
+from eai_robot.harness.robot.demo import DemoProvider
+from eai_robot.interfaces.desktop.agent import DeskAgent
+from eai_robot.interfaces.desktop.server import make_handler
+from eai_robot.harness.agents.loop import AgentSession
+from eai_robot.harness.agents.tools import ToolRegistry
 from test_cloud_speech import wav_bytes
 
 

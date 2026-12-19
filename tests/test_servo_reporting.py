@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from eai_robot.applications.visual_servo.reporting import summarize,read_records
+from eai_robot.skills.visual_servo.reporting import summarize,read_records
 
 
 def motion(stamp=1,actual=7):

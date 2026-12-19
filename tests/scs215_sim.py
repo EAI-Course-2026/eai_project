@@ -48,6 +48,7 @@ class SimulatedArm:
     """Six servos with the shared calibration; `torque`, `positions` and `status` are live state."""
 
     def __init__(self):
+        self.voltage = 50
         self.calibration = load(DEFAULT_CALIBRATION)
         self.joints = {c.id: name for name, c in self.calibration.items()}
         self.positions = {n: (c.range_min + c.range_max) // 2 for n, c in self.calibration.items()}
@@ -119,7 +120,7 @@ class SimulatedArm:
         elif address == PRESENT_LOAD:
             data = b"\x00\x00"
         elif address == PRESENT_VOLTAGE:
-            data = bytes([74])
+            data = bytes([self.voltage])
         elif address == STATUS:
             data = bytes([self.status[joint]])
         else:

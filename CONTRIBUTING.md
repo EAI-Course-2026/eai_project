@@ -32,8 +32,8 @@ uv run --locked python scripts/check_repository.py
 CI 不覆盖前端语法与打包，改这两处时本地补跑：
 
 ```sh
-node --check src/eai_robot/applications/desktop/assets/app.js
-uv build --wheel --all-packages
+node --check src/eai_robot/interfaces/desktop/assets/app.js
+uv run --locked -- uv build --wheel --all-packages
 ```
 
 涉及训练依赖时另跑
