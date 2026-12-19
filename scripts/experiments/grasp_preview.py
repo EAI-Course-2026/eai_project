@@ -4,7 +4,7 @@ import numpy as np
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.experiments.mat_scan import BASE, GRID_HALF_MM, read, ruler, corrected
+from scripts.experiments.mat_scan import BASE, GRID_HALF_MM, load_reference, read, ruler, corrected
 
 
 def preview(model, obj, block, height, gap, yaw, face, margin=3., lift=4.):
@@ -37,9 +37,13 @@ if __name__=="__main__":
         ap.add_argument("--"+name,required=True,type=float,help=help_text)
     ap.add_argument("--margin",default=3.,type=float)
     ap.add_argument("--lift",default=4.,type=float)
+    ap.add_argument("--profile",type=Path,help="可选 workstation profile TOML")
+    ap.add_argument("--reference",type=Path,help="可选局部接触补偿 JSON")
     args=vars(ap.parse_args())
+    profile_path=args.pop("profile")
+    reference_path=args.pop("reference")
     try:
-        result=preview(read(BASE/"reference.json"),ruler(" ".join(args.pop("center"))),**args)
+        result=preview(load_reference(profile_path,reference_path),ruler(" ".join(args.pop("center"))),**args)
     except ValueError as exc:
         ap.error(str(exc))
     print("仅离线预览。假设工具竖直、所标尖角最低、夹持面沿指宽居中。")

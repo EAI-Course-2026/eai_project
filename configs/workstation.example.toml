@@ -6,14 +6,18 @@ schema_version = 1
 workstation_id = "main"
 workspace = "calibration/workstation/workspace_main.json"
 
+[robot]
+type = "so101"
+backend = "scs215"
+model = "src/eai_robot/geometry/so101_new_calib.urdf"
+arm = "arm_02"
+
 [cameras.top]
 frame = "cam_top"
 intrinsics = "calibration/vision/cameras/top_icspring_b/intrinsics.json"
 extrinsics = "calibration/vision/rigs/b_top_v1/extrinsics.json"
 
-# Wrist camera hand-eye is still pending asset identity and residual review.
-# Add it to workstation.local.toml once a reviewed artifact exists, e.g.:
-# [cameras.wrist]
-# frame = "cam_wrist"
-# intrinsics = "calibration/vision/cameras/wrist_<id>/intrinsics.json"
-# hand_eye = "calibration/vision/rigs/<rig_id>/hand_eye.json"
+[cameras.wrist]
+frame = "cam_wrist"
+intrinsics = "calibration/vision/cameras/wrist_general_01/intrinsics.json"
+hand_eye = "calibration/vision/rigs/b_wrist_v1/hand_eye.json"

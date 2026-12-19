@@ -26,7 +26,7 @@
     "mat": {
       "frame": "mat",
       "datum": "cutting-mat top",
-      "thickness_note": "Lies on the tabletop; estimated 0.x mm and pending a calliper reading. The mat frame origin is on the mat top surface."
+      "thickness_note": "B2 cutting mat on tabletop; operator-estimated 1.5-2.0 mm (under 2 mm). The mat frame origin is on the mat top surface."
     }
   },
   "mounts": {
@@ -107,6 +107,17 @@
       ],
       "status": "provisional",
       "validity": "Fitted from the completed 2026-12-19 4x4 cm grid around E (9 train + 4 holdout points); valid locally only, do not extrapolate across the full mat.",
+      "valid_region_m": {
+        "frame": "mat",
+        "x_range": [
+          -0.02,
+          0.02
+        ],
+        "y_range": [
+          -0.025,
+          0.025
+        ]
+      },
       "fit": {
         "train_rms_mm": 2.603778610445758,
         "train_max_mm": 5.056836475769537,

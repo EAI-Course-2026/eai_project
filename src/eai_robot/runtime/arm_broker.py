@@ -337,7 +337,7 @@ class Broker:
 
 
 @contextmanager
-def exclusive(arm):
+def exclusive(arm, workstation=None):
     """Refuse an occupied serial port and any pre-existing powered hold."""
     from eai_robot.hardware.drivers.backends import SerialBackend
     from eai_robot.hardware.drivers.inspection import check_identity
@@ -348,28 +348,35 @@ def exclusive(arm):
         raise BrokerError("registered USB port unavailable")
     if subprocess.run(["/usr/sbin/lsof", port], capture_output=True, timeout=3).returncode != 1:
         raise BrokerError("serial port busy")
+    calibration = ROOT / entry["calibration"]
+    if (workstation is not None and workstation.robot is not None
+            and workstation.robot.joints_calibration is not None
+            and workstation.robot.arm in (None, arm)):
+        calibration = workstation.robot.joints_calibration
     backend = SerialBackend(port, baud)
     try:
         fcntl.ioctl(backend.ser.fileno(), termios.TIOCEXCL)
         check_identity(backend)
         if any(backend.read(i, "Torque_Enable") for i in range(1,7)):
             raise BrokerError("pre-existing torque; cannot take ownership")
-        yield backend, ROOT/entry["calibration"], dict(backend="serial", port=port, baudrate=baud)
+        yield backend, calibration, dict(backend="serial", port=port, baudrate=baud)
     finally:
         backend.close()
 
 
-def serve(arm, stop, watchdog=DEFAULT_LEASE_TTL):
+def serve(arm, stop, watchdog=DEFAULT_LEASE_TTL, profile_path=None):
     if not isfinite(watchdog) or watchdog <= 0:
         raise ValueError("lease_ttl must be positive")
+    from eai_robot.calibration.workstation import load_workstation
     from eai_robot.runtime.service import ArmDeskService
+    workstation = load_workstation(profile_path)
     DIRECTORY.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (DIRECTORY/"owner.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with exclusive(arm) as (backend, calibration, connection):
+        with exclusive(arm, workstation=workstation) as (backend, calibration, connection):
             service = ArmDeskService(calibration, backend_factory=lambda *_: backend,
                                      idle_poll_seconds=.35, watchdog_seconds=watchdog,
-                                     endpoint_trim=endpoint_trim)
+                                     endpoint_trim=endpoint_trim, workstation=workstation)
             broker = Broker(service, arm)
             try:
                 service.submit("connect", connection)

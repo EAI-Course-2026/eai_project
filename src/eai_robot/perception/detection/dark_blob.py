@@ -1,21 +1,10 @@
-"""Zero-dependency reference detector, so the pipeline is testable today.
-
-`dark-blob` is not a foundation model and does not pretend to be. It wraps the
-threshold-and-contour detector this repository already ships for the black ball,
-which means the whole "any object" path -- asynchronous worker, detection to
-geometry conversion, fused tracking, fixed-rule approach -- can be exercised and
-verified before a single model dependency is installed.
-
-That ordering matters. When the first real model is added, any regression can be
-attributed to the model rather than to the plumbing, because the plumbing was
-already proven with a detector whose behaviour is understood.
-"""
+"""Zero-dependency dark-blob reference detector implementing ObjectDetector."""
 from __future__ import annotations
 
 import numpy as np
 
+from eai_robot.perception.contracts import Detection
 from eai_robot.perception.detection.ball import BlackBallDetector
-from eai_robot.perception.perception.detector import Detection
 
 
 class DarkBlobDetector:
@@ -46,11 +35,12 @@ class DarkBlobDetector:
             score=float(found.confidence),
             label=self._label,
             mask=mask > 0 if mask is not None else None,
+            backend="opencv:dark_blob",
         )]
 
     def describe(self) -> dict[str, object]:
-        return {"name": self.name, "device": "cpu", "weights": None,
-                "label": self._label,
+        return {"name": self.name, "deployment": "local", "device": "cpu",
+                "weights": None, "label": self._label,
                 "threshold": float(self._inner.black_threshold),
                 "latency_budget_s": self.latency_budget_s}
 

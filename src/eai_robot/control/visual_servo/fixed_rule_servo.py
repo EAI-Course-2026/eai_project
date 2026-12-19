@@ -69,8 +69,23 @@ from eai_robot.control.visual_servo.joint_center import (
 )
 from eai_robot.runtime.shared_camera import PreviewFrameUnavailable
 
-DEFAULT_INTRINSICS = ROOT / "calibration/vision/camera_intrinsics.json"
-DEFAULT_HAND_EYE = ROOT / "calibration/vision/hand_eye_result.json"
+LEGACY_INTRINSICS = ROOT / "calibration/vision/camera_intrinsics.json"
+LEGACY_HAND_EYE = ROOT / "calibration/vision/hand_eye_result.json"
+
+
+def profile_wrist_paths(profile_path=None) -> tuple[Path, Path]:
+    """Resolve wrist intrinsics and hand-eye paths from the active workstation profile."""
+    try:
+        from eai_robot.calibration.workstation import load_workstation
+        cam = load_workstation(profile_path).camera("wrist")
+        if cam.intrinsics_path is not None and cam.transform_path is not None:
+            return cam.intrinsics_path, cam.transform_path
+    except Exception:
+        pass
+    return LEGACY_INTRINSICS, LEGACY_HAND_EYE
+
+
+DEFAULT_INTRINSICS, DEFAULT_HAND_EYE = profile_wrist_paths()
 
 
 def load_camera_matrix(path) -> np.ndarray:
@@ -86,7 +101,8 @@ def load_camera_matrix(path) -> np.ndarray:
 
 def load_hand_eye(path) -> np.ndarray:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return validate_transform(data["gripper_T_camera"])
+    raw = data["transform"] if "transform" in data else data["gripper_T_camera"]
+    return validate_transform(raw)
 
 
 def camera_origin(fk, mount, joint_degrees) -> np.ndarray:

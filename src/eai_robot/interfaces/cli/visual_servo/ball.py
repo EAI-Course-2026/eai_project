@@ -542,8 +542,8 @@ def print_detector_catalogue() -> int:
     what evidence it returns and roughly how long it takes, without reading the
     source or hitting a ``ModuleNotFoundError``.
     """
-    from eai_robot.perception.perception.registry import available
-    from eai_robot.perception.perception.spec import available_devices
+    from eai_robot.perception.registry import available
+    from eai_robot.perception.spec import available_devices
 
     print(f"Devices on this machine: {', '.join(available_devices())}")
     # The install command goes on its own line: a git URL and a quoted pin do

@@ -128,7 +128,16 @@ def plan_goto(service, args, start):
 
 
 def configure_geometry(service):
-    sidecar = service.calibration_path.with_suffix(".zero.json")
-    data = json.loads(sidecar.read_text()) if sidecar.exists() else {}
-    service.tip = data.get("fixed_finger_tip_mm")
-    service.table = load_workstation().frame_transform("table", "base_B")
+    station = getattr(service, "workstation", None) or load_workstation()
+    service.workstation = station
+    tip = None
+    if station.robot is not None and station.robot.tcp_offset_mm is not None:
+        joints = station.robot.joints_calibration
+        if joints is None or joints.resolve() == service.calibration_path.resolve():
+            tip = list(station.robot.tcp_offset_mm)
+    if tip is None:
+        sidecar = service.calibration_path.with_suffix(".zero.json")
+        data = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+        tip = data.get("fixed_finger_tip_mm")
+    service.tip = tip
+    service.table = station.frame_transform("table", "base_B")

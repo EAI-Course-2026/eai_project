@@ -37,8 +37,13 @@ def _rotate(pixel, width, height, angle):
 
 
 def unproject(station, pixel, *, camera=None, observation=None, surface="mat",
-              plane_height_mm=None, depth_mm=None, frame="base_B"):
+              plane_height_mm=None, depth_mm=None, frame="base_B",
+              allow_outside_valid_region=False):
     cam, angle = _view(station, observation, camera)
+    if not cam.allow_world_measurement and frame != cam.frame:
+        raise ValueError(
+            f"相机 {cam.name} 当前为 {cam.status}，仅用于观察，未开放 {frame} 坐标测量"
+        )
     raw = _rotate(pixel, observation.width, observation.height, -angle) if observation else pixel
     if depth_mm is not None:
         if plane_height_mm is not None or not math.isfinite(depth_mm) or depth_mm <= 0:
@@ -52,6 +57,8 @@ def unproject(station, pixel, *, camera=None, observation=None, surface="mat",
         local = station.to_surface(raw, cam.name, surface, height_m=height / 1000)
         origin = station.surface_frame(surface)
         source = f"{surface}+{height:g}mm"
+    if not allow_outside_valid_region:
+        station.check_valid_region(frame, origin, local)
     transform = station.frame_transform(frame, origin)
     xyz = (transform[:3, :3] @ local + transform[:3, 3]) * 1000
     return Point(tuple(map(float, xyz)), frame, source, station.workspace_id, cam.name,

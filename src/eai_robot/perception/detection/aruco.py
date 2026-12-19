@@ -137,3 +137,49 @@ def estimate_marker_pose(
         translation_m=translation.reshape(3).astype(float),
         corner_depths_m=depths.astype(float),
     )
+
+
+class ArucoObjectDetector:
+    """Adapter exposing :class:`ArucoMarkerDetector` through the unified ObjectDetector contract."""
+
+    name = "aruco"
+    latency_budget_s = 0.02
+
+    def __init__(self, *, dictionary: str = "DICT_4X4_50", marker_id: int | None = None) -> None:
+        self._inner = ArucoMarkerDetector(dictionary=dictionary, marker_id=marker_id)
+        self._closed = False
+
+    def detect(self, frame_rgb: np.ndarray):
+        from eai_robot.perception.contracts import Detection
+
+        if self._closed:
+            raise RuntimeError("detector is closed")
+        obs = self._inner.detect(frame_rgb)
+        if obs is None:
+            return []
+        xs = obs.corners_px[:, 0]
+        ys = obs.corners_px[:, 1]
+        x0, y0 = float(xs.min()), float(ys.min())
+        w = max(1.0, float(xs.max() - x0))
+        h = max(1.0, float(ys.max() - y0))
+        return [Detection(
+            box_px=(x0, y0, w, h),
+            score=1.0,
+            label=f"aruco:{obs.marker_id}",
+            keypoints_px=obs.corners_px,
+            backend="opencv:aruco",
+        )]
+
+    def describe(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "deployment": "local",
+            "device": "cpu",
+            "weights": None,
+            "dictionary": self._inner.dictionary_name,
+            "marker_id": self._inner.marker_id,
+            "latency_budget_s": self.latency_budget_s,
+        }
+
+    def close(self) -> None:
+        self._closed = True

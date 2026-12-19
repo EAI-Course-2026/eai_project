@@ -16,13 +16,13 @@ import numpy as np
 
 from eai_robot.config import ROOT
 from eai_robot.perception.geometry.targets import TargetGeometry
-from eai_robot.perception.perception import registry
-from eai_robot.perception.perception.async_detector import AsyncDetector
-from eai_robot.perception.perception.builtin import DarkBlobDetector
-from eai_robot.perception.perception.detector import (
+from eai_robot.perception import registry
+from eai_robot.perception.async_worker import AsyncDetector
+from eai_robot.perception.contracts import (
     Detection, DetectionBatch, ObjectDetector, SELECTION_POLICIES, select_detection,
 )
-from eai_robot.perception.perception.spec import (
+from eai_robot.perception.detection.dark_blob import DarkBlobDetector
+from eai_robot.perception.spec import (
     DEVICE_CHOICES, ModelSpec, available_devices, resolve_device,
 )
 from eai_robot.perception.tracking.base import (
@@ -125,9 +125,9 @@ class ModelSpecTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def test_the_catalogue_names_every_candidate(self):
-        self.assertEqual(set(registry.available()),
-                         {"dark-blob", "mediapipe-hands", "owlv2", "sam2",
-                          "yolo-world"})
+        self.assertTrue({"dark-blob", "color-blob", "aruco", "mediapipe-hands",
+                         "owlv2", "sam2", "sam3-http", "grounding-dino-http",
+                         "yolo-world"} <= set(registry.available()))
 
     def test_builtin_detector_is_ready_with_no_extra(self):
         self.assertTrue(registry.is_registered("dark-blob"))

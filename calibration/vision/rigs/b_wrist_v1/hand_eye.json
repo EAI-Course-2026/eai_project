@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "kind": "camera_hand_eye",
+  "asset_id": "b_wrist_v1_hand_eye",
+  "status": "provisional",
+  "units": "m",
+  "transform_convention": "destination_T_source",
+  "destination_frame": "gripper_frame_link",
+  "source_frame": "cam_wrist",
+  "transform": [
+    [
+      0.9722442775468841,
+      0.22648704205820364,
+      -0.0586914351254304,
+      0.021473785962377392
+    ],
+    [
+      -0.2241296844287043,
+      0.8296027926576728,
+      -0.5113952394895165,
+      0.017787360273686527
+    ],
+    [
+      -0.06713381662948081,
+      0.5103555879917444,
+      0.857339037061994,
+      -0.061431779061029285
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "quality": {
+    "method": "park",
+    "sample_count": 15,
+    "board_origin_rmse_xyz_mm": [
+      10.268770185122106,
+      7.6101604678095205,
+      38.55942893806154
+    ],
+    "board_rotation_rmse_deg": 3.3966773086620425,
+    "note": "Provisional hand-eye only; Z RMSE is 38.6 mm. Observation only; do not use for base XYZ measurement."
+  },
+  "provenance": {
+    "source_file": "calibration/vision/hand_eye_result.json",
+    "intrinsics_asset": "wrist_general_01"
+  }
+}

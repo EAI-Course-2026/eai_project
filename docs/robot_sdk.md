@@ -5,16 +5,15 @@
 ```python
 from eai_robot import Robot
 
-with Robot.connect("so101") as robo:
-    state = robo.state()
-    print(state.arm, state.feedback_age_ms)
-    for joint in state.joints:
-        print(joint.name, joint.present_raw, joint.voltage)
-    frame = robo.look("top")
-    print(frame.run, frame.sequence, frame.rotation_deg)
+robot = Robot.from_config("configs/workstation.local.toml")
+robot.connect()  # 仅建立客户端，不打开串口或上扭矩
+cam = robot.camera("top")
+state = robot.state()
+frame = cam.look()
+point = robot.to_world(camera="top", pixel=(320, 240), height_mm=20, observation=frame)
 ```
 
-`state.arm` 标识当前服务持有的机械臂。`so101` 是本体型号。关节比例是标定行程，电压用伏。服务未提供的目标寄存器和负载读数返回 None。SDK 不把命令缓存当作硬件回读。普通状态查询不为控制端续期。
+`Robot.connect("so101")` 保留兼容，未显式传 profile 时按需懒加载默认 `load_workstation()`。`state.arm` 标识当前服务持有的机械臂。`so101` 是本体型号。关节比例是标定行程，电压用伏。服务未提供的目标寄存器和负载读数返回 None。SDK 不把命令缓存当作硬件回读。普通状态查询不为控制端续期。
 
 ## 坐标和图像
 
@@ -30,7 +29,7 @@ with Robot.connect() as robo:
 
 示例假设选中的像素位于切割垫上的 20 mm 高平面。普通像素省略高度得到垫面投影。当前还没有自动推断物体高度。可单独传入光轴深度 `depth_mm`。传 observation 时使用显示帧坐标，并核对分辨率和旋转。不传时使用相机原图坐标。仅在对应标定和安装版本匹配时使用。
 
-基座配准缺失时，默认转换报错。可显式选 `frame="mat"` 获取垫面坐标。该结果不能直接用作基座运动目标。工作台在首次转换时加载并缓存，切换标定后重新创建客户端。
+基座配准缺失时，默认转换报错。`base_B <- mat` 声明局部 `valid_region_m` 时，`to_world()` 默认拒绝超出已验证 4×4 cm 区域的像素，不外推；可显式选 `frame="mat"` 获取全垫面坐标（不能直接用作基座运动目标）。腕视相机当前为 `provisional` 手眼，默认只用于观察，调用 `to_world()` 到 `base_B` 会拒绝。工作台在首次转换或 `Robot.from_config()` 时加载并校验摘要，切换标定后重新创建客户端。
 
 ## 控制会话
 
@@ -63,4 +62,6 @@ CLI 默认面向 Agent 输出单行 JSON（失败时含机器可读错误码 `co
 
 ## 验证记录
 
-2026-12-19，B 臂服务通过身份检查。只读状态六轴 Status 均为 0，电压均为 4.9 V，SDK 退出前六轴扭矩均关闭。未发运动命令。使用本机标定和模拟总线，从 Ready 执行 X 增加 1 mm、roll 增加 1°、夹爪 16 mm、回 Ready，最终六轴计数与起点一致。实物运动、接管和桌面精度待验收。
+2026-12-19，B 臂服务通过身份检查。只读状态六轴 Status 均为 0，电压均为 4.9 V，SDK 退出前六轴扭矩均关闭。未发运动命令。使用本机标定和模拟总线，从 Ready 执行 X 增加 1 mm、roll 增加 1°、夹爪 16 mm、回 Ready，最终六轴计数与起点一致。
+
+2026-12-20，真机验收 `Robot.from_config("configs/workstation.local.toml")` 只读链路（`arm_02` 零扭矩、顶视 180° 旋转换算 E 点显示像素 `(202.68, 266.06)` 与 `E+20mm -> base_B = (210.07, -7.06, 16.84) mm` 一致）及带电悬停到点（`goto` 悬停目标 E `(20.0, 15.0) cm`，目测固定指尖落点 `(20.8, 15.25) cm`，开环误差长 `+2.5 mm`、宽 `8.0 mm`，合距约 `8.4 mm`）。

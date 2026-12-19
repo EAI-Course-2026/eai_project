@@ -1,23 +1,4 @@
-"""Model specification: what to load, from where, on which device.
-
-Two policies are encoded here rather than left to each detector.
-
-**Weights are never fetched implicitly.** The repository contract forbids
-committing models, and a detector that silently downloads a 700 MB checkpoint on
-first use produces two failures: the lab machine has no network, and two runs of
-"the same" experiment load different bytes. A missing weight is therefore a
-:class:`TrackerUnavailable` with the path it looked for, unless the caller sets
-``allow_download``. Reproducibility is then a property of the record, not of the
-operator's memory.
-
-**Device selection is explicit and reported.** ``auto`` resolves once, at load
-time, and the resolution is stored on the spec so the log says ``mps`` rather
-than "auto". A detector running on CPU instead of the GPU it was designed for is
-a latency cliff, not a mystery.
-
-No heavy import happens at module import time: ``torch`` is only touched when a
-device actually has to be resolved, so the pure-logic tests stay fast.
-"""
+"""Model specification: what to load or connect to, from where, on which device."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -32,7 +13,7 @@ def available_devices() -> tuple[str, ...]:
     devices = ["cpu"]
     try:
         import torch
-    except ImportError:  # pragma: no cover - torch is a core dependency
+    except ImportError:  # pragma: no cover - torch is optional in control env
         return tuple(devices)
     if torch.cuda.is_available():
         devices.append("cuda")
@@ -61,7 +42,7 @@ def resolve_device(preference: str = "auto") -> str:
 
 @dataclass(frozen=True)
 class ModelSpec:
-    """Everything needed to load one detector, and nothing model-specific."""
+    """Everything needed to load one detector or connect to one HTTP service."""
 
     name: str
     weights: Path | None = None
@@ -70,6 +51,7 @@ class ModelSpec:
     input_size: tuple[int, int] | None = None
     allow_download: bool = False
     options: dict[str, object] = field(default_factory=dict)
+    endpoint: str | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -82,6 +64,8 @@ class ModelSpec:
             width, height = self.input_size
             if width <= 0 or height <= 0:
                 raise ValueError("input size must be positive")
+        if self.endpoint is not None and not str(self.endpoint).startswith(("http://", "https://")):
+            raise ValueError("endpoint must start with http:// or https://")
         object.__setattr__(self, "options", dict(self.options))
 
     def validate_weights(self) -> None:
@@ -99,14 +83,14 @@ class ModelSpec:
 
     def resolved(self) -> "ModelSpec":
         """A copy whose device is concrete; safe to log."""
-        if self.device != "auto":
+        if self.device != "auto" or self.endpoint is not None:
             return self
         return ModelSpec(self.name, self.weights, resolve_device("auto"),
                          self.dtype, self.input_size, self.allow_download,
-                         dict(self.options))
+                         dict(self.options), self.endpoint)
 
     def describe(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "name": self.name,
             "weights": None if self.weights is None else str(self.weights),
             "device": self.device,
@@ -115,9 +99,11 @@ class ModelSpec:
             "allow_download": self.allow_download,
             "options": dict(self.options),
         }
+        if self.endpoint is not None:
+            payload["endpoint"] = self.endpoint
+        return payload
 
 
 def _unavailable(message: str, hint: str = "") -> Exception:
-    # Imported here to keep this module free of a cycle with ``base``.
     from eai_robot.perception.tracking.base import TrackerUnavailable
     return TrackerUnavailable(message + (f"; {hint}" if hint else ""))

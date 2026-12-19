@@ -50,3 +50,46 @@ assert not any(m.startswith(('eai_robot.harness','eai_robot.runtime','cv2','seri
             frame = robot.look("top", max_age_ms=100)
             self.assertEqual((frame.rotation_deg, frame.sequence), (180, 42))
             read.assert_called_once_with("top", max_age_ms=100, timeout=1.0)
+
+    def test_from_config_lazy_imports_and_camera_handle_flow(self):
+        subprocess.run([sys.executable, "-c", """
+import sys
+from eai_robot import Robot
+robot = Robot.from_config("configs/workstation.example.toml")
+robot.connect()
+cam = robot.camera("top")
+assert cam.name == "top" and cam.width == 640 and cam.height == 480
+assert not any(m.startswith(('eai_robot.harness','eai_robot.runtime','cv2','serial','torch','lerobot')) for m in sys.modules)
+"""], check=True)
+
+        import tempfile
+        from pathlib import Path
+        import numpy as np
+        from eai_robot.robot import CameraObservation
+        from test_workstation import _write_station
+
+        class FakeReader:
+            def state(self):
+                return RobotState("B", "sim-run", True, "idle", (), 5.0, None)
+
+            def look(self, role, *, max_age_ms, timeout):
+                return CameraObservation(b"jpg", 1.0, 640, 480, 0, role, "sim-run", 7)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile = _write_station(root, with_wrist=True)
+            robot = Robot.from_config(profile, root=root, reader=FakeReader(), backend="sim")
+            self.assertIs(robot.connect(), robot)
+            self.assertEqual(robot.backend, "sim")
+            self.assertEqual(robot.state().arm, "B")
+            cam = robot.camera("top")
+            obs = cam.look()
+            self.assertEqual(obs.sequence, 7)
+            pt = robot.to_world(camera="top", pixel=(320, 240), height_mm=20, observation=obs)
+            np.testing.assert_allclose(cam.to_pixel(pt, observation=obs), (320, 240), atol=1e-6)
+            with self.assertRaises(RuntimeError):
+                robot.goto(200, 0, 50)
+            with self.assertRaisesRegex(ValueError, "Unsupported backend"):
+                Robot.from_config(profile, root=root, backend="unknown_backend")
+            with self.assertRaisesRegex(ValueError, "不存在"):
+                Robot.from_config("configs/missing.toml", root=root)

@@ -68,8 +68,14 @@ class InterruptibleBackend:
 
 class ArmDeskService:
     def __init__(self, calibration_path, home_path=DEFAULT_HOME, backend_factory=None,
-                 idle_poll_seconds=1.5, watchdog_seconds=8.0, endpoint_trim=None):
+                 idle_poll_seconds=1.5, watchdog_seconds=8.0, endpoint_trim=None,
+                 workstation=None):
         self.endpoint_trim = endpoint_trim
+        self.workstation = workstation
+        if calibration_path is None and workstation is not None and workstation.robot is not None:
+            calibration_path = workstation.robot.joints_calibration
+        if calibration_path is None:
+            raise ValueError("calibration_path is required when workstation profile has no robot.calibration.joints")
         self.calibration_path, self.home_path = Path(calibration_path), Path(home_path)
         self.calibration = load(self.calibration_path)
         try:

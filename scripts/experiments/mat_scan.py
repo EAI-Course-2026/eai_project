@@ -60,32 +60,72 @@ def corrected(point,model):
     return np.asarray(point)+np.r_[1,point]@np.array(model["xy"])
 
 
+def load_reference(profile_path=None, reference_path=None):
+    """Load local contact compensation from an explicit path, workstation profile, or legacy file."""
+    if reference_path is not None:
+        return read(Path(reference_path))
+    try:
+        from eai_robot.calibration.workstation import load_workstation
+        station = load_workstation(profile_path)
+        if station.compensation is not None:
+            return dict(station.compensation.data)
+    except Exception:
+        pass
+    return read(BASE / "reference.json")
+
+
 class Rig:
-    def __init__(self,path):
-        side=path.with_suffix(".zero.json")
-        ref=read(side)
-        if (ph.digest(side)!=read(BASE/"reference.json")["sidecar_sha256"]
-                or ref["provenance"]["calibration_sha256"]!=ph.digest(path)
-                or ref["provenance"]["urdf_sha256"]!=ph.digest(ph.URDF)):
+    def __init__(self, path=None, *, profile_path=None):
+        station = None
+        try:
+            from eai_robot.calibration.workstation import load_workstation
+            station = load_workstation(profile_path)
+        except Exception:
+            station = None
+        if path is None and station is not None and station.robot is not None:
+            path = station.robot.joints_calibration
+        if path is None:
+            raise ValueError("需要指定标定路径或在 workstation profile 中配置 robot.calibration.joints")
+        path = Path(path)
+        side = path.with_suffix(".zero.json")
+        ref = read(side)
+        comp = load_reference(profile_path)
+        if (ph.digest(side) != comp["sidecar_sha256"]
+                or ref["provenance"]["calibration_sha256"] != ph.digest(path)
+                or ref["provenance"]["urdf_sha256"] != ph.digest(ph.URDF)):
             raise ValueError("B 臂标定或 URDF 已变更，请复核路径")
-        self.cal=ph.load(path)
-        self.mapper=ph.SO101JointMapper(self.cal,**ph.load_sidecar(path))
-        self.tip=ref["fixed_finger_tip_mm"]
+        self.cal = ph.load(path)
+        self.mapper = ph.SO101JointMapper(self.cal, **ph.load_sidecar(path))
+        if (station is not None and station.robot is not None
+                and station.robot.tcp_offset_mm is not None):
+            self.tip = list(station.robot.tcp_offset_mm)
+        else:
+            self.tip = ref["fixed_finger_tip_mm"]
+        self.mat_rotation = None
+        if station is not None:
+            try:
+                self.mat_rotation = station.frame_transform("base_B", "mat")[:3, :3]
+            except ValueError:
+                self.mat_rotation = None
 
-    def xyz(self,v):
-        q=ph.angles(self.mapper,dict(zip(ph.N,v)))
-        return ph.point(ph.FK.forward_kinematics(q),self.tip)
+    def xyz(self, v):
+        q = ph.angles(self.mapper, dict(zip(ph.N, v)))
+        return ph.point(ph.FK.forward_kinematics(q), self.tip)
 
-    def solve(self,xy,center=None):
-        center=CENTER if center is None else np.asarray(center,dtype=float)
-        if not np.isfinite(xy).all() or max(abs(np.asarray(xy)))>SOLVE_LIMIT_MM:
+    def solve(self, xy, center=None):
+        center = CENTER if center is None else np.asarray(center, dtype=float)
+        if not np.isfinite(xy).all() or max(abs(np.asarray(xy))) > SOLVE_LIMIT_MM:
             raise ValueError(f"超出已测局部区域（±{SOLVE_LIMIT_MM:g} mm）")
-        goal=self.xyz(center)+np.array([xy[1],-xy[0],0])
-        v=center.copy()
+        if self.mat_rotation is not None:
+            delta = self.mat_rotation @ np.array([xy[0], xy[1], 0.0])
+        else:
+            delta = np.array([xy[1], -xy[0], 0.0])
+        goal = self.xyz(center) + delta
+        v = center.copy()
         for _ in range(7):
-            J=np.array([self.xyz(v+d)-self.xyz(v) for d in np.eye(6)[[0,2,3]]]).T
-            v[[0,2,3]]+=np.linalg.solve(J,goal-self.xyz(v))
-        if np.linalg.norm(self.xyz(v)-goal)>.1:
+            J = np.array([self.xyz(v + d) - self.xyz(v) for d in np.eye(6)[[0, 2, 3]]]).T
+            v[[0, 2, 3]] += np.linalg.solve(J, goal - self.xyz(v))
+        if np.linalg.norm(self.xyz(v) - goal) > .1:
             raise ValueError("未收敛")
         return v.round().astype(int)
 

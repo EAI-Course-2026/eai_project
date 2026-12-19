@@ -7,14 +7,11 @@ import secrets
 from threading import RLock
 import time
 
-from eai_robot.interfaces.cli.agent.cli import reference_poses
-from eai_robot.harness.robot.session import create_robot_session
-from eai_robot.harness.robot.skills import DryRunSkills
-from eai_robot.harness.robot.capabilities import HARDWARE_VISUAL_TOOLS, RobotCapabilities
-from eai_robot.harness.robot.speech import CloudSpeech, SpeechEndpoint
-from eai_robot.control.planning.poses import POSES_PATH
 from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
 from eai_robot.harness.model_io.responses import ResponsesProvider
+from eai_robot.harness.robot.capabilities import RobotCapabilities
+from eai_robot.harness.robot.episode import create_harness_session
+from eai_robot.harness.robot.speech import CloudSpeech, SpeechEndpoint
 from .agent import DeskAgent
 
 
@@ -25,7 +22,7 @@ def catalog():
 
 def seed_from_files(chat_path, chat_env=None, speech_path=None, speech_env=None):
     """Optional operator CLI compatibility; web users never need these files."""
-    from eai_robot.interfaces.cli.agent.cli import load_provider
+    from eai_robot.harness.robot.configuration import load_provider
     from eai_robot.harness.robot.speech import load_speech
     from eai_robot.harness.model_io.auth import EnvironmentCredential
     initial = {}
@@ -54,9 +51,8 @@ def seed_from_files(chat_path, chat_env=None, speech_path=None, speech_env=None)
 
 
 class AgentRecord:
-    def __init__(self, on_stop=None, initial=None, hardware_skills=None):
+    def __init__(self, on_stop=None, initial=None):
         self._lock, self._on_stop = RLock(), on_stop
-        self._hardware_skills = hardware_skills
         self._settings, self._keys = {}, {}
         self.agent = self._blank_agent()
         self.touched = time.monotonic()
@@ -64,9 +60,6 @@ class AgentRecord:
             self.configure(initial)
 
     def _blank_agent(self):
-        if self._hardware_skills:
-            return DeskAgent(on_stop=self._on_stop, mode='aruco_center_hardware',
-                             hardware_state=self._hardware_skills.backend.snapshot)
         return DeskAgent(on_stop=self._on_stop)
 
     def public_settings(self):
@@ -81,7 +74,6 @@ class AgentRecord:
             if self.agent.snapshot()['busy'] or self.agent.session and not self.agent.session.wait_for_idle(0):
                 raise ValueError('busy')
             settings, keys = {}, {}
-            # Validate everything before replacing the active runtime.
             for stage, original in body.items():
                 if not isinstance(original, dict):
                     raise ValueError('invalid_api_settings')
@@ -94,7 +86,6 @@ class AgentRecord:
                     spec[field] = spec[field].strip().rstrip('/')
                 previous = self._settings.get(stage, {})
                 if not key:
-                    # Never carry credentials to a changed provider/endpoint.
                     if spec.get(field) != previous.get(field) or spec.get('provider') != previous.get('provider'):
                         raise ValueError('credential_required_for_new_endpoint')
                     key = self._keys.get(stage, '')
@@ -130,7 +121,7 @@ class AgentRecord:
             runtime.speech = speech
             if 'chat' in settings:
                 spec = dict(settings['chat'])
-                spec.pop('provider', None)  # Display label; routing comes from the explicit URL.
+                spec.pop('provider', None)
                 adapter = spec.pop('adapter', 'chat_completions')
                 provider_class = {'chat_completions': ChatCompletionsProvider, 'responses': ResponsesProvider}.get(adapter)
                 if provider_class is None:
@@ -138,25 +129,16 @@ class AgentRecord:
                 name = 'EAI_DESK_' + secrets.token_hex(12).upper()
                 spec['credential_env'] = name
                 provider = provider_class(ProviderConfig(**spec), credential_values={name: keys['chat']})
-                if self._hardware_skills:
-                    capabilities = RobotCapabilities(
-                        allowed_tools=HARDWARE_VISUAL_TOOLS,
-                        mode='aruco_center_hardware', physical_execution=True,
-                        evidence='Operator-armed validated ArUco centre MVP profile')
-                    runtime.session = create_robot_session(
-                        provider, self._hardware_skills, capabilities=capabilities,
-                        hardware_visual=True, emit=runtime.model_event)
-                else:
-                    runtime.session = create_robot_session(
-                        provider, DryRunSkills(reference_poses(POSES_PATH)),
-                        emit=runtime.model_event)
+                capabilities = RobotCapabilities(mode='dry_run', physical_execution=False,
+                                                 allow_motion=False, cameras=())
+                runtime.session = create_harness_session(
+                    provider, capabilities=capabilities, emit=runtime.model_event)
             return runtime
         except Exception:
             if provider:
                 provider.close()
             if speech:
                 speech.close()
-            # Constructor errors can include user input: keep HTTP output stable.
             raise ValueError('invalid_api_settings') from None
 
     def clear(self):
@@ -171,9 +153,8 @@ class AgentRecord:
 
 class AgentHub:
     """Bounded, HttpOnly-cookie sessions. No credentials in browser storage."""
-    def __init__(self, on_stop=None, initial=None, hardware_skills=None):
+    def __init__(self, on_stop=None, initial=None):
         self._on_stop, self._initial = on_stop, initial
-        self.hardware_skills = hardware_skills
         self._lock, self._records = RLock(), {}
 
     def get(self, token=None):
@@ -187,8 +168,7 @@ class AgentHub:
                 if len(self._records) >= 16:
                     raise ValueError('session_limit')
                 token = secrets.token_hex(24)
-                self._records[token] = AgentRecord(self._on_stop, self._initial,
-                                                   self.hardware_skills)
+                self._records[token] = AgentRecord(self._on_stop, self._initial)
             record = self._records[token]
             record.touched = now
             return token, record
@@ -199,24 +179,16 @@ class AgentHub:
                 record.agent.stop(stop_robot=False)
 
     def hardware_snapshot(self):
-        return self.hardware_skills.backend.snapshot() if self.hardware_skills else None
+        return None
 
     def hardware_frame(self):
-        return self.hardware_skills.backend.frame() if self.hardware_skills else (None, 0)
+        return (None, 0)
 
     def preview(self, enabled):
-        if not self.hardware_skills:
-            raise ValueError('hardware_mode_not_enabled')
-        backend = self.hardware_skills.backend
-        return backend.start_preview() if enabled else backend.stop_preview()
+        raise ValueError('hardware_mode_not_enabled')
 
     def release(self, confirmation):
-        if not self.hardware_skills:
-            raise ValueError('hardware_mode_not_enabled')
-        if confirmation != 'RELEASE TORQUE':
-            raise ValueError('confirmation_required')
-        self.stop()
-        return self.hardware_skills.release()
+        raise ValueError('hardware_mode_not_enabled')
 
     def close(self):
         with self._lock:
@@ -224,6 +196,3 @@ class AgentHub:
                 record.close()
             self._records.clear()
             self._initial = None
-        if self.hardware_skills:
-            self.hardware_skills.backend.stop_preview()
-            self.hardware_skills.release()
