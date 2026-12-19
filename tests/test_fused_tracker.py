@@ -23,8 +23,8 @@ from eai_robot.control.visual_servo.fixed_rule import (
 )
 from eai_robot.perception.geometry.scale import ExtentScale
 from eai_robot.perception.geometry.targets import TargetGeometry
-from eai_robot.perception.perception.async_detector import DetectorHealth
-from eai_robot.perception.perception.detector import Detection, DetectionBatch
+from eai_robot.perception.async_worker import DetectorHealth
+from eai_robot.perception.contracts import Detection, DetectionBatch
 from eai_robot.perception.tracking.base import (
     COASTING, LOST, TRACKING, TrackerReading, TrackerSpec, TrackerStatus,
 )

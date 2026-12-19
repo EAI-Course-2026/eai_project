@@ -8,7 +8,7 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from eai_robot.harness.robot.demo import DemoProvider
+from eai_robot.harness.robot.demo import HarnessDemoProvider as DemoProvider
 from eai_robot.interfaces.desktop.agent import DeskAgent
 from eai_robot.interfaces.desktop.server import make_handler
 from eai_robot.harness.agents.loop import AgentSession

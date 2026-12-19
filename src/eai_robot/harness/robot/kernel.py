@@ -21,16 +21,16 @@ def _packet(value):
     return data
 
 
-def worker(fd, visual):
+def worker(fd):
     from .harness import CellRunner
-    from .robot import Robot, VisualRobot
+    from .robot import Robot
 
     with socket.socket(fileno=fd) as channel, channel.makefile("rb") as reader:
         def request(name, args):
             channel.sendall(_packet(["call", name, args]))
             return json.loads(reader.readline(MAX_PACKET))
 
-        runner = CellRunner((VisualRobot if visual else Robot)(request))
+        runner = CellRunner(Robot(request))
         while line := reader.readline(MAX_PACKET):
             result = runner.run_cell(json.loads(line))
             channel.sendall(_packet(["result", asdict(result)]))
@@ -39,13 +39,12 @@ def worker(fd, visual):
 _BOOT = """import sys
 sys.path.insert(0, sys.argv[1])
 from eai_robot.harness.robot.kernel import worker
-worker(int(sys.argv[2]), sys.argv[3] == '1')
+worker(int(sys.argv[2]))
 """
 
 
 class Kernel:
-    def __init__(self, visual):
-        self.visual = visual
+    def __init__(self):
         self.lock = Lock()
         self.closed = False
         self.proc = self.channel = self.workspace = None
@@ -63,7 +62,7 @@ class Kernel:
                 with peer:
                     self.proc = subprocess.Popen(
                         [sys.executable, "-I", "-B", "-c", _BOOT, str(Path(__file__).resolve().parents[3]),
-                         str(peer.fileno()), str(int(self.visual))],
+                         str(peer.fileno())],
                         env={"HOME": self.workspace.name, "TMPDIR": self.workspace.name,
                              "PATH": "/usr/bin:/bin", "OPENBLAS_NUM_THREADS": "1"},
                         cwd=self.workspace.name, pass_fds=(peer.fileno(),),

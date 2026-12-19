@@ -340,14 +340,91 @@ class WorkstationTests(unittest.TestCase):
         point = station.to_surface((310.0, 226.0), "top", "mat", height_m=0.02)
         self.assertEqual(point.shape, (3,))
         self.assertTrue(np.all(np.isfinite(point)))
-        world = station.to_world((310.0, 226.0), "top", "mat", height_m=0.0)
+        # Pixel near E (mat origin) lies inside the 4x4 cm validated patch.
+        origin_pixel = station.to_pixel([0.0, 0.0, 0.0], "top", frame="mat")
+        world = station.to_world(origin_pixel, "top", "mat", height_m=0.0)
         self.assertEqual(world.shape, (3,))
         self.assertTrue(np.all(np.isfinite(world)))
+        # Pixel far outside the 4x4 cm patch must be rejected by default.
+        with self.assertRaisesRegex(ValueError, "超出已验证局部标定区域"):
+            station.to_world((310.0, 226.0), "top", "mat", height_m=0.0)
+        # Wrist camera is provisional hand-eye: observation only, no world measurement.
+        wrist = station.camera("wrist")
+        self.assertEqual(wrist.mount_kind, "gripper")
+        self.assertEqual(wrist.status, "provisional")
+        self.assertFalse(wrist.allow_world_measurement)
+        with self.assertRaisesRegex(ValueError, "仅用于观察"):
+            station.to_world((320.0, 240.0), "wrist", "mat", height_m=0.0)
         np.testing.assert_allclose(
             station.frame_transform("base_B", "mat")[:3, 3],
             [0.21878911523, -0.001573063675, -0.003249262932],
             atol=1e-9,
         )
+
+    def test_robot_tcp_compensation_and_dependency_hashes(self):
+        profile = _write_station(self.root)
+        urdf = self.root / "model.urdf"
+        urdf.write_text("<robot name='so101'/>", encoding="utf-8")
+        joints = self.root / "joints.json"
+        joints.write_text('{"shoulder_pan": {"id": 1}}', encoding="utf-8")
+        import hashlib
+        urdf_sha = hashlib.sha256(urdf.read_bytes()).hexdigest()
+        joints_sha = hashlib.sha256(joints.read_bytes()).hexdigest()
+        mapping = self.root / "mapping.json"
+        mapping.write_text(json.dumps({
+            "schema_version": 1,
+            "fixed_finger_tip_mm": [1.0, 2.0, 3.0],
+            "provenance": {"urdf_sha256": urdf_sha, "calibration_sha256": joints_sha},
+        }), encoding="utf-8")
+        tcp = self.root / "tcp.json"
+        tcp.write_text(json.dumps({
+            "schema_version": 1,
+            "parent_frame": "gripper_frame_link",
+            "offset_mm": [-8.0, 4.5, -0.1],
+        }), encoding="utf-8")
+        comp = self.root / "comp.json"
+        comp.write_text(json.dumps({"xy": [[0, 0]], "z": [0]}), encoding="utf-8")
+        hw = self.root / "hw.local.toml"
+        hw.write_text("[arms]\n", encoding="utf-8")
+
+        extra = """
+[robot]
+type = "so101"
+backend = "scs215"
+model = "model.urdf"
+arm = "arm_02"
+
+[robot.calibration]
+joints = "joints.json"
+mapping = "mapping.json"
+tcp = "tcp.json"
+
+[compensation]
+file = "comp.json"
+frame = "mat"
+x_range_m = [-0.02, 0.02]
+y_range_m = [-0.02, 0.02]
+pose = "center"
+"""
+        profile.write_text('hardware = "hw.local.toml"\n' + profile.read_text(encoding="utf-8") + extra, encoding="utf-8")
+        station = load_workstation(profile, root=self.root)
+        self.assertEqual(station.hardware_path, hw.resolve())
+        self.assertIsNotNone(station.robot)
+        self.assertEqual(station.robot.tcp_offset_mm, (-8.0, 4.5, -0.1))
+        self.assertIsNotNone(station.compensation)
+        station.compensation.check_point([0.01, -0.01, 0.0])
+        with self.assertRaisesRegex(ValueError, "超出已验证局部标定区域"):
+            station.compensation.check_point([0.05, 0.0, 0.0])
+
+        # Removing tcp falls back to legacy mapping sidecar fixed_finger_tip_mm.
+        profile.write_text(profile.read_text(encoding="utf-8").replace('tcp = "tcp.json"\n', ""), encoding="utf-8")
+        station_legacy = load_workstation(profile, root=self.root)
+        self.assertEqual(station_legacy.robot.tcp_offset_mm, (1.0, 2.0, 3.0))
+
+        # Tampering with URDF breaks mapping provenance dependency check.
+        urdf.write_text("<robot name='changed'/>", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "urdf_sha256"):
+            load_workstation(profile, root=self.root)
 
 
 if __name__ == "__main__":

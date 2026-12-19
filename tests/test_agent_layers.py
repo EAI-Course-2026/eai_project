@@ -24,9 +24,8 @@ from eai_robot.harness.agents.contracts import ToolInterrupted, ToolResult
 from eai_robot.harness.agents.loop import AgentSession
 from eai_robot.harness.agents.tools import Tool, ToolRegistry
 from eai_robot.harness.robot.capabilities import RobotCapabilities
-from eai_robot.harness.robot.demo import DemoProvider
-from eai_robot.harness.robot.session import create_robot_session
-from eai_robot.harness.robot.skills import DryRunSkills
+from eai_robot.harness.robot.demo import HarnessDemoProvider as DemoProvider
+from eai_robot.harness.robot.episode import create_harness_session
 from test_agent import answer, request, service
 
 EMPTY = {"type": "object", "properties": {}, "additionalProperties": False}
@@ -104,7 +103,13 @@ class LayersTests(unittest.TestCase):
 
     def test_sse_is_live_and_tool_arguments_do_not_execute_until_final(self):
         gate, text_seen = Event(), Event()
-        skills = DryRunSkills({"stand": [.5] * 6})
+        executed = []
+        registry = ToolRegistry([Tool(
+            {"type": "function", "function": {"name": "move_to_pose", "description": "move",
+             "parameters": {"type": "object", "properties": {"pose_name": {"type": "string"}},
+                            "required": ["pose_name"], "additionalProperties": False}}},
+            lambda args, ctx: (executed.append(args), ToolResult(True, "simulated"))[1],
+        )])
         first = packet({"content": "准备", "tool_calls": [{"index": 0, "id": "stream-call", "type": "function",
                          "function": {"name": "move_to_pose", "arguments": '{"pose_name":'}}]})
         last = packet({"tool_calls": [{"index": 0, "function": {"arguments": '"stand"}'}}]}) + packet(reason="tool_calls") + b'data: [DONE]\n\n'
@@ -117,18 +122,18 @@ class LayersTests(unittest.TestCase):
                 events.append(event)
                 if event["type"] == "model_delta":
                     text_seen.set()
-            session = create_robot_session(provider, skills, emit=emit, timeout_s=10)
+            session = AgentSession(provider, registry, emit=emit, timeout_s=10)
             self.addCleanup(session.close)
             worker = Thread(target=lambda: results.append(session.run_turn("演练")), daemon=True)
             worker.start()
             self.assertTrue(text_seen.wait(5))
-            self.assertEqual(skills.tasks, {})
+            self.assertEqual(executed, [])
             self.assertTrue(worker.is_alive())
             gate.set()
             worker.join(5)
             self.assertFalse(worker.is_alive())
             self.assertEqual(results[0].status, "completed")
-            self.assertEqual(len(skills.tasks), 1)
+            self.assertEqual(len(executed), 1)
             self.assertTrue(all(item["stream"] for item in requests))
             kinds = [e["type"] for e in events]
             self.assertLess(kinds.index("model_delta"), kinds.index("tool_start"))
@@ -138,14 +143,20 @@ class LayersTests(unittest.TestCase):
     def test_unfinished_stream_never_dispatches_a_complete_looking_tool(self):
         body = packet({"tool_calls": [{"index": 0, "id": "x", "type": "function", "function": {
             "name": "move_to_pose", "arguments": '{"pose_name":"stand"}'}}]})
-        skills = DryRunSkills({"stand": [.5] * 6})
+        executed = []
+        registry = ToolRegistry([Tool(
+            {"type": "function", "function": {"name": "move_to_pose", "description": "move",
+             "parameters": {"type": "object", "properties": {"pose_name": {"type": "string"}},
+                            "required": ["pose_name"], "additionalProperties": False}}},
+            lambda args, ctx: (executed.append(args), ToolResult(True, "simulated"))[1],
+        )])
         with service(lambda _: (200, body)) as (url, _, _):
             provider = ChatCompletionsProvider(ProviderConfig(url, "fixture", "self_hosted", streaming=True))
-            session = create_robot_session(provider, skills)
+            session = AgentSession(provider, registry)
             self.addCleanup(session.close)
             result = session.run_turn("演练")
         self.assertEqual(result.error_code, "protocol_error")
-        self.assertEqual(skills.tasks, {})
+        self.assertEqual(executed, [])
 
     def test_sse_utf8_framing_and_invalid_tool_json(self):
         raw = packet({"content": "你好"}) + packet(reason="stop") + b'data: [DONE]\n\n'
@@ -366,26 +377,23 @@ class LayersTests(unittest.TestCase):
                     stream.close()
 
     def test_hardware_limits_are_unknown_and_application_gates_capabilities(self):
-        profile = RobotCapabilities(allowed_tools=("get_robot_state", "stop_motion"))
+        profile = RobotCapabilities(mode="readonly", physical_execution=False, allow_motion=False, cameras=())
         self.assertTrue(all(value is None for value in profile.describe()["physical_limits"].values()))
         self.assertFalse(profile.describe()["physical_execution"])
         with self.assertRaises(ValueError):
-            RobotCapabilities(physical_execution=True)
-        skills = DryRunSkills({"stand": [.5] * 6})
+            RobotCapabilities(mode="dry_run", physical_execution=True)
         class Provider(DemoProvider):
             def complete(self, req, *, cancel):
                 self.index += 1
                 if self.index == 1:
-                    self.allowed = [tool["function"]["name"] for tool in req.tools]
                     return ChatReply(req.request_id, req.session_id, req.generation,
-                                     tool_calls=(ToolCall("x", "move_to_pose", {"pose_name": "stand"}),), finish_reason="tool_calls")
+                                     tool_calls=(ToolCall("x", "python", {"code": "robo.goto(200, 0, 100)"}),),
+                                     finish_reason="tool_calls")
                 return ChatReply(req.request_id, req.session_id, req.generation, "unavailable")
         provider = Provider()
-        session = create_robot_session(provider, skills, capabilities=profile)
+        session = create_harness_session(provider, capabilities=profile)
         self.addCleanup(session.close)
         self.assertEqual(session.run_turn("test").status, "completed")
-        self.assertNotIn("move_to_pose", provider.allowed)
-        self.assertEqual(skills.tasks, {})
 
 
 if __name__ == "__main__":

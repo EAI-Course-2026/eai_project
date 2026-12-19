@@ -44,8 +44,14 @@ class Reader(Protocol):
 
 class _BrokerReader:
     def __init__(self):
-        from ..runtime.camera_broker import Observer
-        self.camera = Observer()
+        self._camera = None
+
+    @property
+    def camera(self):
+        if self._camera is None:
+            from ..runtime.camera_broker import Observer
+            self._camera = Observer()
+        return self._camera
 
     def state(self):
         from ..runtime.arm_broker import BrokerError, request
@@ -66,19 +72,136 @@ class _BrokerReader:
                                  meta["rotation"], role, meta["run"], meta["seq"])
 
 
+REAL_BACKENDS = frozenset({"real", "scs215"})
+SIM_BACKENDS = frozenset({"sim", "libero"})
+SUPPORTED_BACKENDS = REAL_BACKENDS | SIM_BACKENDS
+
+
+class CameraHandle:
+    """Read-only view of a calibrated camera bound to a Robot client."""
+
+    def __init__(self, robot: "Robot", spec):
+        self._robot = robot
+        self._spec = spec
+
+    @property
+    def name(self) -> str:
+        return self._spec.name
+
+    @property
+    def frame(self) -> str:
+        return self._spec.frame
+
+    @property
+    def width(self) -> int:
+        return self._spec.width
+
+    @property
+    def height(self) -> int:
+        return self._spec.height
+
+    @property
+    def matrix(self):
+        return self._spec.matrix
+
+    @property
+    def distortion(self):
+        return self._spec.distortion
+
+    @property
+    def mount_kind(self) -> str:
+        return self._spec.mount_kind
+
+    @property
+    def status(self) -> str:
+        return self._spec.status
+
+    @property
+    def allow_world_measurement(self) -> bool:
+        return self._spec.allow_world_measurement
+
+    def look(self, *, max_age_ms=200, timeout=1.0) -> CameraObservation:
+        return self._robot.look(self.name, max_age_ms=max_age_ms, timeout=timeout)
+
+    def to_world(self, pixel, *, observation=None, surface="mat",
+                 height_mm=None, plane_height_mm=None, depth_mm=None, frame="base_B",
+                 allow_outside_valid_region=False) -> Point:
+        return self._robot.to_world(
+            pixel, observation=observation, camera=self.name, surface=surface,
+            height_mm=height_mm, plane_height_mm=plane_height_mm, depth_mm=depth_mm,
+            frame=frame, allow_outside_valid_region=allow_outside_valid_region,
+        )
+
+    def to_pixel(self, point, *, observation=None, frame=None):
+        return self._robot.to_pixel(point, observation=observation, camera=self.name, frame=frame)
+
+
+class _ConnectDescriptor:
+    """Allow both Robot.connect('so101') and robot.connect() after from_config()."""
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            def class_connect(model="so101", *, reader: Reader | None = None, workstation=None):
+                if model != "so101":
+                    raise ValueError(f"Unsupported robot: {model}")
+                return owner(reader, workstation=workstation, backend="real")
+            return class_connect
+
+        def instance_connect():
+            instance._check_open()
+            instance._connected = True
+            return instance
+        return instance_connect
+
+
 class Robot:
     """Read-only until acquire(). Each service is contacted on its first request."""
-    def __init__(self, reader: Reader, *, workstation=None):
+
+    connect = _ConnectDescriptor()
+
+    def __init__(self, reader: Reader | None = None, *, workstation=None, backend: str = "real"):
+        if backend not in SUPPORTED_BACKENDS:
+            raise ValueError(
+                f"Unsupported backend: {backend} (supported: {', '.join(sorted(SUPPORTED_BACKENDS))})"
+            )
         self._station = workstation
+        self._backend = backend
         self._reader = reader
         self._closed = False
+        self._connected = reader is not None
         self._lease = None
 
     @classmethod
-    def connect(cls, model="so101", *, reader: Reader | None = None, workstation=None):
-        if model != "so101":
-            raise ValueError(f"Unsupported robot: {model}")
-        return cls(_BrokerReader() if reader is None else reader, workstation=workstation)
+    def from_config(cls, profile_path=None, *, root=None, reader: Reader | None = None,
+                    backend: str | None = None) -> "Robot":
+        """Create a Robot client from a workstation profile without opening hardware."""
+        from ..calibration.workstation import load_workstation
+        station = load_workstation(profile_path, root=root)
+        selected_backend = backend or (station.robot.backend if station.robot is not None else "real")
+        if selected_backend not in SUPPORTED_BACKENDS:
+            raise ValueError(
+                f"Unsupported backend: {selected_backend} "
+                f"(supported: {', '.join(sorted(SUPPORTED_BACKENDS))})"
+            )
+        if station.robot is not None and station.robot.type != "so101":
+            raise ValueError(f"Unsupported robot: {station.robot.type}")
+        return cls(reader, workstation=station, backend=selected_backend)
+
+    @property
+    def backend(self) -> str:
+        return self._backend
+
+    @property
+    def workstation(self):
+        return self._workstation()
+
+    def _active_reader(self) -> Reader:
+        self._check_open()
+        if self._reader is None:
+            if self._backend in SIM_BACKENDS:
+                raise RuntimeError(f"Backend '{self._backend}' requires an explicit simulator reader")
+            self._reader = _BrokerReader()
+        return self._reader
 
     def __enter__(self):
         self._check_open()
@@ -96,8 +219,8 @@ class Robot:
             self._closed = True
 
     def _rpc(self, action, **args):
-        self._check_open()
-        if not isinstance(self._reader, _BrokerReader):
+        reader = self._active_reader()
+        if not isinstance(reader, _BrokerReader):
             raise RuntimeError("reader does not support motion")
         from ..runtime.arm_broker import request, BrokerError
         from ..runtime.ownership import Preempted
@@ -154,12 +277,14 @@ class Robot:
             raise RuntimeError("Robot client is closed")
 
     def state(self) -> RobotState:
-        self._check_open()
-        return self._reader.state()
+        return self._active_reader().state()
 
     def look(self, role="top", *, max_age_ms=200, timeout=1.0) -> CameraObservation:
-        self._check_open()
-        return self._reader.look(role, max_age_ms=max_age_ms, timeout=timeout)
+        return self._active_reader().look(role, max_age_ms=max_age_ms, timeout=timeout)
+
+    def camera(self, role="top") -> CameraHandle:
+        """Return a calibrated camera handle for ``role``."""
+        return CameraHandle(self, self._workstation().camera(role))
 
     def _workstation(self):
         self._check_open()
@@ -169,11 +294,16 @@ class Robot:
         return self._station
 
     def to_world(self, pixel, *, observation=None, camera=None, surface="mat",
-                 plane_height_mm=None, depth_mm=None, frame="base_B") -> Point:
+                 plane_height_mm=None, height_mm=None, depth_mm=None, frame="base_B",
+                 allow_outside_valid_region=False) -> Point:
         """Raw pixel by default. Pass observation for displayed pixels."""
+        if height_mm is not None and plane_height_mm is not None:
+            raise ValueError("provide either height_mm or plane_height_mm, not both")
+        resolved_height = height_mm if plane_height_mm is None else plane_height_mm
         return unproject(self._workstation(), pixel, observation=observation, camera=camera,
-                         surface=surface, plane_height_mm=plane_height_mm,
-                         depth_mm=depth_mm, frame=frame)
+                         surface=surface, plane_height_mm=resolved_height,
+                         depth_mm=depth_mm, frame=frame,
+                         allow_outside_valid_region=allow_outside_valid_region)
 
     def to_pixel(self, point, *, observation=None, camera=None, frame=None):
         """Project a Point or XYZ in millimetres onto the requested view."""

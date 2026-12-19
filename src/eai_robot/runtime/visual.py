@@ -495,7 +495,7 @@ def parse_args(argv=None) -> argparse.Namespace:
             parser.error("--detector-timeout-s must be within 0.5..20")
         if not 1 <= args.detector_failure_limit <= 50:
             parser.error("--detector-failure-limit must be within 1..50")
-        from eai_robot.perception.perception.registry import available, is_registered
+        from eai_robot.perception.registry import available, is_registered
         if args.detector not in available():
             parser.error(f"unknown detector {args.detector!r}; "
                          f"known: {sorted(available())}")

@@ -49,8 +49,8 @@ import time
 
 import numpy as np
 
-from eai_robot.perception.perception.async_detector import AsyncDetector
-from eai_robot.perception.perception.detector import DetectionBatch, select_detection
+from eai_robot.perception.async_worker import AsyncDetector
+from eai_robot.perception.contracts import DetectionBatch, select_detection
 from eai_robot.perception.geometry.targets import TargetGeometry, to_side_equivalent
 from eai_robot.perception.tracking.base import (
     COASTING, IDLE, LOST, TRACKING, TrackerReading, TrackerSpec, TrackerStatus,

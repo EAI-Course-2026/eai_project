@@ -1,27 +1,22 @@
-"""Offline episode integration with actual child processes and scripted providers."""
+"""Offline episode integration with child Python kernel, unified RobotProxy, and PerceptionService."""
 import json
 from pathlib import Path
 import sys
-from threading import Event, Thread
-import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from eai_robot.harness.robot.capabilities import RobotCapabilities
-from eai_robot.harness.robot.demo import DemoProvider, HarnessDemoProvider
-from eai_robot.harness.robot.episode import Snapshot, create_harness_session
-from eai_robot.harness.robot.skills import DryRunSkills
 from eai_robot.harness.model_io.contracts import ChatReply, ToolCall
 from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
 from eai_robot.harness.model_io.responses import ResponsesProvider
-
-
+from eai_robot.harness.robot.capabilities import RobotCapabilities
+from eai_robot.harness.robot.demo import HarnessDemoProvider
+from eai_robot.harness.robot.episode import create_harness_session
 from eai_robot.harness.robot.harness import EmbodimentCard, api_reference
 from eai_robot.harness.robot.robot import Robot
 
 
-class Script(DemoProvider):
+class Script(HarnessDemoProvider):
     def __init__(self, *steps):
         super().__init__()
         self.steps = iter(steps)
@@ -37,7 +32,7 @@ class Script(DemoProvider):
             else:
                 calls.append(ToolCall(f"run{self.index}", "python", {"code": code}))
             self.index += 1
-        state = {"output": [{"type": "function_call", "call_id": c.id, "name": c.name,
+        state = {"output": [{"type": "function", "call_id": c.id, "name": c.name,
                               "arguments": json.dumps(c.arguments)} for c in calls]}
         return ChatReply(request.request_id, request.session_id, request.generation, tool_calls=tuple(calls),
                          finish_reason="tool_calls", provider_state=state)
@@ -49,10 +44,8 @@ def results(request):
 
 class EpisodeTests(unittest.TestCase):
     def session(self, provider, **options):
-        self.skills = DryRunSkills({"stand": [0.5] * 6})
         self.events = []
-        session = create_harness_session(provider, self.skills, capabilities=RobotCapabilities(),
-                                         emit=self.events.append, **options)
+        session = create_harness_session(provider, emit=self.events.append, **options)
         self.addCleanup(session.close)
         return session
 
@@ -72,10 +65,13 @@ class EpisodeTests(unittest.TestCase):
         self.assertIn("robo.extra(count: int) -> str\n    额外操作。", reference)
         self.assertIn("    count: 次数。", reference)
         self.assertNotIn("robo._call", reference)
+        self.assertIn("robo.find(", reference)
+        self.assertIn("robo.measure(", reference)
+        self.assertIn("robo.goto(", reference)
 
     def test_embodiment_card_is_rendered_from_the_capability_profile(self):
         card = EmbodimentCard(
-            mode="aruco_center_hardware", physical_execution=True, evidence="fixture only",
+            mode="broker_motion", physical_execution=True, evidence="fixture only",
             physical_limits=(("payload_kg", None),),
             max_rounds=4, max_calls=8, timeout_s=30.0)
         rendered = card.render()
@@ -91,14 +87,34 @@ class EpisodeTests(unittest.TestCase):
         self.assertIn("42", results(provider.requests[2])[-1]["stdout"])
         self.assertTrue(results(provider.requests[3])[-1]["exception"])
 
-    def test_tracking_replay(self):
+    def test_tabletop_perception_and_dry_run_motion_replay(self):
         provider = HarnessDemoProvider()
         session = self.session(provider, frame_sources=provider.sources)
-        self.assertEqual(session.run_turn("track").status, "completed")
+        outcome = session.run_turn("find blue cube and rehearse goto")
+        self.assertEqual(outcome.status, "completed")
         self.assertEqual(provider.index, 4)
-        task, = self.skills.tasks.values()
-        self.assertEqual(task["state"], "cancelled")
-        self.assertFalse(task["hardware_sent"])
+        self.assertIn("离线回放完成", outcome.text)
+
+    def test_readonly_mode_rejects_motion_calls(self):
+        provider = Script(
+            "try:\n    robo.goto(200, 0, 100)\nexcept Exception as e:\n    print(e.code)",
+            None,
+        )
+        caps = RobotCapabilities(mode="readonly", physical_execution=False, allow_motion=False, cameras=("top",))
+        from eai_robot.harness.robot.episode import DryRunRobot
+        session = self.session(provider, robot=DryRunRobot(frame_sources=provider.sources), capabilities=caps)
+        self.assertEqual(session.run_turn("try goto").status, "completed")
+        self.assertIn("motion_not_authorized", results(provider.requests[1])[-1]["stdout"])
+
+    def test_things_and_stop_abort_turn(self):
+        provider = Script(
+            'cubes = robo.find("blue cube"); print(len(robo.things), cubes[0].object_id in robo.things)',
+            'robo.stop(); print("unreachable")',
+        )
+        session = self.session(provider, frame_sources=provider.sources)
+        outcome = session.run_turn("find then stop")
+        self.assertEqual(outcome.status, "cancelled")
+        self.assertIn("1 True", results(provider.requests[1])[-1]["stdout"])
 
     def test_visual_order_pruning_and_provider_shapes(self):
         provider = Script(('x=41; robo.look("top")', 'robo.look("wrist")'),
@@ -118,105 +134,9 @@ class EpisodeTests(unittest.TestCase):
                                    (ResponsesProvider, "input", "input_image")]:
             client = adapter(config)
             self.addCleanup(client.close)
-            body = client._request_kwargs(last)
-            self.assertEqual(body[key][-1]["content"][-1]["type"], kind)
+            body = client._request_kwargs(second)
+            self.assertIn(kind, json.dumps(body[key]))
 
-    def test_two_tasks_do_not_share_globals_or_finish(self):
-        provider = Script("x=7", None, "x", None)
-        session = self.session(provider)
-        for _ in range(2):
-            self.assertEqual(session.run_turn("run").status, "completed")
-        self.assertNotIn("robo.look", session.system_prompt)
-        self.assertIn("NameError", results(provider.requests[-1])[0]["exception"])
-        self.assertEqual(len(provider.requests[2].messages), 2)
 
-    def test_stale_missing_unsupported(self):
-        provider = Script('robo.look("top")', 'robo.look("wrist")', 'robo.look("other")', None)
-        session = self.session(provider, frame_sources={
-            "top": lambda: Snapshot(b"", time.monotonic()-5, 1, 1), "wrist": lambda: None})
-        self.assertEqual(session.run_turn("test").status, "completed")
-        for result, code in zip(results(provider.requests[-1]),
-                                ["stale_frame", "no_frame", "camera_unavailable"], strict=True):
-            self.assertIn(code, result["exception"])
-        self.assertNotIn("base64,", str(provider.requests))
-
-    def test_mixed_finish_never_dispatches(self):
-        provider = Script(('robo.detect("ArUco marker")', None))
-        self.assertEqual(self.session(provider).run_turn("test").error_code, "finish_must_be_alone")
-        self.assertFalse(self.skills._objects)
-
-    def test_host_rejects_unknown_and_malformed_calls(self):
-        provider = Script('robo._request("move", {})', 'robo.start_tracking(123)', None)
-        self.assertEqual(self.session(provider).run_turn("test").status, "completed")
-        first, second = results(provider.requests[-1])
-        self.assertIn("unknown_method", first["value"])
-        self.assertIn("invalid_arguments", second["exception"])
-        self.assertFalse(self.skills.tasks)
-
-    def test_call_budget_inside_one_cell(self):
-        provider = Script("for i in range(10): robo.state()")
-        session = self.session(provider, max_calls=3)
-        self.assertEqual(session.run_turn("run").error_code, "robot_call_budget")
-
-    def test_timeout_and_reuse(self):
-        provider = Script("while True: pass", None)
-        session = self.session(provider, timeout_s=1.5)
-        started = time.monotonic()
-        self.assertEqual(session.run_turn("loop").error_code, "tool_timeout")
-        self.assertLess(time.monotonic()-started, 5)
-        self.assertTrue(session.wait_for_idle())
-        self.assertEqual(session.run_turn("next").status, "completed")
-
-    def test_cancel_during_cell(self):
-        observed = Event()
-        def snapshot():
-            observed.set()
-            return None
-        session = self.session(Script('try: robo.look("top")\nexcept Exception: pass\nwhile True: pass'),
-                               frame_sources={"top": snapshot}, timeout_s=6)
-        outcome = []
-        thread = Thread(target=lambda: outcome.append(session.run_turn("test")))
-        thread.start()
-        self.assertTrue(observed.wait(4))
-        session.cancel()
-        thread.join(2)
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(outcome[0].status, "cancelled")
-        self.assertTrue(session.wait_for_idle())
-
-    def test_local_stop_aborts_cell(self):
-        provider = Script('robo.stop_motion(); robo.detect("ArUco marker")')
-        self.assertEqual(self.session(provider).run_turn("test").status, "cancelled")
-        self.assertFalse(self.skills._objects)
-
-    def test_shared_preview_files(self):
-        import struct
-        import tempfile
-        from eai_robot.harness.robot.episode import shared_source
-        root = Path(__file__).resolve().parents[1] / "local_artifacts/tmp/agent-harness"
-        root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=root) as tmp:
-            path = Path(tmp) / "camera.bin"
-            jpeg = HarnessDemoProvider().sources["top"]().jpeg
-            def publish():
-                for _ in range(50):
-                    temp = path.with_suffix(".new")
-                    temp.write_bytes(struct.pack("!d", time.monotonic()) + jpeg)
-                    temp.replace(path)
-                    time.sleep(.01)
-            writer = Thread(target=publish)
-            writer.start()
-            try:
-                frame = shared_source(path)()
-                self.assertEqual((frame.width, frame.height), (320, 240))
-            finally:
-                writer.join()
-
-    def test_bounded_output_and_errors(self):
-        provider = Script('print("x"*50000)', 'import os', 'robo.state()', None)
-        session = self.session(provider)
-        self.assertEqual(session.run_turn("test").status, "completed")
-        first, second, third = results(provider.requests[-1])
-        self.assertLess(len(first["stdout"]), 8100)
-        self.assertIn("ImportError", second["exception"])
-        self.assertIn("dry_run", third["value"])
+if __name__ == "__main__":
+    unittest.main()

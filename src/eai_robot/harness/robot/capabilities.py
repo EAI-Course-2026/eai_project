@@ -1,45 +1,53 @@
 """Application-owned robot capabilities. Unknown physical limits stay unknown."""
+from __future__ import annotations
+
 from dataclasses import asdict, dataclass
 import json
 import time
 
 from eai_robot.harness.agents.context import ContextSnapshot
-from eai_robot.harness.agents.contracts import ToolResult
 
-TOOLS = ("get_robot_state", "list_poses", "move_to_pose", "detect_object",
-         "start_tracking", "get_task_status", "stop_tracking", "stop_motion")
-HARDWARE_VISUAL_TOOLS = ("get_robot_state", "detect_object", "start_tracking",
-                         "get_task_status", "stop_tracking", "stop_motion")
+VALID_MODES = ("dry_run", "readonly", "broker_motion")
 
 
 @dataclass(frozen=True)
 class RobotCapabilities:
-    allowed_tools: tuple[str, ...] = TOOLS
+    """Declarative capability boundary for one harness session."""
+
     mode: str = "dry_run"
     physical_execution: bool = False
-    evidence: str = "Validated reference poses and visual fixture; no physical task acceptance"
+    allow_motion: bool = False
+    cameras: tuple[str, ...] = ("top", "wrist")
+    perception_backends: tuple[str, ...] = ("color-blob", "dark-blob", "aruco")
+    evidence: str = "Offline dry-run rehearsal; no physical robot or camera connected"
 
-    def __post_init__(self):
-        dry_run = (self.mode == "dry_run" and self.physical_execution is False
-                   and set(self.allowed_tools) <= set(TOOLS))
-        visual_hardware = (self.mode == "aruco_center_hardware"
-                           and self.physical_execution is True
-                           and set(self.allowed_tools) <= set(HARDWARE_VISUAL_TOOLS))
-        if (not (dry_run or visual_hardware) or "stop_motion" not in self.allowed_tools
-                or (visual_hardware and "stop_tracking" not in self.allowed_tools)):
-            raise ValueError("Unsupported robot capability set")
+    def __post_init__(self) -> None:
+        if self.mode not in VALID_MODES:
+            raise ValueError(f"mode must be one of {VALID_MODES}")
+        if self.mode == "dry_run" and self.physical_execution:
+            raise ValueError("dry_run cannot declare physical_execution=True")
+        if self.mode == "readonly" and (self.physical_execution or self.allow_motion):
+            raise ValueError("readonly mode cannot authorize motion")
+        if self.mode == "broker_motion" and not (self.physical_execution and self.allow_motion):
+            raise ValueError("broker_motion requires physical_execution=True and allow_motion=True")
 
-    def describe(self):
-        return {**asdict(self), "physical_limits": {
-            "payload_kg": None, "workspace_mm": None, "position_error_mm": None,
-        }, "limits_evidence": "unmeasured in this runtime; not inferred from model text"}
+    def describe(self) -> dict[str, object]:
+        return {
+            **asdict(self),
+            "cameras": list(self.cameras),
+            "perception_backends": list(self.perception_backends),
+            "physical_limits": {
+                "payload_kg": None,
+                "workspace_mm": None,
+                "position_error_mm": None,
+            },
+            "limits_evidence": "unmeasured in this runtime; not inferred from model text",
+        }
 
-    def context(self):
-        return ContextSnapshot("Current declared capabilities (not joint feedback):\n" +
-                               json.dumps(self.describe(), ensure_ascii=False), time.monotonic(), 5.)
-
-    def before_tool(self, tool, arguments, context):
-        context.check_active()
-        if tool.name not in self.allowed_tools:
-            return ToolResult(False, "rejected", error_code="capability_unavailable")
-        return None
+    def context(self) -> ContextSnapshot:
+        return ContextSnapshot(
+            "Current declared capabilities (not joint feedback):\n"
+            + json.dumps(self.describe(), ensure_ascii=False),
+            time.monotonic(),
+            5.0,
+        )

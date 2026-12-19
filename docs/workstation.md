@@ -6,7 +6,7 @@
 
 - 只有 B 臂底座下有固定垫板，高度 **17 mm**；垫板一直存在且与机械臂固定，旧 `mat-B` 数据属于同一安装版本。
 - A 臂无 17 mm 垫板，按底座底面在桌面高度登记。
-- 切割垫铺在桌面上，厚度估测 **0.x mm**，待量具记录；`mat` 坐标系原点在切割垫顶面。
+- 切割垫为 B2 垫铺在桌面上，操作者确认厚度约 **1.5–2.0 mm**（不到 2 mm）；`mat` 坐标系原点在切割垫顶面。
 - ChArUco 板放在切割垫上。现有 `mat.json` 直接由垫面网格锚点解算 `camera_T_mat`，板厚不影响该外参；以后若用 ChArUco 板面解位姿，需补记板厚。
 - **2026-12-19 原点更正**：旧脚本把原点记成直尺读数宽 22 cm、长 21 cm；操作者现场确认真正原点为**宽 20 cm、长 15 cm**。坐标轴方向不变；新坐标 = 旧坐标 + `(+60, -20) mm`，旧原点在新坐标系中为 `(+60, -20) mm`。
 - B 的 URDF `base_link` 原点到底座底面的距离 `d_b` 尚未核对，暂按 0 登记；不得把 17 mm 直接写进 `base_link` 的 Z。
@@ -44,7 +44,7 @@ z(base_B) = 0.017 + d_b
 | 顶视平面外参 | `calibration/vision/rigs/b_top_v1/extrinsics.json` | candidate | `mat_T_cam_top`，11 个留出点 RMS 0.983 mm、最大 1.730 mm；已按新 mat 原点平移 `+60/-20 mm` 重表达 |
 | 顶视旧配准 | `local_artifacts/experiments/mat-B/top/registration.json` | superseded | 临时单应，已被 ChArUco/平面解替代 |
 | 接触补偿 | `local_artifacts/experiments/mat-B/reference.json` | active（有限域） | 固定姿态/开度/局部 40×40 mm 的经验补偿，不是外参；已按新原点重表达，但拟合区域仍是旧原点周围，新原点处属外推，精用前需重扫 |
-| 腕视内参/手眼 | `calibration/vision/camera_intrinsics.json`、`hand_eye_result.json` | provisional | 扁平旧文件名；手眼一致性 Z RMSE 约 38.6 mm，只作观察，不作基座 XYZ 测量 |
+| 腕视内参/手眼 | `calibration/vision/cameras/wrist_general_01/intrinsics.json`、`rigs/b_wrist_v1/hand_eye.json` | provisional | 从旧扁平文件规范化；手眼一致性 Z RMSE 约 38.6 mm，只作观察，不开放基座 XYZ 测量 |
 | 固定指尖 | `local_artifacts/experiments/phone-tcp/fixed-tip-B/.../report.json` | candidate | 留出 RMS 18.8 mm，未达精确定位标准 |
 | 夹爪开度 | `local_artifacts/experiments/gripper-gap-B/.../lookup.json` | candidate | 含开/合迟滞，待并入 tool 文件 |
 | 桌面/安装几何 | `calibration/workstation/workspace_main.json` | provisional | 记录 A=0、B=17 mm、表面定义；已含局部 4×4 cm 的 `base_B_T_mat`（训练 RMS 2.60 mm、留出 RMS 1.65 mm），仅局部有效 |

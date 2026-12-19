@@ -1,32 +1,4 @@
-"""Run a slow detector beside a fast control loop without stalling the loop.
-
-The problem this solves is arithmetic, not architecture taste. The wrist camera
-delivers 15 frames per second. A hand landmark model answers in 10-20 ms on CPU
-and could run inline. An open-vocabulary detector plus a promptable segmenter
-answers in 150-500 ms on this machine and cannot. If the control loop waits for
-it, the loop becomes a 2-6 Hz loop, and every frame it commands from is already
-a third of a second old -- which at 1 cm per step is a collision waiting to be
-scheduled.
-
-So the model runs on its own thread and the loop never waits for it:
-
-* **Latest-only, never a queue.** ``submit`` replaces any frame the worker has not
-  started yet. A queue would grow without bound whenever the model is slower than
-  the camera, and the loop would then close on detections from ten frames ago
-  while the queue drains. Replacing instead of enqueueing keeps the detection
-  latency equal to the model latency, and counts the discarded frames so the
-  loss is a number in the log rather than a feeling.
-* **Failures are data.** A detector exception must not propagate into a motion
-  loop. The batch is dropped, the failure counter rises, ``latest`` keeps the
-  previous successful answer, and ``health`` turns degraded so the caller can
-  shrink its coasting window instead of trusting an old box forever.
-* **The frame is lent, not copied.** Copying a 640x480 RGB frame per submit costs
-  more than some of the detectors. The caller must therefore hand over a frame it
-  will not mutate; every camera adapter in this repository allocates a new array
-  per read, which satisfies that contract.
-
-Nothing here knows about servoing. It is a bounded-latency single-slot worker.
-"""
+"""Run a slow detector beside a fast control loop without stalling the loop."""
 from __future__ import annotations
 
 import threading
@@ -36,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from eai_robot.perception.perception.detector import DetectionBatch, ObjectDetector
+from eai_robot.perception.contracts import DetectionBatch, ObjectDetector
 
 
 @dataclass(frozen=True)
@@ -68,16 +40,7 @@ class DetectorHealth:
 
 
 class AsyncDetector:
-    """Single-slot worker around any :class:`ObjectDetector`.
-
-    The clock defaults to :func:`time.perf_counter`, not ``time.monotonic``:
-    Windows implements the latter on ``GetTickCount64``, whose 15.6 ms tick is
-    larger than the latency it is supposed to measure, so a fast detector
-    reports exactly 0.0 and every percentile becomes a multiple of the tick.
-    ``perf_counter`` is the high-resolution monotonic clock on both platforms,
-    and this class never compares its readings against a caller's timestamp --
-    ``captured_at`` is stored untouched -- so the two clock domains stay apart.
-    """
+    """Single-slot latest-only worker around any :class:`ObjectDetector`."""
 
     def __init__(self, detector: ObjectDetector, *, history: int = 32,
                  failure_limit: int = 3, clock=time.perf_counter):
@@ -104,14 +67,8 @@ class AsyncDetector:
             target=self._run, name=f"detector:{detector.name}", daemon=True)
         self._thread.start()
 
-    # -- producer side ----------------------------------------------------
     def submit(self, frame_rgb: np.ndarray, captured_at: float) -> bool:
-        """Offer a frame. Returns False when an older pending frame was dropped.
-
-        Never blocks on the model. The return value is diagnostic only: a caller
-        cannot use it to apply back-pressure, because applying back-pressure is
-        exactly what this class exists to prevent.
-        """
+        """Offer a frame. Returns False when an older pending frame was dropped."""
         frame = np.asarray(frame_rgb)
         with self._condition:
             if self._closed:
@@ -125,12 +82,10 @@ class AsyncDetector:
             return not replaced
 
     def latest(self) -> DetectionBatch | None:
-        """Most recent successful batch; may be old, check ``age_s``."""
         with self._condition:
             return self._latest
 
     def wait_for_first(self, timeout_s: float) -> DetectionBatch | None:
-        """Block once, for acquisition, where waiting is allowed and bounded."""
         deadline = self._clock() + max(0.0, float(timeout_s))
         with self._condition:
             while self._latest is None and not self._closed:
@@ -141,7 +96,6 @@ class AsyncDetector:
             return self._latest
 
     def wait_for_frame(self, after_frame_id: int, timeout_s: float) -> DetectionBatch | None:
-        """Wait for a batch newer than ``after_frame_id``; used to re-anchor."""
         deadline = self._clock() + max(0.0, float(timeout_s))
         with self._condition:
             while not self._closed:
@@ -157,7 +111,6 @@ class AsyncDetector:
         with self._condition:
             return 0 if self._latest is None else self._latest.frame_id
 
-    # -- consumer side ----------------------------------------------------
     def health(self) -> DetectorHealth:
         with self._condition:
             samples = sorted(self._latencies)
@@ -177,7 +130,6 @@ class AsyncDetector:
         payload["async"] = self.health().describe()
         return payload
 
-    # -- worker -----------------------------------------------------------
     def _run(self) -> None:
         while True:
             with self._condition:
@@ -192,7 +144,7 @@ class AsyncDetector:
             error = ""
             try:
                 detections = list(self._detector.detect(frame))
-            except Exception as exc:  # a model crash is not a motion-loop crash
+            except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
             latency = self._clock() - started
             with self._condition:
@@ -211,7 +163,6 @@ class AsyncDetector:
                 self._condition.notify_all()
 
     def close(self) -> None:
-        """Stop the worker and release the model. Safe to call twice."""
         with self._condition:
             if self._closed:
                 return
@@ -222,7 +173,6 @@ class AsyncDetector:
         try:
             self._detector.close()
         except Exception:
-            # Closing a model must not raise into a shutdown path.
             pass
 
     def __enter__(self) -> "AsyncDetector":

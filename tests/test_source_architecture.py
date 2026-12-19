@@ -38,7 +38,7 @@ class SourceArchitectureTests(unittest.TestCase):
         for target in COMMANDS.values():
             self.assertTrue(callable(importlib.import_module('eai_robot.' + target).main))
         for file in ('geometry/so101_new_calib.urdf', 'control/planning/poses.reference.json',
-                     'harness/prompts/system.txt', 'harness/robot/provider_presets.json',
+                     'harness/robot/provider_presets.json',
                      'interfaces/desktop/assets/index.html', 'interfaces/desktop/assets/app.js',
                      'interfaces/desktop/assets/camera.js', 'perception/targets/black_ball.html'):
             self.assertTrue(files('eai_robot').joinpath(file).read_bytes())

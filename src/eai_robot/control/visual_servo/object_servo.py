@@ -64,9 +64,9 @@ from eai_robot.control.visual_servo.fixed_rule import (
 from eai_robot.perception.detection.ball import BallDetection
 from eai_robot.perception.geometry.scale import ExtentScale
 from eai_robot.perception.geometry.targets import TargetGeometry
-from eai_robot.perception.perception.async_detector import AsyncDetector
-from eai_robot.perception.perception.registry import create as create_detector
-from eai_robot.perception.perception.spec import ModelSpec
+from eai_robot.perception.async_worker import AsyncDetector
+from eai_robot.perception.registry import create as create_detector
+from eai_robot.perception.spec import ModelSpec
 from eai_robot.perception.tracking.base import TrackerSpec, TrackerUnavailable, stale
 from eai_robot.perception.tracking.fused import FusedTracker
 from eai_robot.perception.tracking.support_points import SupportPointTracker

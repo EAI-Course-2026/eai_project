@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "kind": "camera_intrinsics",
+  "asset_id": "wrist_general_01",
+  "status": "provisional",
+  "model": "opencv_pinhole",
+  "image_size": {
+    "width": 640,
+    "height": 480
+  },
+  "pattern": {
+    "type": "chessboard",
+    "inner_corners": {
+      "columns": 8,
+      "rows": 6
+    },
+    "square_size_mm": 19.6
+  },
+  "camera_matrix": [
+    [
+      844.4506596961494,
+      0.0,
+      345.9772457708539
+    ],
+    [
+      0.0,
+      845.2870394917935,
+      210.61109343619066
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "distortion_coefficients": [
+    0.005853823657447806,
+    2.0923505031162803,
+    -0.0006213133162552501,
+    -0.013486907115721048,
+    -11.32114513119601
+  ],
+  "rms": 0.4079158604881832,
+  "mean_reprojection_error_px": 0.35487039975429835,
+  "provenance": {
+    "source_file": "calibration/vision/camera_intrinsics.json",
+    "note": "Normalized from legacy flat intrinsics file; provisional until re-verified on active wrist camera."
+  }
+}

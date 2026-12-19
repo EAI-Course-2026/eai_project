@@ -18,9 +18,14 @@ Default output is single-line JSON (Agent mode).
 Use -H/--human for readable output, or ./robot console for interactive testing.
 
 Observation (read-only, no lease):
+  capabilities           Workstation cameras, perception backends, and broker status
   state                  Connection, joints, torque, TCP, and lease status
   look <top|wrist>       Save fresh JPEG and return path + metadata
   cameras                Check camera broker status
+  find <query> [opts]    Detect objects in a fresh camera frame (local OpenCV or HTTP)
+  measure <query> [opts] Detect and project target onto a known plane (no fake depth)
+  to-world U V [opts]    Project pixel to calibrated base_B/mat coordinates (mm)
+  to-pixel X Y Z [opts]  Project calibrated coordinates (mm) to camera pixel
 
 Lease (env RUA_LEASE holds lease JSON):
   acquire <holder>       Acquire motion lease (fails if held or blocked)
@@ -114,6 +119,7 @@ def _add_robot_commands(commands, *, include_session=True, parser_cls=argparse.A
     if include_session:
         owner = commands.add_parser("serve", help="Start Arm Broker daemon (operator terminal)")
         owner.add_argument("--arm", required=True, choices=("arm_01", "arm_02"))
+        owner.add_argument("--profile", help="Optional workstation profile TOML")
         owner.add_argument("--cameras", action="store_true", help="Also own the two external cameras")
         owner.add_argument("--lease-ttl", type=float, default=arm.DEFAULT_LEASE_TTL,
                            help=f"Motion lease idle TTL in seconds (default: {arm.DEFAULT_LEASE_TTL})")
@@ -125,11 +131,41 @@ def _add_robot_commands(commands, *, include_session=True, parser_cls=argparse.A
         console.add_argument("--readonly", action="store_true", help="Start without acquiring a lease")
         console.add_argument("--json", action="store_true", help="Print raw JSON replies inside console")
 
-    # Observation
+    # Observation & Perception
+    commands.add_parser("capabilities", help="Report workstation cameras, perception backends, and broker status")
     commands.add_parser("state", help="Read connection, joints, torque, TCP, and lease status")
     commands.add_parser("look", help="Save fresh JPEG and return path + metadata").add_argument(
         "role", choices=cameras.ROLES)
     commands.add_parser("cameras", help="Check camera broker status")
+
+    find_cmd = commands.add_parser("find", help="Detect objects in a fresh camera frame")
+    find_cmd.add_argument("query", help="Target description (e.g. 'blue cube', 'white box', 'aruco')")
+    find_cmd.add_argument("--camera", choices=cameras.ROLES, default="top")
+    find_cmd.add_argument("--backend", default=None, help="Perception backend name (default: auto)")
+    find_cmd.add_argument("--max-results", type=int, default=5)
+    find_cmd.add_argument("--save-overlay", action="store_true",
+                          help="Save annotated JPEG overlay and include its path")
+
+    measure_cmd = commands.add_parser("measure", help="Detect target and project onto a known height plane")
+    measure_cmd.add_argument("query", help="Target description")
+    measure_cmd.add_argument("--camera", choices=cameras.ROLES, default="top")
+    measure_cmd.add_argument("--plane-height-mm", type=float, default=None,
+                             help="Known plane height above surface in mm (default: 0 = surface)")
+    measure_cmd.add_argument("--surface", default="mat")
+    measure_cmd.add_argument("--frame", default="base_B")
+    measure_cmd.add_argument("--backend", default=None)
+
+    to_world_cmd = commands.add_parser("to-world", help="Project pixel (U V) to calibrated world mm")
+    to_world_cmd.add_argument("uv", nargs=2, type=float, metavar=("U", "V"))
+    to_world_cmd.add_argument("--camera", choices=cameras.ROLES, default="top")
+    to_world_cmd.add_argument("--plane-height-mm", type=float, default=None)
+    to_world_cmd.add_argument("--surface", default="mat")
+    to_world_cmd.add_argument("--frame", default="base_B")
+
+    to_pixel_cmd = commands.add_parser("to-pixel", help="Project world mm (X Y Z) to camera pixel")
+    to_pixel_cmd.add_argument("xyz", nargs=3, type=float, metavar=("X", "Y", "Z"))
+    to_pixel_cmd.add_argument("--camera", choices=cameras.ROLES, default="top")
+    to_pixel_cmd.add_argument("--frame", default="base_B")
 
     # Lease
     acq = commands.add_parser("acquire", help="Acquire motion lease")
@@ -338,7 +374,8 @@ def format_human(command, result, *, in_console=False):
 
 
 def dispatch(command, options, *, lease=None, broker_request=None,
-             camera_status=None, camera_observer=None):
+             camera_status=None, camera_observer=None, perception_service=None,
+             workstation=None):
     action = command
     args = dict(options)
     if command == "raw":
@@ -348,6 +385,26 @@ def dispatch(command, options, *, lease=None, broker_request=None,
     try:
         if action == "cameras":
             return dict(ok=True, **cam_status())
+        if action == "capabilities":
+            from eai_robot.calibration.workstation import load_workstation
+            from eai_robot.perception.service import PerceptionService
+            station = workstation or load_workstation()
+            perc = perception_service or PerceptionService()
+            cams = {}
+            for name in station.cameras:
+                spec = station.camera(name)
+                cams[name] = {
+                    "status": getattr(spec, "status", "unknown"),
+                    "allow_world_measurement": getattr(spec, "allow_world_measurement", True),
+                    "width": spec.width,
+                    "height": spec.height,
+                }
+            return {
+                "ok": True,
+                "workspace_id": station.workspace_id,
+                "cameras": cams,
+                "perception": perc.describe(),
+            }
         if action == "look":
             role = args["role"]
             observer = camera_observer or cameras.Observer()
@@ -356,9 +413,78 @@ def dispatch(command, options, *, lease=None, broker_request=None,
             if not path.exists():
                 cameras.atomic(path, data)
             return dict(ok=True, path=str(path), age_ms=round((time.monotonic() - meta["monotonic"]) * 1000), **meta)
+        if action in ("find", "measure"):
+            from eai_robot.calibration.workstation import load_workstation
+            from eai_robot.perception.service import (
+                PerceptionService, annotate_detections, decode_observation_rgb,
+            )
+            from eai_robot.robot import CameraObservation
+            role = args["camera"]
+            observer = camera_observer or cameras.Observer()
+            jpeg, meta = observer.read(role)
+            obs = CameraObservation(jpeg, meta["monotonic"], meta["width"], meta["height"],
+                                    meta["rotation"], role, meta["run"], meta["seq"])
+            perc = perception_service or PerceptionService()
+            found = perc.find(args["query"], observation=obs, backend=args.get("backend"),
+                              max_results=args.get("max_results", 5))
+            if action == "find":
+                reply = {
+                    "ok": True,
+                    "camera": role,
+                    "frame_id": [meta["run"], meta["seq"]],
+                    "detections": [d.describe() for d in found],
+                }
+                if args.get("save_overlay"):
+                    overlay_bytes = annotate_detections(decode_observation_rgb(obs), found)
+                    overlay_path = cameras.DIRECTORY / f"overlay-{role}-{meta['run']}-{meta['seq']}.jpg"
+                    cameras.atomic(overlay_path, overlay_bytes)
+                    reply["overlay_path"] = str(overlay_path)
+                return reply
+            if not found:
+                return {"ok": False, "code": "not_found", "error": f"no object matched {args['query']!r}"}
+            station = workstation or load_workstation()
+            measurement = perc.measure(
+                found[0],
+                workstation=station,
+                observation=obs,
+                plane_height_mm=args.get("plane_height_mm"),
+                surface=args.get("surface", "mat"),
+                frame=args.get("frame", "base_B"),
+                allow_outside_valid_region=True,
+            )
+            return {"ok": True, "detection": found[0].describe(), "measurement": measurement.describe()}
+        if action == "to-world":
+            from eai_robot.calibration.workstation import load_workstation
+            from eai_robot.robot.projection import unproject
+            station = workstation or load_workstation()
+            point = unproject(
+                station, tuple(args["uv"]), camera=args["camera"],
+                surface=args.get("surface", "mat"),
+                plane_height_mm=args.get("plane_height_mm"),
+                frame=args.get("frame", "base_B"),
+                allow_outside_valid_region=True,
+            )
+            return {
+                "ok": True,
+                "xyz_mm": list(point.xyz_mm),
+                "frame": point.frame,
+                "source": point.source,
+                "workspace_id": point.workspace_id,
+                "camera": point.camera,
+                "calibration_status": getattr(point, "calibration_status", None),
+                "in_valid_region": getattr(point, "in_valid_region", None),
+                "warning": getattr(point, "warning", None),
+            }
+        if action == "to-pixel":
+            from eai_robot.calibration.workstation import load_workstation
+            from eai_robot.robot.projection import project
+            station = workstation or load_workstation()
+            uv = project(station, tuple(args["xyz"]), camera=args["camera"], frame=args.get("frame", "base_B"))
+            return {"ok": True, "pixel": [float(uv[0]), float(uv[1])], "camera": args["camera"]}
         return req(action, args, lease=lease)
     except (OSError, KeyError, RuntimeError, ValueError) as exc:
-        return dict(ok=False, code=arm.classify_error(exc), error=str(exc))
+        code = getattr(exc, "code", None) or arm.classify_error(exc)
+        return dict(ok=False, code=code, error=str(exc))
 
 
 def run_owner(options):
@@ -390,7 +516,7 @@ def run_owner(options):
                     continue
             if stop.is_set():
                 return
-        arm.serve(options["arm"], stop, watchdog=options["lease_ttl"])
+        arm.serve(options["arm"], stop, watchdog=options["lease_ttl"], profile_path=options.get("profile"))
     finally:
         stop.set()
         if camera_thread:
@@ -596,7 +722,8 @@ def main(argv=None):
     action = options.get("raw_command") if command == "raw" else command
     lease = None
     try:
-        if command not in ("cameras", "look", "acquire", "state"):
+        if command not in ("capabilities", "cameras", "look", "find", "measure",
+                           "to-world", "to-pixel", "acquire", "state"):
             lease = parse_lease(os.environ.get("RUA_LEASE"))
         result = dispatch(command, options, lease=lease)
     except KeyboardInterrupt:
