@@ -39,12 +39,12 @@ z(base_B) = 0.017 + d_b
 | --- | --- | --- | --- |
 | B 臂关节/零位 | `local/arm-calibration/arm_02.json`、`.zero.json` | active（本机） | `.zero.json` 混放 `fixed_finger_tip_mm`，后续拆到 tool 资产 |
 | 固定起点 | `local/ready/ready-v2.json` | active（本机） | 已绑定 A/B 标定摘要 |
-| 顶视内参 | `calibration/vision/cameras/top_icspring_b/intrinsics.json` | candidate | 由 40 视图 `train/candidate.json` 规范化；RMS 0.54 px，留出最大单视图 0.84 px |
+| 顶视内参 | `calibration/vision/cameras/top_icspring_b/intrinsics.json` | candidate | 由 35 视图 `train/candidate.json` 规范化（另 8 视图交错角点验证 RMS 0.61 px）；训练 RMS 0.54 px，最大单视图 0.84 px |
 | 顶视旧内参 | `local_artifacts/experiments/mat-B/top/1797532012359230000/first/candidate.json` | superseded | 旧候选，不加载 |
 | 顶视平面外参 | `calibration/vision/rigs/b_top_v1/extrinsics.json` | candidate | `mat_T_cam_top`，11 个留出点 RMS 0.983 mm、最大 1.730 mm；已按新 mat 原点平移 `+60/-20 mm` 重表达 |
 | 顶视旧配准 | `local_artifacts/experiments/mat-B/top/registration.json` | superseded | 临时单应，已被 ChArUco/平面解替代 |
 | 接触补偿 | `local_artifacts/experiments/mat-B/reference.json` | active（有限域） | 固定姿态/开度/局部 40×40 mm 的经验补偿，不是外参；已按新原点重表达，但拟合区域仍是旧原点周围，新原点处属外推，精用前需重扫 |
-| 腕视内参/手眼 | `calibration/vision/cameras/wrist_general_01/intrinsics.json`、`rigs/b_wrist_v1/hand_eye.json` | provisional | 从旧扁平文件规范化；手眼一致性 Z RMSE 约 38.6 mm，只作观察，不开放基座 XYZ 测量 |
+| 腕视内参/手眼 | `calibration/vision/cameras/wrist_general_01/intrinsics.json`、`rigs/b_wrist_v1/hand_eye.json` | candidate | 2026-12-20 实机 7×5 ChArUco 重标：`CALIB_FIX_K3` 内参训练 RMS 0.53 px / 留出 0.44 px；手眼（Tsai，17 训练 + 4 留出）训练 3D RMSE 21.1 mm（Z 10.6 mm）、留出 22.5 mm（Z 11.9 mm），受无扭矩 SCS215 FK 底噪（~19 mm）限制，仅作观察与相对视觉伺服，不开放基座 XYZ 测量 |
 | 固定指尖 | `local_artifacts/experiments/phone-tcp/fixed-tip-B/.../report.json` | candidate | 留出 RMS 18.8 mm，未达精确定位标准 |
 | 夹爪开度 | `local_artifacts/experiments/gripper-gap-B/.../lookup.json` | candidate | 含开/合迟滞，待并入 tool 文件 |
 | 桌面/安装几何 | `calibration/workstation/workspace_main.json` | provisional | 记录 A=0、B=17 mm、表面定义；已含局部 4×4 cm 的 `base_B_T_mat`（训练 RMS 2.60 mm、留出 RMS 1.65 mm），仅局部有效 |

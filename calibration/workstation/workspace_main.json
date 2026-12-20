@@ -128,7 +128,7 @@
     }
   ],
   "pending_measurements": [
-    "cutting-mat thickness (estimated 0.x mm)",
+    "cutting-mat thickness (operator-estimated 1.5-2.0 mm, unmeasured by caliper)",
     "base_link origin offset above base bottom (d_b)",
     "full-workspace mat/base coverage beyond the local 4x4 cm patch",
     "top camera asset id and rotation convention review"

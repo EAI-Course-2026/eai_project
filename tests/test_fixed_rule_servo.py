@@ -1304,10 +1304,10 @@ class FakeRuntime:
 
 def runner_args(**overrides):
     from eai_robot.control.visual_servo.fixed_rule_servo import (
-        DEFAULT_HAND_EYE, DEFAULT_INTRINSICS,
+        LEGACY_HAND_EYE, LEGACY_INTRINSICS,
     )
     values = dict(
-        intrinsics=DEFAULT_INTRINSICS, hand_eye=DEFAULT_HAND_EYE,
+        intrinsics=LEGACY_INTRINSICS, hand_eye=LEGACY_HAND_EYE,
         marker_id=0, dictionary="DICT_4X4_50", marker_length_m=MARKER_M,
         rule_band=0.4, rule_step_mm=10.0, rule_stop_side_px=120.0,
         rule_min_standoff_m=0.1, rule_gate_px=24.0, rule_max_steps=40,

@@ -2,29 +2,29 @@
   "schema_version": 1,
   "kind": "camera_hand_eye",
   "asset_id": "b_wrist_v1_hand_eye",
-  "status": "provisional",
+  "status": "candidate",
   "units": "m",
   "transform_convention": "destination_T_source",
   "destination_frame": "gripper_frame_link",
   "source_frame": "cam_wrist",
   "transform": [
     [
-      0.9722442775468841,
-      0.22648704205820364,
-      -0.0586914351254304,
-      0.021473785962377392
+      -0.07898850426159143,
+      -0.7977056911724938,
+      0.59785152543548,
+      -0.07893022304875628
     ],
     [
-      -0.2241296844287043,
-      0.8296027926576728,
-      -0.5113952394895165,
-      0.017787360273686527
+      0.9960452697037067,
+      -0.0386827996514616,
+      0.07998413412668229,
+      -0.0019073400949959657
     ],
     [
-      -0.06713381662948081,
-      0.5103555879917444,
-      0.857339037061994,
-      -0.061431779061029285
+      -0.04067722821661721,
+      0.6018050110144804,
+      0.7976064767932081,
+      -0.05447111358347088
     ],
     [
       0.0,
@@ -34,18 +34,53 @@
     ]
   ],
   "quality": {
-    "method": "park",
-    "sample_count": 15,
+    "method": "tsai",
+    "sample_count": 17,
     "board_origin_rmse_xyz_mm": [
-      10.268770185122106,
-      7.6101604678095205,
-      38.55942893806154
+      7.471217303132666,
+      16.63277183251719,
+      10.612403025171535
     ],
-    "board_rotation_rmse_deg": 3.3966773086620425,
-    "note": "Provisional hand-eye only; Z RMSE is 38.6 mm. Observation only; do not use for base XYZ measurement."
+    "board_origin_rmse_mm": 21.09718665585239,
+    "board_origin_max_mm": 39.6071575941159,
+    "board_rotation_rmse_deg": 4.264776833056223,
+    "board_rotation_max_deg": 10.295328695682379,
+    "excitation": {
+      "max_rotation_deg": 176.39222552787433,
+      "rotation_axis_ratio": 0.15139609233796433,
+      "translation_span_m": 0.2078776150698565
+    },
+    "method_comparison_rmse_mm": {
+      "park": 27.43223647479441,
+      "tsai": 22.52407041543194,
+      "daniilidis": 25.468070075326125
+    },
+    "holdout_count": 4,
+    "holdout_origin_rmse_xyz_mm": [
+      7.475896282940161,
+      17.605636580636006,
+      11.894800689235154
+    ],
+    "holdout_origin_rmse_mm": 22.52407041543194,
+    "holdout_origin_max_mm": 30.52959296725648,
+    "holdout_rotation_rmse_deg": 6.030927354469788,
+    "holdout_rotation_max_deg": 8.972141779623987,
+    "note": "Calibrated on 2026-12-20 with 17 train + 4 holdout poses (tsai); train RMSE 21.1 mm (Z 10.6 mm), holdout RMSE 22.5 mm (Z 11.9 mm), bounded by unpowered SCS215 FK floor (~19 mm). Suitable for observation and relative visual servoing; global base XYZ measurement remains disabled."
   },
   "provenance": {
-    "source_file": "calibration/vision/hand_eye_result.json",
-    "intrinsics_asset": "wrist_general_01"
+    "intrinsics_asset": "wrist_general_01",
+    "date": "2026-12-20",
+    "manifest_sha256": "a26d21d33d133e14d94da1cf82e4e58c05b5be5a5e974784c2cde18887bf1bdd",
+    "board": {
+      "type": "charuco",
+      "squares": {
+        "columns": 7,
+        "rows": 5
+      },
+      "square_size_mm": 36.0,
+      "marker_size_mm": 26.0,
+      "dictionary": "DICT_4X4_50"
+    },
+    "fk_mapping": "arm_02.zero.json affine raw_to_urdf_deg + so101_new_calib.urdf"
   }
 }

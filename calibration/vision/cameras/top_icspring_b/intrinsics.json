@@ -23,12 +23,15 @@
   "distortion_order": ["k1", "k2", "p1", "p2", "k3"],
   "frame": "cam_top",
   "provenance": {
-    "source": "40-view ChArUco top-view capture, 7x5 board with 36/26 mm cells, 2026-12-18",
-    "source_sha256": "50fe7b1d53dd0a955d43c064d63a1f0bb2ac1e9fa03b5a6f526f7db65a92af9",
-    "views": 40,
+    "source": "35-view ChArUco top-view capture (plus 8 held-out interleaved-corner views), 7x5 board with 36/26 mm cells, 2026-12-18",
+    "source_sha256": "50fe7b1d53dd0a955d43c064d63a1f0bb2ac1e9fa03b5a6f526f7db65a92af9f",
+    "views": 35,
+    "holdout_views": 8,
     "rms_px": 0.5396569976734843,
     "mean_per_view_px": 0.5172527534621102,
     "max_per_view_px": 0.8428140878677368,
+    "holdout_rms_px": 0.608,
+    "holdout_max_px": 1.627,
     "rotation_note": "Raw camera orientation; preview display rotation is a separate concern."
   },
   "validity": {

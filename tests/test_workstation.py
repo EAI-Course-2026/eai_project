@@ -348,10 +348,10 @@ class WorkstationTests(unittest.TestCase):
         # Pixel far outside the 4x4 cm patch must be rejected by default.
         with self.assertRaisesRegex(ValueError, "超出已验证局部标定区域"):
             station.to_world((310.0, 226.0), "top", "mat", height_m=0.0)
-        # Wrist camera is provisional hand-eye: observation only, no world measurement.
+        # Wrist camera is candidate hand-eye: observation/relative servoing only, no world measurement.
         wrist = station.camera("wrist")
         self.assertEqual(wrist.mount_kind, "gripper")
-        self.assertEqual(wrist.status, "provisional")
+        self.assertEqual(wrist.status, "candidate")
         self.assertFalse(wrist.allow_world_measurement)
         with self.assertRaisesRegex(ValueError, "仅用于观察"):
             station.to_world((320.0, 240.0), "wrist", "mat", height_m=0.0)
