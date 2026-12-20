@@ -70,3 +70,6 @@ configs/agent/*.local.json
 
 # API profile secrets produced by agent-config (also covered by .env.*).
 configs/agent/*.local.env
+
+# Local showcase media, staged separately from source
+/site/media/*.mp4
