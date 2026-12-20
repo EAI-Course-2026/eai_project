@@ -410,7 +410,7 @@ function addClip(clip) {
     )
   )
     return;
-  const root = $('.reels');
+  const root = clip.target ? document.getElementById(clip.target) : $('.reels');
   const frame = document.createElement('div');
   frame.className = 'reel';
   const side = document.createElement('div');
@@ -473,7 +473,7 @@ function addClip(clip) {
   frame.append(side);
   root.append(frame);
   root.hidden = false;
-  if (!zh && video && !$('#watch')) {
+  if (!zh && video && !clip.target && !$('#watch')) {
     const link = document.createElement('a');
     link.id = 'watch';
     link.href = '#demo';
