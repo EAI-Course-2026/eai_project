@@ -6,7 +6,7 @@
 
 *A Hierarchical Robot-Use Harness and Dual-Follower Teleoperation Pipeline on Low-Precision Arms*
 
-[项目主页 ↗](https://eai-course-2026.github.io/eai_project/)　·　[中文交互式技术报告 ↗](https://eai-course-2026.github.io/eai_project/story/)　·　[离线演示](#离线演示)　·　[源码导航](src/README.md)
+[项目主页 ↗](https://eai-course-2026.github.io/eai_project/)　·　[中文交互式技术报告 ↗](https://eai-course-2026.github.io/eai_project/story/)　·　[离线演示](#离线演示)　·　[源码导航](https://github.com/EAI-Course-2026/eai_project/blob/develop/src/README.md)
 
 [![main checks](https://github.com/EAI-Course-2026/eai_project/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/EAI-Course-2026/eai_project/actions/workflows/tests.yml?query=branch%3Amain)
 [![develop checks](https://github.com/EAI-Course-2026/eai_project/actions/workflows/tests.yml/badge.svg?branch=develop)](https://github.com/EAI-Course-2026/eai_project/actions/workflows/tests.yml?query=branch%3Adevelop)
@@ -48,9 +48,10 @@ flowchart LR
 
 ## 离线演示
 
-在 macOS 上使用 Python 3.12 和 uv 0.11.7，从仓库根目录运行。无需机械臂、摄像头或模型 API 密钥。
+以下命令和源码链接对应 [develop 分支](https://github.com/EAI-Course-2026/eai_project/tree/develop)。在 macOS 上使用 Python 3.12 和 uv 0.11.7，从仓库根目录运行。无需机械臂、摄像头或模型 API 密钥。
 
 ```sh
+git switch develop
 uv sync --locked
 uv run --locked eai-robot agent --list-tools
 uv run --locked eai-robot agent --demo
@@ -76,7 +77,7 @@ uv sync --locked --project environments/training
 uv run --locked --project environments/training python scripts/check_training_env.py
 ```
 
-[环境安装指南](docs/environments.md) · [策略训练与推理](docs/policy/README.md)
+[环境安装指南](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/environments.md) · [策略训练与推理](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/policy/README.md)
 
 </details>
 
@@ -96,13 +97,13 @@ uv run --locked --project environments/training python scripts/check_training_en
 
 短时间内关节变化很小，Hold 在六步均值上领先。到了第六步，或只看夹爪开合明显变化的窗口，ACT 更接近示教。两次模型回放均在 MPS 上离线完成，预测不会改变下一帧画面。
 
-[交互曲线与评测口径](https://eai-course-2026.github.io/eai_project/story/#results) · [数据划分](docs/policy/smolvla_pnp_a.md) · [统计复核脚本](scripts/showcase/evidence.mjs)
+[交互曲线与评测口径](https://eai-course-2026.github.io/eai_project/story/#results) · [数据划分](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/policy/smolvla_pnp_a.md) · [统计复核脚本](https://github.com/EAI-Course-2026/eai_project/blob/develop/scripts/showcase/evidence.mjs)
 
 ### 真机与评测进展
 
 | 问题 | 当前证据 |
 | :--- | :--- |
-| 模型能否调用工具完成视觉纠偏？ | 历史真机实验中，语音指令触发工具调用，机械臂根据腕视反馈将 ArUco 标记移回画面中央。[验收记录](docs/milestones.md) |
+| 模型能否调用工具完成视觉纠偏？ | 历史真机实验中，语音指令触发工具调用，机械臂根据腕视反馈将 ArUco 标记移回画面中央。[验收记录](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/milestones.md) |
 | 模型能否把控制权交给学习策略，再收回并复核？ | 已有独立策略执行入口，完整交接与自主抓放成功率待真机验证。 |
 | 增加几何与执行工具能否改善同一模型的表现？ | 计划在 LIBERO 和真机上分别比较基础接口与完整 Harness，记录成功率、耗时和模型调用开销。 |
 
@@ -110,15 +111,15 @@ uv run --locked --project environments/training python scripts/check_training_en
 
 | 关注点 | 核心实现 | 使用指南 |
 | :--- | :--- | :--- |
-| 模型通信、任务会话与 Python 工具 | [Harness](src/eai_robot/harness/) | [Agent 命令行](src/eai_robot/interfaces/cli/agent/cli.py) |
-| 顶视、腕视与坐标变换 | [感知](src/eai_robot/perception/) · [标定](src/eai_robot/calibration/) | [工作台坐标系](docs/workstation.md) |
-| 运动规划、设备服务与反馈 | [几何](src/eai_robot/geometry/) · [控制](src/eai_robot/control/) · [运行时](src/eai_robot/runtime/) | [Robot SDK](docs/robot_sdk.md) |
-| 双从臂遥操与数据导出 | [数据管线](src/eai_robot/data/) | [遥操录制](docs/policy/ab_teleop.md) · [数据契约](docs/policy/pnp_dataset_contract.md) |
-| ACT 与 SmolVLA | [策略执行](src/eai_robot/policies/) | [推理指南](docs/policy/README.md) |
-| SO-101 与 SCS215 硬件适配 | [LeRobot 插件](plugins/lerobot_robot_scs215/) | [硬件登记](docs/hardware.md) · [插件指南](docs/lerobot_plugin.md) |
+| 模型通信、任务会话与 Python 工具 | [Harness](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/harness/) | [Agent 命令行](https://github.com/EAI-Course-2026/eai_project/blob/develop/src/eai_robot/interfaces/cli/agent/cli.py) |
+| 顶视、腕视与坐标变换 | [感知](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/perception/) · [标定](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/calibration/) | [工作台坐标系](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/workstation.md) |
+| 运动规划、设备服务与反馈 | [几何](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/geometry/) · [控制](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/control/) · [运行时](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/runtime/) | [Robot SDK](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/robot_sdk.md) |
+| 双从臂遥操与数据导出 | [数据管线](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/data/) | [遥操录制](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/policy/ab_teleop.md) · [数据契约](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/policy/pnp_dataset_contract.md) |
+| ACT 与 SmolVLA | [策略执行](https://github.com/EAI-Course-2026/eai_project/tree/develop/src/eai_robot/policies/) | [推理指南](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/policy/README.md) |
+| SO-101 与 SCS215 硬件适配 | [LeRobot 插件](https://github.com/EAI-Course-2026/eai_project/tree/develop/plugins/lerobot_robot_scs215/) | [硬件登记](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/hardware.md) · [插件指南](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/lerobot_plugin.md) |
 
-连接真机前，先核对本机设备配置、[标定文件](calibration/README.md)和[固定起点](docs/policy/pnp_ready.md)。日常控制通过 `./robot` 复用设备服务，同一串口只由一个进程持有。
+连接真机前，先核对本机设备配置、[标定文件](https://github.com/EAI-Course-2026/eai_project/blob/develop/calibration/README.md)和[固定起点](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/policy/pnp_ready.md)。日常控制通过 `./robot` 复用设备服务，同一串口只由一个进程持有。
 
 ---
 
-[文档目录](docs/README.md) · [脚本索引](scripts/README.md) · [工作区约定](docs/workspace.md) · [贡献指南](CONTRIBUTING.md)
+[文档目录](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/README.md) · [脚本索引](https://github.com/EAI-Course-2026/eai_project/blob/develop/scripts/README.md) · [工作区约定](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/workspace.md) · [贡献指南](CONTRIBUTING.md)
