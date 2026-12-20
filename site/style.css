@@ -1426,3 +1426,29 @@ html:lang(zh-CN) {
 article h2 {
   text-wrap: balance;
 }
+
+#policy-demo {
+  margin-top: 28px;
+  scroll-margin-top: 84px;
+}
+#policy-demo .reel {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin: 0 0 16px;
+}
+#policy-demo video {
+  aspect-ratio: 80 / 33;
+  display: block;
+}
+#policy-demo video[hidden] {
+  display: none;
+}
+#policy-demo ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
+#policy-demo li {
+  margin: 0;
+}

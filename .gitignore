@@ -80,3 +80,6 @@ configs/agent/*.local.env
 !/src/eai_robot/data/collection/*.py
 
 /local/
+
+# Local showcase media, staged separately from source
+/site/media/*.mp4
