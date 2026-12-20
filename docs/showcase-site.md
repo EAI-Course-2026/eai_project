@@ -42,6 +42,22 @@
 - 有视频无事件可省略 events，只有事件可省略 src 与 captions。公开版用批准的 HTTPS 链接，字幕与视频需支持跨域。离线媒体放复制出的本机站点目录下，使用相对路径，通过本机 HTTP 预览外置字幕。视频不进 Git。
 - 验收先查授权、回合归属、时间、字幕、声音、路径和画面隐私，再查暂停、跳转、网络失败。网页不主动播放视频。
 
+### Session C · ACT 真机抓放
+
+两页第 02 节的 `#policy-demo` 共用 `site/media.js` 中的 `act-r09`。保留 `target` 字段，让这段自主策略录像与首页主 Demo、手动遥操分开。时间点按成片画面选取。四轮完成情况和推理时序来自 Session C 交接记录，录像展示 r09。
+
+本机从仓库根目录按以下方式准备成片。Git 忽略目标 MP4。
+
+```sh
+mkdir -p site/media
+cp outputs/policy/b-act-10k-demo-30fps.mp4 site/media/
+echo '661b7f33f5e673426b1f3fc0e3f2a2bfdc9d8cd94c4dad4a9aac61c43c670077  site/media/b-act-10k-demo-30fps.mp4' | shasum -a 256 -c -
+```
+
+Pages 工作流从 [act-demo-v1](https://github.com/EAI-Course-2026/eai_project/releases/tag/act-demo-v1) 下载成片并校验 SHA256，随站点同源提供播放。替换成片时同步更新工作流中的版本和摘要。验收时打开两页的 `#policy-demo`，检查时长 16 秒，点 12 秒查看落盒。
+
+真机评测与演示录像分开计数。13 轮的依据为本地 `outputs/policy/eval-20261220/` 下的 analysis.json、summary-id.json、summary-ood.json 和 report.md。偏移距离按现场记录，指令统计取逐轮遥测。图中保留原回合名。
+
 ## 数据与交付
 
 在仓库根目录执行 `node scripts/showcase/evidence.mjs` 可按两份逐窗预测重算，并对照网页数据。显式附加 `--write` 才覆盖 site/evidence.js。原始依据为 outputs/policy 下 act-a-r01-b4-night-eval/step-010000/replay 与 smolvla-a-r01-eval 的 report.json、predictions.jsonl，及 outputs/demos 下 so101-pnp-v1 数据。更新检查点时同步核对正文、表格、划分和输入输出处理器。
