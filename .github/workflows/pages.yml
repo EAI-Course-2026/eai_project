@@ -27,13 +27,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Stage verified ACT demo from Release
+      - name: Stage verified ACT and RUA videos from Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p site/media
           gh release download act-demo-v1 --pattern b-act-10k-demo-30fps.mp4 --dir site/media
           echo '661b7f33f5e673426b1f3fc0e3f2a2bfdc9d8cd94c4dad4a9aac61c43c670077  site/media/b-act-10k-demo-30fps.mp4' | sha256sum -c -
+          gh release download rua-p02-v1 --pattern P02-combined.mp4 --dir site/media
+          echo '8ead05357c60104a0acd4f84921a3331969626a063ff3e440a44d2f48cfc7aa5  site/media/P02-combined.mp4' | sha256sum -c -
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site artifact
