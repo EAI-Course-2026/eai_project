@@ -255,6 +255,319 @@ all('.flow').forEach((box) => {
   );
   buttons[1].click();
 });
+
+function archDefs(id) {
+  return `<defs>
+    <marker id="${id}-arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1 1.5L8.5 5L1 8.5Z" fill="#7c8880"/>
+    </marker>
+    <marker id="${id}-arr-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1 1.5L8.5 5L1 8.5Z" fill="#087847"/>
+    </marker>
+  </defs>`;
+}
+function archBox(x, y, w, h, line1, line2, tone = 'peach') {
+  const styles = {
+    peach: 'fill="#fce8d9" stroke="#ecc7ab" stroke-width="1.2"',
+    sage: 'fill="#e7f3eb" stroke="#b3d6bf" stroke-width="1.2"',
+    hub: 'fill="#f8dcc7" stroke="#dfae89" stroke-width="1.4"',
+    dashed: 'fill="#f3f5f7" stroke="#aeb9c7" stroke-width="1.2" stroke-dasharray="5 3"',
+    ink: 'fill="#1d2f25" stroke="#1d2f25" stroke-width="1.2"',
+  };
+  const cx = x + w / 2;
+  const textHtml = line2
+    ? `<text class="t-title" x="${cx}" y="${y + h / 2 - 5}" text-anchor="middle">${line1}</text>
+       <text class="t-sub" x="${cx}" y="${y + h / 2 + 13}" text-anchor="middle">${line2}</text>`
+    : `<text class="t-title" x="${cx}" y="${y + h / 2 + 5}" text-anchor="middle">${line1}</text>`;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" ${styles[tone]}/>${textHtml}`;
+}
+function archGroupFrame(x, y, w, h) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#ffffffcc" stroke="#dde3d9" stroke-width="1.15"/>`;
+}
+function archGroupTab(x, y, w, label) {
+  return `<rect x="${x}" y="${y - 11}" width="${w}" height="22" rx="6" fill="#fafbf8" stroke="#d8dfd4" stroke-width="1"/>
+    <text class="t-layer" x="${x + w / 2}" y="${y + 4}" text-anchor="middle">${label}</text>`;
+}
+function archGroup(x, y, w, h, label) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#ffffffcc" stroke="#dde3d9" stroke-width="1.1"/>
+    <text class="t-layer" x="${x + w / 2}" y="${y + 21}" text-anchor="middle">${label}</text>`;
+}
+function archPill(cx, cy, w, text, tone = 'peach') {
+  const fill = tone === 'sage' ? '#e7f3eb' : '#fce8d9';
+  const stroke = tone === 'sage' ? '#b3d6bf' : '#ecc7ab';
+  return `<rect x="${cx - w / 2}" y="${cy - 12}" width="${w}" height="24" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="1"/>
+    <text class="t-edge" x="${cx}" y="${cy + 4}" text-anchor="middle">${text}</text>`;
+}
+
+all('.harness-arch').forEach((box) => {
+  const arr = 'url(#ha-arr)';
+  const arrG = 'url(#ha-arr-g)';
+  const content = `
+    ${archDefs('ha')}
+    ${archGroupFrame(46, 72, 368, 114)}
+    ${archGroupFrame(444, 42, 578, 198)}
+    ${archGroupFrame(140, 286, 562, 192)}
+    ${archGroupFrame(688, 444, 364, 148)}
+    ${archGroupFrame(576, 622, 224, 130)}
+    ${archGroupFrame(832, 622, 220, 114)}
+
+    ${archBox(62, 104, 162, 64, t('SO-101 Arm B', 'SO-101 B 臂'), 'SCS215 · 5V + Gripper', 'sage')}
+    ${archBox(238, 104, 160, 64, t('Top + Wrist RGB', '顶视 + 腕视 RGB'), t('640×480 · no depth', '640×480 · 无深度'), 'sage')}
+
+    ${archBox(534, 72, 276, 54, t('Robot SDK / Fan-Out Hub', 'Robot SDK / 统一扇出入口'), './robot CLI · MCP · Python API', 'hub')}
+    ${archBox(462, 154, 166, 66, t('Spatial Geometry', '空间几何'), 'to_world / to_pixel', 'peach')}
+    ${archBox(644, 154, 174, 66, t('Visual Perception', '视觉感知'), 'look / find / measure', 'peach')}
+    ${archBox(834, 154, 170, 66, t('Motion Primitives', '操作原语'), 'goto / step / gripper', 'peach')}
+
+    ${archBox(158, 318, 164, 62, 'Camera Broker', t('Shared JPEG · 180° rot', '共享帧 · 180° 换算'), 'sage')}
+    ${archBox(338, 318, 178, 62, 'Perception Service', t('OpenCV · SAM 3 HTTP', 'OpenCV · SAM 3 微服务'), 'peach')}
+    ${archBox(532, 318, 154, 62, 'Arm Broker', t('PoseIK · Serial owner', 'PoseIK · 独占串口'), 'sage')}
+    ${archBox(158, 400, 248, 58, 'Workstation Profile', t('Calibration hashes · TCP', '标定摘要 · 外参 · TCP'), 'sage')}
+    ${archBox(424, 400, 262, 58, t('Supply Guard & S1 Policy', '供电保护与 S1 策略服务'), t('Sliding window · ACT / VLA', '滑动窗保护 · ACT / SmolVLA'), 'dashed')}
+
+    ${archBox(780, 344, 242, 58, t('User Task', '用户任务'), 'Put the blue cube in the box', 'hub')}
+
+    ${archBox(794, 474, 200, 42, 'Conversation Loop', '', 'peach')}
+    ${archBox(704, 534, 158, 42, 'Episode Session', '', 'peach')}
+    ${archBox(878, 534, 158, 42, t('Context & Image Window', '上下文与图像窗口'), '', 'peach')}
+
+    ${archBox(592, 650, 192, 36, 'Persistent Python Kernel', '', 'peach')}
+    ${archBox(616, 702, 144, 34, 'Robot Proxy', '', 'peach')}
+
+    ${archBox(848, 656, 188, 60, t('Multimodal VLM', '多模态大模型'), 'DeepSeek · Codex · Claude', 'peach')}
+
+    <g fill="none" stroke="#7c8880" stroke-width="1.3" stroke-linejoin="round">
+      <!-- L2 Hub to 3 capability cards -->
+      <path d="M672 126V140H545V154" marker-end="${arr}"/>
+      <path d="M672 126V154" marker-end="${arr}"/>
+      <path d="M672 126V140H919V154" marker-end="${arr}"/>
+
+      <!-- L0 Sensors -> L1 Brokers -->
+      <path d="M318 168V248H304V318" marker-end="${arr}"/>
+      <path d="M143 168V268H574V318" marker-end="${arr}"/>
+
+      <!-- L2 Capabilities -> L1 Adapters -->
+      <path d="M500 220V256H330V390H282V400" marker-end="${arr}"/>
+      <path d="M718 220V256H427V318" marker-end="${arr}"/>
+      <path d="M902 220V272H632V318" marker-end="${arr}"/>
+
+      <!-- L1 internal links -->
+      <path d="M322 349H338" marker-end="${arr}"/>
+      <path d="M609 380V400" marker-end="${arr}"/>
+
+      <!-- L1 Arm Broker / Supply -> L0 SO-101 control loop (left outer bus) -->
+      <path d="M555 458V504H22V18H143V104" stroke="#087847" marker-end="${arrG}"/>
+
+      <!-- L2 -> L4 Execution feedback -->
+      <path d="M744 240V534" marker-end="${arr}"/>
+
+      <!-- User Task -> L4 Conversation Loop -->
+      <path d="M894 402V474" marker-end="${arr}"/>
+
+      <!-- L4 internal bidirectional -->
+      <path d="M894 516V525H783V534" marker-start="${arr}" marker-end="${arr}"/>
+      <path d="M894 516V525H957V534" marker-start="${arr}" marker-end="${arr}"/>
+
+      <!-- L4 Episode Session <-> L3 Kernel <-> Robot Proxy (straight drop at x=760, clear of L3 tab) -->
+      <path d="M760 576V650" marker-start="${arr}" marker-end="${arr}"/>
+      <path d="M688 686V702" marker-start="${arr}" marker-end="${arr}"/>
+
+      <!-- L5 VLM <-> L4 Conversation Loop (rises on right at x=1018, clear of L5 tab) -->
+      <path d="M1018 656V606H1068V495H994" marker-start="${arr}" marker-end="${arr}"/>
+
+      <!-- Right outer IPC bus: L3 Robot Proxy <-> L2 Robot SDK -->
+      <path d="M688 736V768H1096V18H672V72" marker-start="${arr}" marker-end="${arr}"/>
+    </g>
+
+    <!-- Layer title tabs placed on clear sections of each frame border -->
+    ${archGroupTab(224, 72, 176, t('L0 · Physical World', 'L0 · 物理世界'))}
+    ${archGroupTab(796, 42, 212, t('L2 · Robot Capabilities', 'L2 · 统一能力层'))}
+    ${archGroupTab(154, 286, 138, t('L1 · Adapters', 'L1 · 硬件适配'))}
+    ${archGroupTab(914, 444, 126, t('L4 · Runtime', 'L4 · 运行时'))}
+    ${archGroupTab(588, 622, 154, t('L3 · Code Exec', 'L3 · 代码执行'))}
+    ${archGroupTab(844, 622, 160, t('L5 · Intelligence', 'L5 · 智能决策'))}
+
+    ${archPill(280, 504, 114, t('Motor Commands', '控制指令 (5V)'), 'sage')}
+    ${archPill(744, 372, 82, t('Feedback', '执行反馈'), 'peach')}
+    ${archPill(1096, 392, 68, 'IPC', 'peach')}
+  `;
+  box.innerHTML =
+    title(
+      t('RUA-101 Layered Harness Architecture', 'RUA-101 分层系统与 Harness 架构'),
+      t('L0 Physical → L5 Intelligence', 'L0 物理世界 → L5 智能决策'),
+    ) +
+    `<div class="arch-canvas">${svg(1140, 786, content, t('RUA-101 layered harness architecture L0 to L5', 'RUA-101 从 L0 到 L5 的分层 Harness 架构图'))}</div>` +
+    `<div class="arch-foot"><span>${t(
+      'Hardware control, calibration, perception microservices, persistent Python execution, and multimodal VLM loops are decoupled across six layers.',
+      '硬件串口、工位标定、感知微服务、持久化 Python 内核与多模态 VLM 决策分六层解耦，统一通过 L2 能力层交换结构化状态与图像。',
+    )}</span><div class="arch-legend"><span><i style="background:#e7f3eb;border:1px solid #b3d6bf"></i>${t('Hardware / Runtime', '硬件与运行时')}</span><span><i style="background:#fce8d9;border:1px solid #ecc7ab"></i>${t('Capabilities / Harness', '能力与智能体层')}</span><span><i style="background:#f3f5f7;border:1px dashed #aeb9c7"></i>${t('Guarded / S1 Policy', '保护与 S1 策略')}</span></div></div>`;
+});
+
+all('.api-tree').forEach((box) => {
+  const arr = 'url(#at-arr)';
+  const groups = [
+    {
+      label: t('Observe', '观测'),
+      x: 42,
+      w: 100,
+      leaves: [
+        { name: 'look', x: 20, w: 64 },
+        { name: 'camera', x: 92, w: 76 },
+      ],
+    },
+    {
+      label: t('Perceive', '感知'),
+      x: 280,
+      w: 112,
+      leaves: [
+        { name: 'find', x: 186, w: 60 },
+        { name: 'segment', x: 254, w: 78 },
+        { name: 'measure', x: 340, w: 78 },
+        { name: 'things', x: 426, w: 70 },
+      ],
+    },
+    {
+      label: t('Geometry', '几何'),
+      x: 546,
+      w: 108,
+      leaves: [
+        { name: 'to_world', x: 514, w: 84 },
+        { name: 'to_pixel', x: 606, w: 80 },
+      ],
+    },
+    {
+      label: t('Action', '操作'),
+      x: 836,
+      w: 110,
+      leaves: [
+        { name: 'goto', x: 704, w: 60 },
+        { name: 'step', x: 772, w: 60 },
+        { name: 'gripper', x: 840, w: 74 },
+        { name: 'home', x: 922, w: 64 },
+        { name: 'pause/stop', x: 994, w: 92 },
+      ],
+    },
+    {
+      label: t('State & Lease', '任务与状态'),
+      x: 1144,
+      w: 120,
+      leaves: [
+        { name: 'state', x: 1104, w: 62 },
+        { name: 'enable', x: 1174, w: 68 },
+        { name: 'lease', x: 1250, w: 62 },
+      ],
+    },
+  ];
+  const rootX = 20,
+    rootW = 122,
+    rootY = 18,
+    rootH = 42;
+  const catY = 126,
+    catH = 42;
+  const leafY = 236,
+    leafH = 38;
+  const rootPaths = groups
+    .map((g, idx) => {
+      const startX = rootX + 22 + idx * 18;
+      const busY = 74 + idx * 8;
+      const targetX = g.x + g.w / 2;
+      return `<path d="M${startX} ${rootY + rootH}V${busY}H${targetX}V${catY}" marker-end="${arr}"/>`;
+    })
+    .join('');
+  const leafPaths = groups
+    .map((g) => {
+      const n = g.leaves.length;
+      return g.leaves
+        .map((leaf, j) => {
+          const offset = (j - (n - 1) / 2) * 14;
+          const startX = g.x + g.w / 2 + offset;
+          const busY = 186 + j * 8;
+          const targetX = leaf.x + leaf.w / 2;
+          return `<path d="M${startX} ${catY + catH}V${busY}H${targetX}V${leafY}" marker-end="${arr}"/>`;
+        })
+        .join('');
+    })
+    .join('');
+  const groupBoxes = groups
+    .map((g) => archBox(g.x, catY, g.w, catH, g.label, '', 'peach'))
+    .join('');
+  const leafBoxes = groups
+    .flatMap((g) =>
+      g.leaves.map(
+        (leaf) =>
+          `<rect x="${leaf.x}" y="${leafY}" width="${leaf.w}" height="${leafH}" rx="9" fill="#fce8d9" stroke="#ecc7ab" stroke-width="1.15"/>
+           <text class="t-leaf" x="${leaf.x + leaf.w / 2}" y="${leafY + 24}" text-anchor="middle">${leaf.name}</text>`,
+      ),
+    )
+    .join('');
+  const content = `
+    ${archDefs('at')}
+    <g fill="none" stroke="#859189" stroke-width="1.2" stroke-linejoin="round">${rootPaths}${leafPaths}</g>
+    ${archBox(rootX, rootY, rootW, rootH, 'robot', '', 'hub')}
+    ${groupBoxes}
+    ${leafBoxes}
+  `;
+  box.innerHTML =
+    title(
+      t('Unified Robot Primitive Tree', '统一 Robot 能力原语树'),
+      t('5 Categories · 16 Primitives', '五大类 · 16 个核心原语'),
+    ) +
+    `<div class="arch-canvas">${svg(1332, 294, content, t('Robot capability tree across observe, perceive, geometry, action, and state primitives', '覆盖观测、感知、几何、操作与状态租约的统一机器人原语树'))}</div>` +
+    `<div class="arch-foot"><span>${t(
+      'Shared across ./robot CLI, Python Robot.from_config() SDK, and MCP tools. Monocular RGB only — planar height intersection replaces depth.',
+      '同一套原语树向下共享 Broker 与 Workstation Profile，向上覆盖 ./robot CLI、Python SDK 与 MCP。无深度相机，几何投影通过已知高度平面求交完成。',
+    )}</span></div>`;
+});
+
+all('.fanout-arch').forEach((box) => {
+  const arr = 'url(#fo-arr)';
+  const arrG = 'url(#fo-arr-g)';
+  const content = `
+    ${archDefs('fo')}
+    ${archGroup(22, 16, 306, 404, t('Single-Source Core & Services', '单一事实来源与底层服务'))}
+    ${archBox(38, 48, 274, 56, 'Workstation Profile', 'workstation.local.toml · SHA-256', 'sage')}
+    ${archBox(38, 120, 274, 56, 'Arm Broker', t('Exclusive serial · Lease · PoseIK', '独占串口 · 租约 · PoseIK'), 'sage')}
+    ${archBox(38, 192, 274, 56, 'Camera Broker', t('Top + Wrist shared JPEG stream', '顶视 + 腕视共享帧流'), 'sage')}
+    ${archBox(38, 264, 274, 56, 'Perception Service', t('OpenCV local · SAM 3 / DINO HTTP', 'OpenCV 本地 · SAM 3 / DINO 微服务'), 'peach')}
+    ${archBox(38, 336, 274, 56, 'Policy Service (S1)', t('ACT · SmolVLA (isolated env)', 'ACT · SmolVLA（独立训练环境）'), 'dashed')}
+
+    ${archGroup(408, 92, 278, 242, t('Unified Abstraction Hub', '统一抽象枢纽'))}
+    ${archBox(426, 128, 242, 62, 'Unified Robot API', 'Robot.from_config()', 'hub')}
+    ${archBox(426, 206, 242, 46, t('Read-Only Default', '默认只读 + 显式租约'), 'state · look · to_world · find', 'peach')}
+    ${archBox(426, 264, 242, 46, t('Guarded Execution', '受控执行 + 实测反馈'), 'goto · step · gripper · home', 'sage')}
+
+    ${archGroup(766, 34, 332, 368, t('Multi-Entry Fan-Out', '多入口扇出消费端'))}
+    ${archBox(784, 68, 296, 62, './robot CLI', t('22 commands · JSON / -H / console', '22 个命令 · JSON / 人读 / console'), 'peach')}
+    ${archBox(784, 150, 296, 62, 'MCP Server', t('robot_tools.py · 12 structured tools', 'robot_tools.py · 12 个结构化工具'), 'peach')}
+    ${archBox(784, 232, 296, 62, 'Python Harness & Eval', t('Episode · Persistent Kernel · LIBERO', 'Episode · 持久化内核 · 自动化评测'), 'peach')}
+    ${archBox(784, 314, 296, 62, t('External Agents', '外部通用智能体'), 'DeepSeek Harness · Codex · Claude', 'hub')}
+
+    <g fill="none" stroke="#7c8880" stroke-width="1.35" stroke-linejoin="round">
+      <!-- Core -> Hub -->
+      <path d="M312 76H362V159H426" marker-end="${arr}"/>
+      <path d="M312 148H362V159" />
+      <path d="M312 220H362V229H426" marker-end="${arr}"/>
+      <path d="M312 292H362V229" />
+      <path d="M312 364H378V287H426" stroke-dasharray="5 3" marker-end="${arr}"/>
+
+      <!-- Hub -> Fan-Out -->
+      <path d="M668 159H724V99H784" stroke="#087847" marker-end="${arrG}"/>
+      <path d="M724 159V181H784" stroke="#087847" marker-end="${arrG}"/>
+      <path d="M668 229H724V263H784" stroke="#087847" marker-end="${arrG}"/>
+      <path d="M724 263V345H784" stroke="#087847" marker-end="${arrG}"/>
+    </g>
+  `;
+  box.innerHTML =
+    title(
+      t('Service Decoupling & Fan-Out Pipeline', '服务解耦与多入口扇出管线'),
+      t('One Core → Four Interfaces', '一套底层服务 → 四类上层入口'),
+    ) +
+    `<div class="arch-canvas">${svg(1120, 436, content, t('Fan-out architecture from brokers and perception services to CLI, MCP, harness, and external agents', '从底层 Broker、标定配置和感知微服务向 CLI、MCP、Harness 与外部 Agent 扇出的架构图'))}</div>` +
+    `<div class="arch-foot"><span>${t(
+      'Lightweight OpenCV runs locally; heavy vision models (SAM 3 / Grounding DINO) and learned policies run in isolated environments over HTTP without polluting the control lock.',
+      '轻量 OpenCV 本地运行；重型视觉模型（SAM 3 / Grounding DINO）与学习策略运行在独立环境或远端 GPU，通过 HTTP 接入，不污染根控制环境。',
+    )}</span></div>`;
+});
 all('.geometry').forEach((box) => {
   const label = t('Object height', '物体高度');
   box.innerHTML =
