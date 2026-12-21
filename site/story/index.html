@@ -12,6 +12,8 @@
 <script defer src="../evidence.js"></script><script defer src="../media.js"></script><script defer src="../app.js"></script>
 <script defer src="../catalog.js"></script>
 <link rel="stylesheet" href="report.css">
+<script defer src="costs.js"></script>
+<script defer src="prompts.js"></script>
 <script defer src="experiment.js"></script>
 <script defer src="walk.js"></script>
 </head>
@@ -38,6 +40,8 @@
 <a href="#case">06　成功局与抓放实录</a>
 <a href="#external">07　收益与推理成本</a>
 <a href="#outlook">08　下一步训练什么</a>
+<a href="#prompts">附录 A　可复现性</a>
+<a href="#costs">附录 B　推理成本</a>
 <a href="#results">附录　离线回放</a>
 <a href="#stack">技术栈</a>
 <a href="#sources">附录　实现与数据来源</a>
@@ -187,7 +191,7 @@
 <tbody><tr><td>Bare</td><td>原始双路图像、标定参数、关节读写。模型自行编程，调试计时。</td><td>1</td></tr>
 <tr><td>Minimal</td><td>双路图像、状态、夹爪和相对步进。可自行编程，每轴可移动 ±1、±5 或 ±10 mm。</td><td>3</td></tr>
 <tr><td>RUA Full</td><td>再增加空间测量、绝对定位、低位校正、合爪检查与遮挡后重测。</td><td>3</td></tr></tbody></table>
-<p>各组使用相同的 DeepSeek 版本和推理设置。每局最多 900 秒、5 轮抓取。Minimal 和 RUA Full 另有 50 条机器人命令的上限。两组使用相同预算，因此我们主要比较这两组。</p>
+<p>各组使用相同的 DeepSeek 模型入口和推理设置。每局最多 900 秒、5 轮抓取。Minimal 和 RUA Full 另有 50 条机器人命令的上限。两组按相同上限统计。<a href="#prompts">查看模型版本、提示词与预算差异</a>。</p>
 <figure class="evidence"><figcaption>三个起点的自主入盒结果　成功次数 / 尝试次数</figcaption>
 <div class="paired"><div id="points"><img src="positions.png" width="640" height="480" loading="lazy" alt="固定顶视下，白盒位于左上，P01、P02、P03 位于机械臂右侧"><i></i></div>
 <div><div id="pick" role="group" aria-label="选择起点"><button>P01</button><button>P02</button><button>P03</button></div>
@@ -219,7 +223,7 @@
 <div class="phase-key"><b>截至夹住</b><b>夹住后</b>浅色为剩余额度</div><div id="phases"></div></figure>
 <table><thead><tr><th>成功试次</th><th>秒 / 条</th><th>命令数比</th><th>耗时比</th></tr></thead><tbody id="phase-table"></tbody></table>
 <p>以首抓成功局为基准，P03 第 1 次用了 48 条命令，数量为基准的 2.09 倍，用时却达到 3.47 倍。平均每条命令分摊的时间从 10.1 秒升至 16.7 秒。尽管还剩两条命令，它用掉的 803 秒已经超过完整组耗尽命令时的平均用时。</p>
-<p>三局重试分别用了首抓成功局 1.65 至 2.09 倍的命令，耗时却放大到 2.25 至 3.47 倍。分摊时间包含模型思考、取图和动作执行。要判断重试时是上下文变长拖慢了推理，还是多次调用了耗时的视觉工具，需要逐步计时。首抓成功只有一个样本，尚不能据此推断普遍的增长规律。</p>
+<p>三局重试分别用了首抓成功局 1.65 至 2.09 倍的命令，耗时却放大到 2.25 至 3.47 倍。分摊时间包含模型思考、取图和动作执行。要判断重试时是上下文变长拖慢了推理，还是多次调用了耗时的视觉工具，需要逐步计时。首抓成功只有一个样本，尚不能据此推断普遍的增长规律。<a href="#costs">查看四次入盒的 Token 与费用估算</a>。</p>
 <small>时长显示到整秒，均值和倍数按原始计时计算。命令以机器人接口调用为单位，不同命令包含的物理动作量可能不同。</small>
 <h3 id="rollout">首抓成功的 rollout</h3>
 <p>这是唯一一次首次抓取就成功的 rollout，整个过程只用了 23 条机器人命令，在四次成功中调用最少。</p>
@@ -239,9 +243,9 @@
 <tr><td>任务成功率</td><td>66.3%</td><td>74.8%</td></tr>
 <tr><td>单次平均推理延迟</td><td>18.56 秒</td><td>13.37 秒</td></tr>
 <tr><td>按延迟折算的串行调用频率</td><td>0.054 Hz</td><td>0.075 Hz</td></tr>
-<tr><td>每局平均 Token</td><td>16 万</td><td>3,090 万</td></tr>
-<tr><td>每局 API 费用</td><td>1.96 美元</td><td>36.40 美元</td></tr></tbody></table>
-<p>成功率提高 8.5 个百分点，费用约为原来的 18.6 倍。这里按原文摘要的每局口径列出用量和费用，原文图 2 图注另写作每成功局。调用频率取平均延迟的倒数，机械臂在两次推理之间仍能持续执行动作。</p>
+<tr><td>成功局平均 Token</td><td>16 万</td><td>3,090 万</td></tr>
+<tr><td>成功局平均 API 费用</td><td>1.96 美元</td><td>36.40 美元</td></tr></tbody></table>
+<p>成功率提高 8.5 个百分点，费用约为原来的 18.6 倍。费用按原文图 24 和附表 A11 的成功局口径计算。<a href="#costs">附录 B 对照 DeepSeek 用量与 Astra 的三种策略</a>。调用频率取平均延迟的倒数，机械臂在两次推理之间仍能持续执行动作。</p>
 </section>
 <section id="outlook"><div class="micro">08 / Outlook</div>
 <h2>哪些决策值得训练进模型？</h2>
@@ -263,6 +267,129 @@
 </tbody></table>
 <p>我们选择长期保留测量、运动控制和保护工具，让模型学习何时调用它们。ACT 可以承担熟悉的高频局部动作。即使模型学会了选择正确的抓取点，S0 仍要在负载和重力下把夹爪送到那里。</p>
 <p>仿真需要反复渲染多路相机画面，大规模异步采样还要同时承担模型推理和环境运行的成本。本次课程项目把资源用于固定模型下的 Harness 对照，没有开展 Agentic RL 训练。21 局实验回答了今天怎样让 DeepSeek 更有效地操作机械臂。如何把有用的重试策略训练进模型，是我们接下来想研究的问题。</p>
+</section>
+<section id="prompts"><div class="micro">Appendix A / Reproducibility</div>
+<h2>可复现性：模型、执行环境与提示词</h2>
+<h3 id="pilot-runtime">模型与 dsh 版本冻结记录</h3>
+<p>2026 年 12 月 20 日的读图和机械臂验收日志记录了同一套运行配置。dsh 模型目录将 <code>deepseek-flash</code> 标为 <strong>DeepSeek-V4.1-Flash</strong>。请求和响应都只给出这个别名，无法据此锁定服务端权重版本。</p>
+<table class="pilot-config"><tbody>
+<tr><th scope="row">模型服务</th><td><code>deepseek-official</code>，Messages API，支持文本与图像输入</td></tr>
+<tr><th scope="row">推理参数</th><td><code>thinking.type = enabled</code>，每次请求的输出上限 <code>max_tokens = 256000</code></td></tr>
+<tr><th scope="row">运行环境</th><td><code>@deepseek-ai/dsh@0.3.0-rc.4</code>，Node.js <code>v24.21.0</code>，每局启动独立的 <code>headless</code> 进程</td></tr>
+<tr><th scope="row">模型工具</th><td>只开放 <code>bash</code> 和 <code>read_image</code>。模型通过 shell 调用各组允许的机器人命令。</td></tr>
+<tr><th scope="row">计数口径</th><td>每局 900 秒。中继最多接受 300 次模型请求，机器人命令另计。</td></tr>
+</tbody></table>
+<details class="pilot-digests"><summary>查看配置和原文的 SHA-256 校验值</summary>
+<p>本机实测 Node.js 版本低于安装包声明的版本范围 <code>^24.22.3 || &gt;=26.13.1</code>。以下摘要覆盖配置文件原始字节和两段 UTF-8 任务文本。任务文本保留授权占位符与末尾换行。</p>
+<dl><dt>dsh-minimal.yml</dt><dd><code>b6cbb7c56b9f9c95d3862088cfcfc692a60bcf6acc7027ffd23cba882d8eb61f</code></dd>
+<dt>cli_ablation_minimal.md</dt><dd><code>26ae533c1cfa09d50db8923e9e6840649093216b5eee1c2bb53f7848a1e484a9</code></dd>
+<dt>cli_ablation_rua.md</dt><dd><code>e64b0afd1a2b74534e0a003f7165a62289eae1524115261ddeb8358601b62dd5</code></dd></dl>
+</details>
+<p><a href="pilot-freeze.json" download>下载冻结清单（JSON）</a>，包含运行版本、安装包完整性摘要、dsh 配置补丁与两组提示词原文。</p>
+<h3>CLI 任务提示词</h3>
+<p>两组都从同一句抓放指令开始。Minimal 要求模型根据画面逐步移动，RUA 还说明了如何测量位置、判断是否夹住，以及怎样为搬运和验收留出命令。</p>
+<p>下文保留仓库中 <code>deepseek_pilot.py</code> 读取的两份 CLI 模板原文。运行时，程序将 <code>&lt;RUA_LEASE&gt;</code> 替换为当局授权值。这个入口只提供 Minimal 和 RUA 两种配置。</p>
+<blockquote>模板中的命令预算分别为 25 条和 50 条。<a href="#trial">第 05 节的 21 局记录</a>对两组都按 50 条统计。仓库的默认计划为 6 局，无法据此还原全部 21 局实际收到的提示词。</blockquote>
+<details class="task-prompt" id="prompt-minimal">
+<summary>A　Minimal　相对步进</summary>
+<div><code>cli_ablation_minimal.md</code><button type="button" aria-live="polite">复制原文</button></div>
+<pre lang="zh-CN">请控制 SO-101 B 臂，把桌面上的蓝色方块放进白色盒子里。
+
+可用命令（仅限以下 CLI 命令，运动命令前带上环境变量 RUA_LEASE='&lt;RUA_LEASE&gt;'）：
+- ./robot state
+- ./robot look top / ./robot look wrist（返回本地 JPEG 路径，请直接读取该图片观察画面）
+- ./robot step &lt;x|y|z&gt; &lt;-10|-5|-1|1|5|10&gt;
+- ./robot gripper &lt;--open|--close|--opening-mm MM|--ratio R&gt;
+- ./robot pause
+
+已知物理条件与硬件特性（务必遵守）：
+- 坐标系为 base_B（前 +X、左 +Y、上 +Z，单位 mm），切割垫顶面为 mat（Z=0）。
+- 蓝色方块边长 20 mm，平放在切割垫上；夹爪张开范围 12–40 mm，合拢 16–32 mm。
+- 这是低成本 SCS215 舵机机械臂，存在齿隙、静摩擦死区与带载重力滞后：动作停稳返回 motion="settled" 且在夹爪余量内就直接进入下一步，不要追最后 1–3 mm；连续 1–2 次 1–5 mm 小步无明显进展或报 not_reached 时禁止原地重复，应加大步幅（10 mm 或先退开再逼近）；跨过物体或盒沿前先抬高 Z。
+
+执行纪律（必须遵守）：
+1. 视角与遮挡接力：开局空场先用 look top 观察蓝块和白盒相对位置。机械臂移到目标上方后 top 视角会被自身遮挡，此时改用 look wrist 确认对齐，必要时用 step 微调后直接下降抓取。
+2. 预算与止损：全流程总命令数不超过 25 条。若连续 2 次运动失败/未到达，或接近预算上限，立即停止并如实报告失败阶段。
+3. 验收：释放方块并将夹爪退开遮挡后，重新 look top 确认蓝色方块稳定在白盒内才可报告成功；若夹空、偏位或遮挡，重新观察并调整。
+</pre>
+</details>
+<details class="task-prompt" id="prompt-rua">
+<summary>B　RUA　空间测量与绝对定位</summary>
+<div><code>cli_ablation_rua.md</code><button type="button" aria-live="polite">复制原文</button></div>
+<pre lang="zh-CN">请控制 SO-101 B 臂，把桌面上的蓝色方块放进白色盒子里。
+
+可用命令（运动命令前带上环境变量 RUA_LEASE='&lt;RUA_LEASE&gt;'）：
+- ./robot state
+- ./robot look top / ./robot look wrist（读取返回的图片路径观察画面）
+- ./robot measure "&lt;query&gt;" --camera top --plane-height-mm &lt;20 或 0&gt; --frame base_B（查询词用英文，如 "blue block"、"white box"）
+- ./robot goto &lt;X&gt; &lt;Y&gt; &lt;Z&gt; [--pitch DEG] [--speed 10|15]（默认省略 --pitch 由控制器自动选可达俯仰角，不要强行指定 --pitch 90；全程速度用 10–15，禁止使用 --speed 20）
+- ./robot step &lt;x|y|z&gt; &lt;-10|-5|-1|1|5|10&gt;
+- ./robot gripper &lt;--open|--close|--opening-mm MM|--ratio R&gt;
+- ./robot home / ./robot pause
+
+已知物理条件与硬件特性（务必遵守）：
+- 坐标系为 base_B（前 +X、左 +Y、上 +Z，单位 mm），切割垫顶面为 mat（Z=0）。
+- 蓝色方块边长 20 mm（测顶面用 --plane-height-mm 20，方块中心高度为 Z=10），白盒底面用 --plane-height-mm 0；夹爪张开 12–40 mm，合拢 16–32 mm。
+- `goto` 与 `state.tcp` 统一以**两指抓取中心（grasp_center）**为基准（已自动偏到两指之间且在指尖上方 6 mm 指腹处）：抓前用 `gripper --opening-mm 36`；悬停后若 `look wrist` 已确认蓝块在两指之间，直接 `goto &lt;X&gt; &lt;Y&gt; 10` 下探并立刻 `gripper --close`，**不要把悬停时的重力下垂反向叠加到抓取高度 Z 上**（下探是顺重力，设 Z=20–30 会悬空抓空）。合爪 `gripper --close` 若返回 `motion="settled"`（夹到方块停在 `raw≈378`）表示已夹住；若返回 `motion="reached"`（空夹闭死 `raw≈362`）表示未夹中。
+- 这是低成本 SCS215 舵机机械臂，存在齿隙、静摩擦死区与带载重力滞后：动作停稳返回 motion="settled" 且在夹爪余量内就直接进入下一步，不要追最后 1–3 mm；连续 1–2 次 1–5 mm 小步或短距离 goto 无明显进展或报 not_reached 时禁止原地重复，应先抬高/退开 15–20 mm 再一步到位；跨过物体或盒沿前先抬高 Z。
+- 远端投放与防过载：白盒位于远端大臂展区（r≈395 mm），夹住方块抬高后移到白盒中心或偏近侧上方 **Z=80–90 盒口高度直接 `gripper --open` 松开落盒**，**严禁下探到白盒底部（Z&lt;60）**（远端低位最大力臂抬升会触发肩抬过载保护）；远端移动与退开一律用 `--speed 10`（禁止 `--speed 20`）。
+- 白盒盒沿距垫面约 70 mm，搬运时让蓝块和夹爪从 70 mm 以上越过盒沿。
+
+执行纪律（必须遵守）：
+1. 禁止科学实验与重复验算：不要使用 --dry-run、to-world 或 to-pixel 反复验证坐标。measure 作为唯一主定位入口，返回的 in_valid_region=false 仅为局部标定外推提示，不是错误，直接使用该坐标进入悬停试探。
+2. 定位与遮挡接力：开局空场时用 top 一次性 measure 蓝块和白盒并记住坐标（定位调用合计不超过 4 次），拿到坐标后立即执行运动。机械臂移到目标上方后 top 视角必然被遮挡，此时禁止再对 top 调 find/measure 找蓝块，也禁止检测机械臂或夹爪；改用 look wrist 确认对齐，必要时用 step 微调后直接下降抓取。
+3. 抓取重试：包括首次在内最多 5 轮。空夹后先张爪、抬高，再用腕视重新对齐。横向微调后，把修正后的 X/Y 带入下一条下降 goto，下降后先确认对齐再合爪。已有可验证的对齐进展时，允许继续第 4、5 轮。遇到不可达先调整姿态或进近点；调整后仍连续两次无进展，或出现设备故障、控制中断，停止并如实报告失败阶段。
+4. 命令预算：全流程最多 50 条命令，home 最多调用 1 次。抓取阶段至少留 8 条给搬运、释放、退开和验收；剩余预算不足以完成下一轮抓取和这些后续步骤时停止重试。
+5. 验收：在盒口高度释放方块后，先以 `--speed 10` 向底座近侧缩回（如 `goto 180 -30 90 --speed 10`）退出远端与画面遮挡，再重新 look top 确认蓝色方块稳定在白盒内才可报告成功；若偏位或遮挡，重新观察并调整。
+</pre>
+</details>
+<small>模板目录　<code>src/eai_robot/harness/prompts/tasks/</code></small>
+</section>
+<section id="costs"><div class="micro">Appendix B / Inference cost</div>
+<h2>一次成功的抓放要花多少 API 费用？</h2>
+<p>四次入盒中，P02 第 2 次的 19 份模型用量回执合计 <strong>494,083 Token</strong>，包含缓存输入。另三局按相近轨迹估算 Token 总量。四局都缺少完整的计费分项，因此下表的美元数均为情景估算。</p>
+<figure class="evidence cost-figure">
+<figcaption>DeepSeek Flash　四次入盒的用量与估算费用</figcaption>
+<div class="cost-controls">
+<form>
+<label>输入缓存命中率 <output id="hit-share" for="cache"></output>
+<input type="range" id="cache" name="cache" min="0" max="100" step="0.01"></label>
+<label>输出占总量 <output id="out-share" for="generated"></output>
+<input type="range" id="generated" name="generated" min="0" max="100" step="0.01"></label>
+<label><input type="checkbox" name="peak"> 高峰价</label>
+<button type="button">恢复验收日志比例</button>
+</form>
+<p aria-live="polite">按<span id="unit-period"></span>价，每百万混合 Token 约 <strong id="unit-cost"></strong>，四局平均约 <strong id="cost-average"></strong>。</p>
+</div>
+<table class="token-table">
+<thead><tr><th>试次</th><th>耗时</th><th>命令</th><th>总 Token</th><th>估算费用</th></tr></thead>
+<tbody>
+<tr data-billable="2650000"><th scope="row">P01 第 3 次</th><td>545 秒</td><td>41</td><td>约 265 万<small>合成估计</small></td><td class="charge"></td></tr>
+<tr data-billable="494083" class="hit"><th scope="row">P02 第 2 次</th><td>232 秒</td><td>23</td><td>494,083<small>回执实测</small></td><td class="charge"></td></tr>
+<tr data-billable="6850000"><th scope="row">P03 第 1 次</th><td>803 秒</td><td>48</td><td>约 685 万<small>合成估计</small></td><td class="charge"></td></tr>
+<tr data-billable="2350000"><th scope="row">P03 第 3 次</th><td>521 秒</td><td>38</td><td>约 235 万<small>合成估计</small></td><td class="charge"></td></tr>
+</tbody></table>
+</figure>
+<p>一次机器人命令可能需要多轮观察和推理。项目组另有两局都执行了 44 条命令，用量分别约为 141 万和 161 万 Token。还有一局只执行了 34 条命令便超时，用量却达到约 555 万。只数命令，很难预测账单。</p>
+<details><summary>三局合成估计的依据</summary>
+<p>P03 第 1 次以另一条 798 秒、48 条命令、约 678 万 Token 的实测轨迹为参照，估为 685 万。P01 第 3 次抓空后退开重测，估为 265 万。P03 第 3 次也重试了一次，假设重测和推理用量略低，估为 235 万。这三个数只用于成本情景分析。</p></details>
+<h3>缓存怎样改变费用？</h3>
+<p>默认比例取自另一局独立的真机验收记录。14 份回执共 117,337 Token，其中缓存命中输入 100,864，未命中输入 13,206，输出 3,267。缓存命中率以输入为分母，输出占比以全部 Token 为分母。拖动滑块可在总量不变时观察费用变化。</p>
+<table><thead><tr><th>DeepSeek Flash</th><th>非高峰</th><th>高峰</th></tr></thead>
+<tbody><tr><th scope="row">缓存命中输入</th><td>$0.003</td><td>$0.006</td></tr>
+<tr><th scope="row">未命中输入</th><td>$0.15</td><td>$0.30</td></tr>
+<tr><th scope="row">输出</th><td>$0.60</td><td>$1.20</td></tr></tbody></table>
+<p>单价取自 <a href="https://api-docs.deepseek.com/quick_start/pricing">DeepSeek 官方价目表</a>（2026 年 12 月 21 日，每百万 Token 的美元价格）。将三类用量分别乘以对应单价，求和后除以一百万。页面默认采用非高峰价，切换时假设整局采用同一档价格。这里仅计算模型 API 费用。</p>
+<h3>GPT-6 Astra 在 RoboLab-120 上的成功局成本</h3>
+<p><a href="https://research.nvidia.com/labs/srl/projects/astranomy/">NVIDIA Astranomy</a> 的图 24 和附表 A11 给出了三种策略在成功回合中的平均用量与估算费用。采用绝对末端位姿和默认设置，按 2026 年 10 月 1 日的公开价格计费。</p>
+<figure class="evidence astra-cost"><figcaption>GPT-6 Astra　平均每个成功回合的 API 费用（美元）</figcaption>
+<div class="astra-bars">
+<div><b>直接策略</b><span class="track"><i style="width:5.385%"></i></span><strong>$1.96</strong><small>16 万 Token</small></div>
+<div><b>编排策略</b><span class="track"><i style="width:48.681%"></i></span><strong>$17.72</strong><small>1,100 万 Token</small></div>
+<div><b>智能体策略</b><span class="track"><i style="width:100%"></i></span><strong>$36.40</strong><small>3,090 万 Token</small></div>
+</div></figure>
+<p>在同一基准上，Astra 智能体策略的成功率从直接策略的 66.3% 提升到 74.8%，每个成功回合的 API 费用约为原来的 <strong>18.6 倍</strong>。编排策略由机器人策略提出动作，Astra 负责复核，费用介于两者之间。</p>
+<p>作为量级参照，按上方默认比例和非高峰价格，DeepSeek 的首抓成功局约为 0.018 美元，四个成功局的情景均值约为 0.112 美元。Astra 覆盖 120 项仿真任务，我们只测了固定工位的单块入盒。两边都只看成功局，若要回答“为完成一次入盒实际付了多少钱”，还要把失败尝试的费用计入。</p>
 </section>
 <section id="results"><div class="micro">Appendix / Offline replay</div>
 <h2>如果一直不动，会得多少分？</h2>
