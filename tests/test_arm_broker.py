@@ -308,6 +308,7 @@ class BrokerTests(unittest.TestCase):
         jaw["Present_Position"] = 404
         self.assertTrue(self.call("enable")["ok"])
         self.bus.follow = False
+        original_timeout = self.desk.arm.timeout
         self.desk.arm.timeout = .35
         for ratio in (.3, .5):
             with self.subTest(ratio=ratio):
@@ -322,6 +323,7 @@ class BrokerTests(unittest.TestCase):
                 self.assertEqual(jaw["Present_Position"], 404)
                 self.assertTrue(self.call("heartbeat")["ok"])
         self.bus.follow = True
+        self.desk.arm.timeout = original_timeout
         self.assertTrue(self.call("gripper", {"ratio": .55})["ok"])
         self.assertTrue(self.call("release")["ok"])
 

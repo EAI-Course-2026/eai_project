@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import time
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -19,6 +22,16 @@ from eai_robot.policies import (
 )
 
 CAL_SHA = "a" * 64
+
+
+def _playback_clock():
+    now = time.perf_counter()
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    return SimpleNamespace(perf_counter=lambda: now, monotonic=time.monotonic, sleep=sleep)
 
 
 def _write_test_manifest(directory: Path, *, policy_type: str = "act", max_chunk_steps: int = 6) -> Path:
@@ -233,14 +246,15 @@ class PolicyServiceTests(unittest.TestCase):
                 runtime=_StubRuntime(),
             )
             out_dir = root / "pilot-ok"
-            result = runner.run_pilot(
-                task="Put the blue cube in the box.",
-                duration_s=0.12,
-                output_dir=out_dir,
-                enable_motion=True,
-                acknowledge=PILOT_ACKNOWLEDGE,
-                owner=owner,
-            )
+            with patch("eai_robot.policies.execution.runner.time", _playback_clock()):
+                result = runner.run_pilot(
+                    task="Put the blue cube in the box.",
+                    duration_s=0.12,
+                    output_dir=out_dir,
+                    enable_motion=True,
+                    acknowledge=PILOT_ACKNOWLEDGE,
+                    owner=owner,
+                )
             self.assertTrue(result.ok, result.message)
             self.assertEqual(result.status, "completed")
             self.assertTrue(owner.motion_enabled)
@@ -357,6 +371,7 @@ frame = "cam_wrist"
             with self.assertRaisesRegex(ValueError, "aspect ratio mismatch"):
                 obs.model_batch(manifest)
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg required for video encoding")
     def test_dual_view_video_recorder_writes_playable_mp4(self) -> None:
         import threading
         from eai_robot.policies.execution.video import DualViewVideoRecorder
@@ -371,8 +386,12 @@ frame = "cam_wrist"
             cams = {"top": _FakeCam((40, 120, 200)), "wrist": _FakeCam((60, 180, 90))}
             rec = DualViewVideoRecorder(cams, out_mp4, fps=30.0, task="Put the blue cube in the box.")
             rec.start()
-            time.sleep(0.2)
-            stats = rec.stop()
+            try:
+                deadline = time.monotonic() + 5
+                while rec.frames_written < 3 and rec.error is None and time.monotonic() < deadline:
+                    time.sleep(0.02)
+            finally:
+                stats = rec.stop()
             self.assertIsNone(stats["error"])
             self.assertGreaterEqual(stats["frames_written"], 3)
             self.assertTrue(out_mp4.is_file())
@@ -380,7 +399,6 @@ frame = "cam_wrist"
 
     def test_broker_policy_owner_and_cli_mcp_integration(self) -> None:
         import cv2
-        from types import SimpleNamespace
         from eai_robot.calibration.servo.results import JointCalibration
         from eai_robot.interfaces.cli.robot import dispatch as cli_dispatch
         from eai_robot.interfaces.cli.robot_tools import RobotTools
@@ -466,20 +484,23 @@ frame = "cam_wrist"
 
             svc = _FakeService()
             out_dir = root / "broker-policy-out"
-            result = run_broker_policy(
-                svc,
-                {
-                    "task": "Put the blue cube in the box.",
-                    "duration_s": 0.12,
-                    "manifest": str(manifest_path),
-                    "limits": str(limits_path),
-                    "chunk_steps": 2,
-                    "prefetch_steps": 1,
-                    "output": str(out_dir),
-                },
-                observer=_FakeObserver(),
-                runtime=_StubRuntime(),
-            )
+            clock = _playback_clock()
+            with (patch("eai_robot.policies.execution.runner.time", clock),
+                  patch("eai_robot.policies.execution.broker_owner.time", clock)):
+                result = run_broker_policy(
+                    svc,
+                    {
+                        "task": "Put the blue cube in the box.",
+                        "duration_s": 0.12,
+                        "manifest": str(manifest_path),
+                        "limits": str(limits_path),
+                        "chunk_steps": 2,
+                        "prefetch_steps": 1,
+                        "output": str(out_dir),
+                    },
+                    observer=_FakeObserver(),
+                    runtime=_StubRuntime(),
+                )
             self.assertTrue(result["ok"])
             self.assertEqual(result["status"], "completed")
             self.assertGreaterEqual(result["steps_executed"], 2)
