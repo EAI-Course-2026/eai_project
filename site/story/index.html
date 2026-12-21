@@ -12,6 +12,7 @@
 <script defer src="../evidence.js"></script><script defer src="../media.js"></script><script defer src="../app.js"></script>
 <script defer src="../catalog.js"></script>
 <link rel="stylesheet" href="report.css">
+<script defer src="prompts.js"></script>
 <script defer src="experiment.js"></script>
 <script defer src="walk.js"></script>
 </head>
@@ -38,6 +39,7 @@
 <a href="#case">06　成功局与抓放实录</a>
 <a href="#external">07　收益与推理成本</a>
 <a href="#outlook">08　下一步训练什么</a>
+<a href="#prompts">附录　原始提示词</a>
 <a href="#results">附录　离线回放</a>
 <a href="#stack">技术栈</a>
 <a href="#sources">附录　实现与数据来源</a>
@@ -187,7 +189,7 @@
 <tbody><tr><td>Bare</td><td>原始双路图像、标定参数、关节读写。模型自行编程，调试计时。</td><td>1</td></tr>
 <tr><td>Minimal</td><td>双路图像、状态、夹爪和相对步进。可自行编程，每轴可移动 ±1、±5 或 ±10 mm。</td><td>3</td></tr>
 <tr><td>RUA Full</td><td>再增加空间测量、绝对定位、低位校正、合爪检查与遮挡后重测。</td><td>3</td></tr></tbody></table>
-<p>各组使用相同的 DeepSeek 版本和推理设置。每局最多 900 秒、5 轮抓取。Minimal 和 RUA Full 另有 50 条机器人命令的上限。两组使用相同预算，因此我们主要比较这两组。</p>
+<p>各组使用相同的 DeepSeek 版本和推理设置。每局最多 900 秒、5 轮抓取。Minimal 和 RUA Full 另有 50 条机器人命令的上限。两组按相同上限统计。<a href="#prompts">查看仓库提示词原文与预算差异</a>。</p>
 <figure class="evidence"><figcaption>三个起点的自主入盒结果　成功次数 / 尝试次数</figcaption>
 <div class="paired"><div id="points"><img src="positions.png" width="640" height="480" loading="lazy" alt="固定顶视下，白盒位于左上，P01、P02、P03 位于机械臂右侧"><i></i></div>
 <div><div id="pick" role="group" aria-label="选择起点"><button>P01</button><button>P02</button><button>P03</button></div>
@@ -263,6 +265,66 @@
 </tbody></table>
 <p>我们选择长期保留测量、运动控制和保护工具，让模型学习何时调用它们。ACT 可以承担熟悉的高频局部动作。即使模型学会了选择正确的抓取点，S0 仍要在负载和重力下把夹爪送到那里。</p>
 <p>仿真需要反复渲染多路相机画面，大规模异步采样还要同时承担模型推理和环境运行的成本。本次课程项目把资源用于固定模型下的 Harness 对照，没有开展 Agentic RL 训练。21 局实验回答了今天怎样让 DeepSeek 更有效地操作机械臂。如何把有用的重试策略训练进模型，是我们接下来想研究的问题。</p>
+</section>
+<section id="prompts"><div class="micro">Appendix / Task prompts</div>
+<h2>DeepSeek 抓放任务的原始提示词</h2>
+<p>两组都从同一句抓放指令开始。Minimal 要求模型根据画面逐步移动，RUA 还说明了如何测量位置、判断是否夹住，以及怎样为搬运和验收留出命令。</p>
+<p>下文保留仓库中 <code>deepseek_pilot.py</code> 读取的两份 CLI 模板原文。运行时，程序将 <code>&lt;RUA_LEASE&gt;</code> 替换为当局授权值。这个入口只提供 Minimal 和 RUA 两种配置。</p>
+<blockquote>模板中的命令预算分别为 25 条和 50 条。<a href="#trial">第 05 节的 21 局记录</a>对两组都按 50 条统计。仓库的默认计划为 6 局，无法据此还原全部 21 局实际收到的提示词。</blockquote>
+<details class="task-prompt" id="prompt-minimal">
+<summary>A　Minimal　相对步进</summary>
+<div><code>cli_ablation_minimal.md</code><button type="button" aria-live="polite">复制原文</button></div>
+<pre lang="zh-CN">请控制 SO-101 B 臂，把桌面上的蓝色方块放进白色盒子里。
+
+可用命令（仅限以下 CLI 命令，运动命令前带上环境变量 RUA_LEASE='&lt;RUA_LEASE&gt;'）：
+- ./robot state
+- ./robot look top / ./robot look wrist（返回本地 JPEG 路径，请直接读取该图片观察画面）
+- ./robot step &lt;x|y|z&gt; &lt;-10|-5|-1|1|5|10&gt;
+- ./robot gripper &lt;--open|--close|--opening-mm MM|--ratio R&gt;
+- ./robot pause
+
+已知物理条件与硬件特性（务必遵守）：
+- 坐标系为 base_B（前 +X、左 +Y、上 +Z，单位 mm），切割垫顶面为 mat（Z=0）。
+- 蓝色方块边长 20 mm，平放在切割垫上；夹爪张开范围 12–40 mm，合拢 16–32 mm。
+- 这是低成本 SCS215 舵机机械臂，存在齿隙、静摩擦死区与带载重力滞后：动作停稳返回 motion="settled" 且在夹爪余量内就直接进入下一步，不要追最后 1–3 mm；连续 1–2 次 1–5 mm 小步无明显进展或报 not_reached 时禁止原地重复，应加大步幅（10 mm 或先退开再逼近）；跨过物体或盒沿前先抬高 Z。
+
+执行纪律（必须遵守）：
+1. 视角与遮挡接力：开局空场先用 look top 观察蓝块和白盒相对位置。机械臂移到目标上方后 top 视角会被自身遮挡，此时改用 look wrist 确认对齐，必要时用 step 微调后直接下降抓取。
+2. 预算与止损：全流程总命令数不超过 25 条。若连续 2 次运动失败/未到达，或接近预算上限，立即停止并如实报告失败阶段。
+3. 验收：释放方块并将夹爪退开遮挡后，重新 look top 确认蓝色方块稳定在白盒内才可报告成功；若夹空、偏位或遮挡，重新观察并调整。
+</pre>
+</details>
+<details class="task-prompt" id="prompt-rua">
+<summary>B　RUA　空间测量与绝对定位</summary>
+<div><code>cli_ablation_rua.md</code><button type="button" aria-live="polite">复制原文</button></div>
+<pre lang="zh-CN">请控制 SO-101 B 臂，把桌面上的蓝色方块放进白色盒子里。
+
+可用命令（运动命令前带上环境变量 RUA_LEASE='&lt;RUA_LEASE&gt;'）：
+- ./robot state
+- ./robot look top / ./robot look wrist（读取返回的图片路径观察画面）
+- ./robot measure "&lt;query&gt;" --camera top --plane-height-mm &lt;20 或 0&gt; --frame base_B（查询词用英文，如 "blue block"、"white box"）
+- ./robot goto &lt;X&gt; &lt;Y&gt; &lt;Z&gt; [--pitch DEG] [--speed 10|15]（默认省略 --pitch 由控制器自动选可达俯仰角，不要强行指定 --pitch 90；全程速度用 10–15，禁止使用 --speed 20）
+- ./robot step &lt;x|y|z&gt; &lt;-10|-5|-1|1|5|10&gt;
+- ./robot gripper &lt;--open|--close|--opening-mm MM|--ratio R&gt;
+- ./robot home / ./robot pause
+
+已知物理条件与硬件特性（务必遵守）：
+- 坐标系为 base_B（前 +X、左 +Y、上 +Z，单位 mm），切割垫顶面为 mat（Z=0）。
+- 蓝色方块边长 20 mm（测顶面用 --plane-height-mm 20，方块中心高度为 Z=10），白盒底面用 --plane-height-mm 0；夹爪张开 12–40 mm，合拢 16–32 mm。
+- `goto` 与 `state.tcp` 统一以**两指抓取中心（grasp_center）**为基准（已自动偏到两指之间且在指尖上方 6 mm 指腹处）：抓前用 `gripper --opening-mm 36`；悬停后若 `look wrist` 已确认蓝块在两指之间，直接 `goto &lt;X&gt; &lt;Y&gt; 10` 下探并立刻 `gripper --close`，**不要把悬停时的重力下垂反向叠加到抓取高度 Z 上**（下探是顺重力，设 Z=20–30 会悬空抓空）。合爪 `gripper --close` 若返回 `motion="settled"`（夹到方块停在 `raw≈378`）表示已夹住；若返回 `motion="reached"`（空夹闭死 `raw≈362`）表示未夹中。
+- 这是低成本 SCS215 舵机机械臂，存在齿隙、静摩擦死区与带载重力滞后：动作停稳返回 motion="settled" 且在夹爪余量内就直接进入下一步，不要追最后 1–3 mm；连续 1–2 次 1–5 mm 小步或短距离 goto 无明显进展或报 not_reached 时禁止原地重复，应先抬高/退开 15–20 mm 再一步到位；跨过物体或盒沿前先抬高 Z。
+- 远端投放与防过载：白盒位于远端大臂展区（r≈395 mm），夹住方块抬高后移到白盒中心或偏近侧上方 **Z=80–90 盒口高度直接 `gripper --open` 松开落盒**，**严禁下探到白盒底部（Z&lt;60）**（远端低位最大力臂抬升会触发肩抬过载保护）；远端移动与退开一律用 `--speed 10`（禁止 `--speed 20`）。
+- 白盒盒沿距垫面约 70 mm，搬运时让蓝块和夹爪从 70 mm 以上越过盒沿。
+
+执行纪律（必须遵守）：
+1. 禁止科学实验与重复验算：不要使用 --dry-run、to-world 或 to-pixel 反复验证坐标。measure 作为唯一主定位入口，返回的 in_valid_region=false 仅为局部标定外推提示，不是错误，直接使用该坐标进入悬停试探。
+2. 定位与遮挡接力：开局空场时用 top 一次性 measure 蓝块和白盒并记住坐标（定位调用合计不超过 4 次），拿到坐标后立即执行运动。机械臂移到目标上方后 top 视角必然被遮挡，此时禁止再对 top 调 find/measure 找蓝块，也禁止检测机械臂或夹爪；改用 look wrist 确认对齐，必要时用 step 微调后直接下降抓取。
+3. 抓取重试：包括首次在内最多 5 轮。空夹后先张爪、抬高，再用腕视重新对齐。横向微调后，把修正后的 X/Y 带入下一条下降 goto，下降后先确认对齐再合爪。已有可验证的对齐进展时，允许继续第 4、5 轮。遇到不可达先调整姿态或进近点；调整后仍连续两次无进展，或出现设备故障、控制中断，停止并如实报告失败阶段。
+4. 命令预算：全流程最多 50 条命令，home 最多调用 1 次。抓取阶段至少留 8 条给搬运、释放、退开和验收；剩余预算不足以完成下一轮抓取和这些后续步骤时停止重试。
+5. 验收：在盒口高度释放方块后，先以 `--speed 10` 向底座近侧缩回（如 `goto 180 -30 90 --speed 10`）退出远端与画面遮挡，再重新 look top 确认蓝色方块稳定在白盒内才可报告成功；若偏位或遮挡，重新观察并调整。
+</pre>
+</details>
+<small>模板目录　<code>src/eai_robot/harness/prompts/tasks/</code></small>
 </section>
 <section id="results"><div class="micro">Appendix / Offline replay</div>
 <h2>如果一直不动，会得多少分？</h2>

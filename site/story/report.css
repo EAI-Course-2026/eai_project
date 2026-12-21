@@ -488,3 +488,30 @@
   .phase { grid-template-columns: 1fr 3em 4em; }
   .phase-track { grid-row: 2; grid-column: 1 / -1; }
 }
+
+/* Preserve the CLI text, including its Markdown and placeholder syntax. */
+#prompts code { overflow-wrap: anywhere; }
+.task-prompt { background: white; border: 1px solid var(--line); border-radius: 8px; }
+.task-prompt summary { padding: 14px 18px; font-weight: 600; }
+.task-prompt > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  gap: 8px;
+  background: var(--paper);
+}
+.task-prompt code { background: transparent; padding: 0; }
+.task-prompt button { background: white; border: 1px solid var(--line); padding: 5px 10px; color: var(--green); }
+.task-prompt pre {
+  margin: 0;
+  padding: 18px;
+  font: 14px/1.85 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media print {
+  .task-prompt::details-content { content-visibility: visible; }
+  .task-prompt button { display: none; }
+}
