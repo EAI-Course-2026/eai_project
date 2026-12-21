@@ -11,7 +11,7 @@ import time
 from eai_robot.runtime import arm_broker as arm
 from eai_robot.runtime import camera_broker as cameras
 
-MOTION_COMMANDS = {"goto", "gripper", "home", "enable", "step", "execute", "jog", "joint"}
+MOTION_COMMANDS = {"goto", "gripper", "home", "enable", "step", "execute", "jog", "joint", "run-policy"}
 
 HELP_TEXT = """Robot Use Agent CLI.
 Default output is single-line JSON (Agent mode).
@@ -22,8 +22,10 @@ Observation (read-only, no lease):
   state                  Connection, joints, torque, TCP, and lease status
   look <top|wrist>       Save fresh JPEG and return path + metadata
   cameras                Check camera broker status
-  find <query> [opts]    Detect objects in a fresh camera frame (local OpenCV or HTTP)
-  measure <query> [opts] Detect and project target onto a known plane (no fake depth)
+  find <query> [opts]    Detect objects in a fresh camera frame (caches object_id)
+  segment [opts]         Segment one object by --prompt, --point U V, or --box X Y W H
+  things                 List unexpired object_ids cached by find/segment
+  measure <id|query>     Project cached object_id or fresh query onto a known plane
   to-world U V [opts]    Project pixel to calibrated base_B/mat coordinates (mm)
   to-pixel X Y Z [opts]  Project calibrated coordinates (mm) to camera pixel
 
@@ -38,6 +40,7 @@ Motion (requires lease; run enable first):
   goto X Y Z [opts]      Move B arm TCP in base_B mm (line or joint path)
   gripper <opts>         Open, close, or set ratio / opening_mm
   step <x|y|z> <mm>      Relative TCP nudge (-10, -5, -1, 1, 5, 10 mm)
+  run-policy [opts]      Run a learned policy (ACT/VLA) under the active Broker lease
   pause                  Interrupt motion and hold position with torque
   stop                   Interrupt and release torque (support the arm)
 
@@ -132,7 +135,8 @@ def _add_robot_commands(commands, *, include_session=True, parser_cls=argparse.A
         console.add_argument("--json", action="store_true", help="Print raw JSON replies inside console")
 
     # Observation & Perception
-    commands.add_parser("capabilities", help="Report workstation cameras, perception backends, and broker status")
+    cap_cmd = commands.add_parser("capabilities", help="Report workstation cameras, perception backends, and broker status")
+    cap_cmd.add_argument("--endpoint", default=None, help="Optional SAM 3 HTTP endpoint (or set RUA_PERCEPTION_ENDPOINT)")
     commands.add_parser("state", help="Read connection, joints, torque, TCP, and lease status")
     commands.add_parser("look", help="Save fresh JPEG and return path + metadata").add_argument(
         "role", choices=cameras.ROLES)
@@ -142,18 +146,34 @@ def _add_robot_commands(commands, *, include_session=True, parser_cls=argparse.A
     find_cmd.add_argument("query", help="Target description (e.g. 'blue cube', 'white box', 'aruco')")
     find_cmd.add_argument("--camera", choices=cameras.ROLES, default="top")
     find_cmd.add_argument("--backend", default=None, help="Perception backend name (default: auto)")
+    find_cmd.add_argument("--endpoint", default=None, help="Optional SAM 3 HTTP endpoint (or RUA_PERCEPTION_ENDPOINT)")
     find_cmd.add_argument("--max-results", type=int, default=5)
     find_cmd.add_argument("--save-overlay", action="store_true",
                           help="Save annotated JPEG overlay and include its path")
 
-    measure_cmd = commands.add_parser("measure", help="Detect target and project onto a known height plane")
-    measure_cmd.add_argument("query", help="Target description")
+    seg_cmd = commands.add_parser("segment", help="Segment one object by text, point, or box prompt")
+    seg_cmd.add_argument("--prompt", default=None, help="Text description (e.g. 'blue cube')")
+    seg_cmd.add_argument("--point", nargs=2, type=float, metavar=("U", "V"), default=None,
+                         help="Display-frame pixel prompt (U V)")
+    seg_cmd.add_argument("--box", nargs=4, type=float, metavar=("X", "Y", "W", "H"), default=None,
+                         help="Display-frame box prompt (X Y W H)")
+    seg_cmd.add_argument("--camera", choices=cameras.ROLES, default="top")
+    seg_cmd.add_argument("--backend", default=None, help="Perception backend name (default: auto)")
+    seg_cmd.add_argument("--endpoint", default=None, help="Optional SAM 3 HTTP endpoint (or RUA_PERCEPTION_ENDPOINT)")
+    seg_cmd.add_argument("--save-overlay", action="store_true",
+                         help="Save annotated JPEG overlay and include its path")
+
+    commands.add_parser("things", help="List unexpired object_ids cached by find/segment")
+
+    measure_cmd = commands.add_parser("measure", help="Project cached object_id or fresh query onto a known height plane")
+    measure_cmd.add_argument("query", help="Cached object_id (e.g. obj_1) or target description")
     measure_cmd.add_argument("--camera", choices=cameras.ROLES, default="top")
     measure_cmd.add_argument("--plane-height-mm", type=float, default=None,
                              help="Known plane height above surface in mm (default: 0 = surface)")
     measure_cmd.add_argument("--surface", default="mat")
     measure_cmd.add_argument("--frame", default="base_B")
     measure_cmd.add_argument("--backend", default=None)
+    measure_cmd.add_argument("--endpoint", default=None, help="Optional SAM 3 HTTP endpoint (or RUA_PERCEPTION_ENDPOINT)")
 
     to_world_cmd = commands.add_parser("to-world", help="Project pixel (U V) to calibrated world mm")
     to_world_cmd.add_argument("uv", nargs=2, type=float, metavar=("U", "V"))
@@ -180,6 +200,18 @@ def _add_robot_commands(commands, *, include_session=True, parser_cls=argparse.A
     commands.add_parser("enable", help="Hold measured pose with torque")
     commands.add_parser("home", help="Return B arm to Ready pose (empty gripper)")
 
+    rp = commands.add_parser("run-policy", help="Run a learned policy (ACT/VLA) under the active Broker lease")
+    rp.add_argument("--task", required=True, help="Task instruction (e.g. 'Put the blue cube in the box.')")
+    rp.add_argument("--seconds", dest="duration_s", type=float, default=25.0,
+                    help="Rollout duration in seconds, (0, 60] (default: 25)")
+    rp.add_argument("--manifest", default=None, help="Frozen policy manifest path (default: B-arm ACT 10k)")
+    rp.add_argument("--limits", default=None, help="Pilot step limits JSON (default: configs/policy/b-pilot-limits.local.json)")
+    rp.add_argument("--chunk-steps", type=int, default=30, help="Actions executed per chunk (default: 30)")
+    rp.add_argument("--prefetch-steps", type=int, default=2, help="ACT async prefetch lead steps (default: 2)")
+    rp.add_argument("--device", choices=("mps", "cpu", "cuda"), default="mps", help="Local inference device (default: mps)")
+    rp.add_argument("--remote", default=None, help="Optional remote VLA HTTP server URL")
+    rp.add_argument("--output", default=None, help="Optional rollout output directory")
+
     goto = commands.add_parser("goto", help="Move B arm TCP in base_B mm")
     goto.add_argument("xyz", nargs=3, type=float, metavar=("X", "Y", "Z"), help="Target position in base_B mm")
     goto.add_argument("--pitch", type=float, help="Tool pitch in degrees (90 = straight down)")
@@ -188,8 +220,11 @@ def _add_robot_commands(commands, *, include_session=True, parser_cls=argparse.A
     rotation.add_argument("--grasp-yaw", type=float, help="Table-plane grasp yaw in degrees")
     goto.add_argument("--path", choices=("line", "joint"), default="line", help="Path mode (default: line)")
     goto.add_argument("--speed", type=float, default=10, help="Speed in mm/s (2..30, default: 10)")
-    goto.add_argument("--tcp", choices=("fixed_finger_tip", "gripper_frame_link"), default="fixed_finger_tip",
-                      help="Target TCP frame (default: fixed_finger_tip)")
+    goto.add_argument("--tcp", choices=("grasp_center", "fixed_finger_tip", "gripper_frame_link"),
+                      default="grasp_center",
+                      help="Target TCP frame (default: grasp_center)")
+    goto.add_argument("--dry-run", action="store_true",
+                      help="Check reachability via Broker preview without moving the arm")
 
     gripper = commands.add_parser("gripper", help="Move B arm gripper (open, close, ratio, or opening_mm)")
     grip = gripper.add_mutually_exclusive_group(required=True)
@@ -373,23 +408,170 @@ def format_human(command, result, *, in_console=False):
     return json.dumps(result, ensure_ascii=False, allow_nan=False)
 
 
+_THINGS_TTL_S = 60.0
+_THINGS_MAX = 64
+
+
+def _make_perception(endpoint=None, existing=None):
+    if existing is not None:
+        return existing
+    from eai_robot.perception.client import (
+        HttpPerceptionClient,
+        resolve_perception_endpoint,
+        resolve_perception_timeout_s,
+    )
+    from eai_robot.perception.service import PerceptionService
+    url = resolve_perception_endpoint(endpoint)
+    if url:
+        client = HttpPerceptionClient(url, name="sam3", timeout_s=resolve_perception_timeout_s())
+        return PerceptionService(backends={"sam3": client}, default_detector="sam3", default_segmenter="sam3")
+    return PerceptionService()
+
+
+def _things_store_path(things_path=None):
+    return things_path if things_path is not None else (cameras.DIRECTORY / "cli-things.json")
+
+
+def _read_things_raw(store_path):
+    if not store_path.is_file():
+        return {"next_id": 1, "items": {}}
+    try:
+        data = json.loads(store_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("items"), dict):
+            return data
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {"next_id": 1, "items": {}}
+
+
+def _save_things(store_path, detections, obs_meta):
+    """Persist CLI detections (including mask_rle off-stdout) with a 60s wall-clock TTL."""
+    from eai_robot.perception.contracts import encode_mask_rle
+    now = time.time()
+    store = _read_things_raw(store_path)
+    items = {
+        oid: entry for oid, entry in store["items"].items()
+        if now - float(entry.get("stored_at", 0.0)) <= _THINGS_TTL_S
+    }
+    next_id = int(store.get("next_id", 1))
+    saved = []
+    for det in detections:
+        oid = f"obj_{next_id}"
+        next_id += 1
+        desc = det.describe()
+        desc["object_id"] = oid
+        entry = {
+            "object_id": oid,
+            "stored_at": now,
+            "detection": desc,
+            "frame": {
+                "run": obs_meta["run"],
+                "role": obs_meta["role"],
+                "seq": int(obs_meta["seq"]),
+                "width": int(obs_meta["width"]),
+                "height": int(obs_meta["height"]),
+                "rotation": int(obs_meta["rotation"]),
+                "monotonic": float(obs_meta["monotonic"]),
+            },
+        }
+        if det.mask is not None:
+            entry["mask_rle"] = encode_mask_rle(det.mask)
+        items[oid] = entry
+        saved.append(desc)
+    while len(items) > _THINGS_MAX:
+        oldest = next(iter(items))
+        del items[oldest]
+    store_path.parent.mkdir(parents=True, exist_ok=True)
+    cameras.atomic(store_path, json.dumps({"next_id": next_id, "items": items}, ensure_ascii=False).encode("utf-8"))
+    return saved
+
+
+def _list_things(store_path):
+    now = time.time()
+    store = _read_things_raw(store_path)
+    active = {}
+    for oid, entry in store["items"].items():
+        age = now - float(entry.get("stored_at", 0.0))
+        if 0.0 <= age <= _THINGS_TTL_S:
+            active[oid] = {**entry["detection"], "age_s": round(age, 2)}
+    return active
+
+
+def _load_thing(store_path, object_id):
+    from eai_robot.perception.contracts import Detection, decode_mask_rle
+    from eai_robot.robot import CameraObservation
+    store = _read_things_raw(store_path)
+    entry = store["items"].get(object_id)
+    if entry is None:
+        return None
+    age = time.time() - float(entry.get("stored_at", 0.0))
+    if age < 0.0 or age > _THINGS_TTL_S:
+        raise RuntimeError(f"stale_object: cached {object_id!r} expired ({age:.1f}s > {_THINGS_TTL_S:.0f}s)")
+    d = entry["detection"]
+    f = entry["frame"]
+    mask = decode_mask_rle(entry["mask_rle"]) if entry.get("mask_rle") is not None else None
+    det = Detection(
+        box_px=tuple(d["box_px"]),
+        score=float(d["score"]),
+        label=str(d["label"]),
+        mask=mask,
+        object_id=object_id,
+        camera=f["role"],
+        frame_id=(f["run"], int(f["seq"])),
+        rotation_deg=int(f["rotation"]),
+        captured_at=float(f["monotonic"]),
+        backend=d.get("backend"),
+    )
+    obs = CameraObservation(
+        jpeg=b"",
+        captured_at=float(f["monotonic"]),
+        width=int(f["width"]),
+        height=int(f["height"]),
+        rotation_deg=int(f["rotation"]),
+        role=f["role"],
+        run=f["run"],
+        sequence=int(f["seq"]),
+    )
+    return det, obs
+
+
+def _camera_rotation(role, *, camera_status=None):
+    """Resolve displayed-view rotation (degrees) for ``role`` consistently with look/find/measure."""
+    if camera_status is not None:
+        try:
+            state = camera_status()
+            cam = (state.get("cameras") or {}).get(role) if isinstance(state, dict) else None
+            if isinstance(cam, dict) and "rotation" in cam:
+                return int(cam["rotation"]) % 360
+        except Exception:
+            pass
+    try:
+        from eai_robot.config import load_config
+        from eai_robot.runtime.camera_broker import view_rotation
+
+        return int(view_rotation(load_config(), role)) % 360
+    except Exception:
+        pass
+    return 0
+
+
 def dispatch(command, options, *, lease=None, broker_request=None,
              camera_status=None, camera_observer=None, perception_service=None,
-             workstation=None):
+             workstation=None, things_path=None):
     action = command
     args = dict(options)
     if command == "raw":
         action = args.pop("raw_command")
     req = broker_request or arm.request
     cam_status = camera_status or cameras.status
+    store_path = _things_store_path(things_path)
     try:
         if action == "cameras":
             return dict(ok=True, **cam_status())
         if action == "capabilities":
             from eai_robot.calibration.workstation import load_workstation
-            from eai_robot.perception.service import PerceptionService
             station = workstation or load_workstation()
-            perc = perception_service or PerceptionService()
+            perc = _make_perception(args.get("endpoint"), perception_service)
             cams = {}
             for name in station.cameras:
                 spec = station.camera(name)
@@ -398,6 +580,7 @@ def dispatch(command, options, *, lease=None, broker_request=None,
                     "allow_world_measurement": getattr(spec, "allow_world_measurement", True),
                     "width": spec.width,
                     "height": spec.height,
+                    "rotation_deg": _camera_rotation(name, camera_status=cam_status),
                 }
             return {
                 "ok": True,
@@ -405,6 +588,8 @@ def dispatch(command, options, *, lease=None, broker_request=None,
                 "cameras": cams,
                 "perception": perc.describe(),
             }
+        if action == "things":
+            return {"ok": True, "things": _list_things(store_path)}
         if action == "look":
             role = args["role"]
             observer = camera_observer or cameras.Observer()
@@ -413,35 +598,86 @@ def dispatch(command, options, *, lease=None, broker_request=None,
             if not path.exists():
                 cameras.atomic(path, data)
             return dict(ok=True, path=str(path), age_ms=round((time.monotonic() - meta["monotonic"]) * 1000), **meta)
-        if action in ("find", "measure"):
-            from eai_robot.calibration.workstation import load_workstation
-            from eai_robot.perception.service import (
-                PerceptionService, annotate_detections, decode_observation_rgb,
-            )
+        if action == "segment":
+            from eai_robot.perception.service import annotate_detections, decode_observation_rgb
             from eai_robot.robot import CameraObservation
+            if args.get("prompt") is None and args.get("point") is None and args.get("box") is None:
+                raise ValueError("segment requires --prompt, --point U V, or --box X Y W H")
             role = args["camera"]
             observer = camera_observer or cameras.Observer()
             jpeg, meta = observer.read(role)
             obs = CameraObservation(jpeg, meta["monotonic"], meta["width"], meta["height"],
                                     meta["rotation"], role, meta["run"], meta["seq"])
-            perc = perception_service or PerceptionService()
+            perc = _make_perception(args.get("endpoint"), perception_service)
+            hit = perc.segment(
+                args.get("prompt"),
+                observation=obs,
+                point_px=tuple(args["point"]) if args.get("point") is not None else None,
+                box_px=tuple(args["box"]) if args.get("box") is not None else None,
+                backend=args.get("backend"),
+            )
+            if hit is None:
+                return {"ok": False, "code": "not_found", "error": "no object matched segment prompt"}
+            saved = _save_things(store_path, [hit], meta)
+            reply = {
+                "ok": True,
+                "camera": role,
+                "frame_id": [meta["run"], meta["seq"]],
+                "detection": saved[0],
+            }
+            if args.get("save_overlay"):
+                labeled = [hit.with_context(object_id=saved[0]["object_id"])]
+                overlay_bytes = annotate_detections(decode_observation_rgb(obs), labeled)
+                overlay_path = cameras.DIRECTORY / f"overlay-seg-{role}-{meta['run']}-{meta['seq']}.jpg"
+                cameras.atomic(overlay_path, overlay_bytes)
+                reply["overlay_path"] = str(overlay_path)
+            return reply
+        if action in ("find", "measure"):
+            from eai_robot.calibration.workstation import load_workstation
+            from eai_robot.perception.service import annotate_detections, decode_observation_rgb
+            from eai_robot.robot import CameraObservation
+            perc = _make_perception(args.get("endpoint"), perception_service)
+            if action == "measure":
+                cached = _load_thing(store_path, args["query"])
+                if cached is not None:
+                    det, obs = cached
+                    station = workstation or load_workstation()
+                    measurement = perc.measure(
+                        det,
+                        workstation=station,
+                        observation=obs,
+                        plane_height_mm=args.get("plane_height_mm"),
+                        surface=args.get("surface", "mat"),
+                        frame=args.get("frame", "base_B"),
+                        allow_outside_valid_region=True,
+                    )
+                    return {"ok": True, "cached": True, "detection": det.describe(),
+                            "measurement": measurement.describe()}
+            role = args["camera"]
+            observer = camera_observer or cameras.Observer()
+            jpeg, meta = observer.read(role)
+            obs = CameraObservation(jpeg, meta["monotonic"], meta["width"], meta["height"],
+                                    meta["rotation"], role, meta["run"], meta["seq"])
             found = perc.find(args["query"], observation=obs, backend=args.get("backend"),
                               max_results=args.get("max_results", 5))
             if action == "find":
+                saved = _save_things(store_path, found, meta)
                 reply = {
                     "ok": True,
                     "camera": role,
                     "frame_id": [meta["run"], meta["seq"]],
-                    "detections": [d.describe() for d in found],
+                    "detections": saved,
                 }
                 if args.get("save_overlay"):
-                    overlay_bytes = annotate_detections(decode_observation_rgb(obs), found)
+                    labeled = [det.with_context(object_id=item["object_id"]) for det, item in zip(found, saved)]
+                    overlay_bytes = annotate_detections(decode_observation_rgb(obs), labeled)
                     overlay_path = cameras.DIRECTORY / f"overlay-{role}-{meta['run']}-{meta['seq']}.jpg"
                     cameras.atomic(overlay_path, overlay_bytes)
                     reply["overlay_path"] = str(overlay_path)
                 return reply
             if not found:
                 return {"ok": False, "code": "not_found", "error": f"no object matched {args['query']!r}"}
+            saved = _save_things(store_path, found[:1], meta)
             station = workstation or load_workstation()
             measurement = perc.measure(
                 found[0],
@@ -452,13 +688,17 @@ def dispatch(command, options, *, lease=None, broker_request=None,
                 frame=args.get("frame", "base_B"),
                 allow_outside_valid_region=True,
             )
-            return {"ok": True, "detection": found[0].describe(), "measurement": measurement.describe()}
+            desc = measurement.describe()
+            desc["object_id"] = saved[0]["object_id"]
+            return {"ok": True, "cached": False, "detection": saved[0], "measurement": desc}
         if action == "to-world":
             from eai_robot.calibration.workstation import load_workstation
             from eai_robot.robot.projection import unproject
             station = workstation or load_workstation()
+            rotation = _camera_rotation(args["camera"], camera_status=cam_status)
             point = unproject(
                 station, tuple(args["uv"]), camera=args["camera"],
+                rotation_deg=rotation,
                 surface=args.get("surface", "mat"),
                 plane_height_mm=args.get("plane_height_mm"),
                 frame=args.get("frame", "base_B"),
@@ -471,6 +711,7 @@ def dispatch(command, options, *, lease=None, broker_request=None,
                 "source": point.source,
                 "workspace_id": point.workspace_id,
                 "camera": point.camera,
+                "rotation_deg": rotation,
                 "calibration_status": getattr(point, "calibration_status", None),
                 "in_valid_region": getattr(point, "in_valid_region", None),
                 "warning": getattr(point, "warning", None),
@@ -479,12 +720,32 @@ def dispatch(command, options, *, lease=None, broker_request=None,
             from eai_robot.calibration.workstation import load_workstation
             from eai_robot.robot.projection import project
             station = workstation or load_workstation()
-            uv = project(station, tuple(args["xyz"]), camera=args["camera"], frame=args.get("frame", "base_B"))
-            return {"ok": True, "pixel": [float(uv[0]), float(uv[1])], "camera": args["camera"]}
+            rotation = _camera_rotation(args["camera"], camera_status=cam_status)
+            uv = project(
+                station, tuple(args["xyz"]), camera=args["camera"],
+                rotation_deg=rotation, frame=args.get("frame", "base_B"),
+            )
+            return {
+                "ok": True,
+                "pixel": [float(uv[0]), float(uv[1])],
+                "camera": args["camera"],
+                "rotation_deg": rotation,
+            }
+        if action == "goto" and args.pop("dry_run", False):
+            preview_args = {k: v for k, v in args.items() if v is not None}
+            preview = req("goto_preview", preview_args, lease=lease)
+            return dict(preview, dry_run=True)
+        if action == "run-policy":
+            payload = {k: v for k, v in args.items() if v is not None}
+            if req is arm.request:
+                timeout = max(45.0, float(payload.get("duration_s", 25.0)) + 25.0)
+                return req("run_policy", payload, lease=lease, timeout=timeout)
+            return req("run_policy", payload, lease=lease)
         return req(action, args, lease=lease)
     except (OSError, KeyError, RuntimeError, ValueError) as exc:
-        code = getattr(exc, "code", None) or arm.classify_error(exc)
-        return dict(ok=False, code=code, error=str(exc))
+        msg = str(exc)
+        code = "stale_object" if msg.startswith("stale_object:") else (getattr(exc, "code", None) or arm.classify_error(exc))
+        return dict(ok=False, code=code, error=msg)
 
 
 def run_owner(options):
@@ -722,8 +983,8 @@ def main(argv=None):
     action = options.get("raw_command") if command == "raw" else command
     lease = None
     try:
-        if command not in ("capabilities", "cameras", "look", "find", "measure",
-                           "to-world", "to-pixel", "acquire", "state"):
+        if command not in ("capabilities", "cameras", "look", "find", "segment",
+                           "things", "measure", "to-world", "to-pixel", "acquire", "state"):
             lease = parse_lease(os.environ.get("RUA_LEASE"))
         result = dispatch(command, options, lease=lease)
     except KeyboardInterrupt:

@@ -1,6 +1,7 @@
 """High-level perception service: find, segment, measure, things registry, and overlays."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from threading import RLock
 import time
@@ -16,6 +17,7 @@ from eai_robot.perception.contracts import (
     ObjectSegmenter,
     PerceptionError,
     PerceptionUnavailable,
+    compute_mask_geometry,
 )
 from eai_robot.perception.detection.aruco import ArucoObjectDetector
 from eai_robot.perception.detection.color_blob import ColorBlobDetector, resolve_color_preset
@@ -40,30 +42,76 @@ def decode_observation_rgb(observation: Any) -> np.ndarray:
 
 
 def annotate_detections(frame_rgb: np.ndarray, detections: list[Detection]) -> bytes:
-    """Render bounding boxes, mask overlays, and object_ids into a JPEG."""
+    """Render high-contrast mask contours, oriented boxes, and label pills for VLM inspection."""
     canvas = cv2.cvtColor(np.asarray(frame_rgb, dtype=np.uint8), cv2.COLOR_RGB2BGR)
+    img_h, img_w = canvas.shape[:2]
+    # High-contrast BGR palette chosen to stand out on both green mats and overexposed white objects.
     palette = (
-        (0, 220, 80),
-        (255, 160, 0),
-        (220, 80, 255),
-        (0, 210, 255),
+        (255, 0, 255),    # magenta
+        (0, 140, 255),    # vivid orange
+        (255, 255, 0),    # cyan
+        (0, 220, 255),    # amber-yellow
     )
     for idx, det in enumerate(detections):
         color = palette[idx % len(palette)]
-        if det.mask is not None and det.mask.shape == canvas.shape[:2]:
+        geom = compute_mask_geometry(det.mask) if det.mask is not None else None
+        if det.mask is not None and det.mask.shape == (img_h, img_w):
             tint = np.zeros_like(canvas)
             tint[det.mask] = color
-            canvas = cv2.addWeighted(canvas, 1.0, tint, 0.35, 0.0)
+            canvas = cv2.addWeighted(canvas, 1.0, tint, 0.22, 0.0)
+            # RETR_CCOMP outlines both outer boundaries and inner holes of hollow/open objects.
+            contours, _ = cv2.findContours(
+                det.mask.astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
+            )
+            cv2.drawContours(canvas, contours, -1, (0, 0, 0), 4, lineType=cv2.LINE_AA)
+            cv2.drawContours(canvas, contours, -1, color, 2, lineType=cv2.LINE_AA)
+
         x, y, w, h = det.box_px
         p1 = (int(round(x)), int(round(y)))
         p2 = (int(round(x + w)), int(round(y + h)))
-        cv2.rectangle(canvas, p1, p2, color, 2)
+        cv2.rectangle(canvas, p1, p2, (0, 0, 0), 2)
+        cv2.rectangle(canvas, p1, p2, color, 1)
+
+        if geom is not None:
+            obox = geom["oriented_box_px"]
+            corners = np.asarray(obox["corners_px"], dtype=np.int32).reshape((-1, 1, 2))
+            cv2.polylines(canvas, [corners], True, (0, 0, 0), 3, lineType=cv2.LINE_AA)
+            cv2.polylines(canvas, [corners], True, (255, 255, 255), 1, lineType=cv2.LINE_AA)
+            ocx, ocy = float(obox["cx"]), float(obox["cy"])
+            half_len = 0.45 * float(obox["length_px"])
+            rad = math.radians(float(obox["angle_deg"]))
+            dx, dy = math.cos(rad) * half_len, math.sin(rad) * half_len
+            a1 = (int(round(ocx - dx)), int(round(ocy - dy)))
+            a2 = (int(round(ocx + dx)), int(round(ocy + dy)))
+            cv2.line(canvas, a1, a2, (0, 0, 0), 3, lineType=cv2.LINE_AA)
+            cv2.line(canvas, a1, a2, color, 1, lineType=cv2.LINE_AA)
+
         cx, cy = det.center_px
-        cv2.drawMarker(canvas, (int(round(cx)), int(round(cy))), color, cv2.MARKER_CROSS, 14, 2)
+        c_pt = (int(round(cx)), int(round(cy)))
+        center_in_mask = True if geom is None else bool(geom["center_in_mask"])
+        if center_in_mask:
+            cv2.drawMarker(canvas, c_pt, (0, 0, 0), cv2.MARKER_CROSS, 16, 4)
+            cv2.drawMarker(canvas, c_pt, color, cv2.MARKER_CROSS, 14, 2)
+        else:
+            # Hollow red ring signals that the centroid falls outside the mask (e.g. hollow/C-shape).
+            cv2.circle(canvas, c_pt, 8, (0, 0, 0), 4, lineType=cv2.LINE_AA)
+            cv2.circle(canvas, c_pt, 8, (0, 0, 255), 2, lineType=cv2.LINE_AA)
+            cv2.drawMarker(canvas, c_pt, (0, 0, 255), cv2.MARKER_CROSS, 10, 1)
+
         tag = f"{det.object_id or idx}:{det.label} {det.score:.2f}"
-        cv2.putText(canvas, tag, (p1[0], max(16, p1[1] - 6)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
-    ok, encoded = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if geom is not None and not center_in_mask:
+            tag += " [C-OUT]"
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        scale = 0.48
+        (tw, th), baseline = cv2.getTextSize(tag, font, scale, 1)
+        tx = int(np.clip(p1[0], 2, max(2, img_w - tw - 8)))
+        top_y = p1[1] - th - baseline - 6
+        if top_y < 2:
+            top_y = min(max(2, p1[1] + 2), max(2, img_h - th - baseline - 6))
+        cv2.rectangle(canvas, (tx, top_y), (tx + tw + 6, top_y + th + baseline + 4), (0, 0, 0), cv2.FILLED)
+        cv2.putText(canvas, tag, (tx + 3, top_y + th + 1), font, scale, color, 1, lineType=cv2.LINE_AA)
+
+    ok, encoded = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, 90])
     if not ok:
         raise RuntimeError("failed to encode overlay JPEG")
     return encoded.tobytes()
@@ -222,6 +270,7 @@ class PerceptionService:
         camera: str = "top",
         backend: str | None = None,
         max_results: int = 5,
+        threshold: float | None = None,
     ) -> list[Detection]:
         """Locate objects matching ``query`` in ``observation`` (or via ``robot.look(camera)``)."""
         if not isinstance(query, str) or not query.strip():
@@ -232,17 +281,24 @@ class PerceptionService:
             observation = robot.look(camera)
         frame_rgb = decode_observation_rgb(observation)
         name, det_backend = self._select_detector(query, backend)
+        limit = max(1, int(max_results))
 
         if isinstance(det_backend, ColorBlobDetector):
             raw = det_backend.detect(frame_rgb, query=query)
         else:
+            kwargs: dict[str, Any] = {"query": query, "max_results": limit}
+            if threshold is not None:
+                kwargs["threshold"] = float(threshold)
             try:
-                raw = det_backend.detect(frame_rgb, query=query)
+                raw = det_backend.detect(frame_rgb, **kwargs)
             except TypeError:
-                raw = det_backend.detect(frame_rgb)
+                try:
+                    raw = det_backend.detect(frame_rgb, query=query)
+                except TypeError:
+                    raw = det_backend.detect(frame_rgb)
 
         stored: list[Detection] = []
-        for item in raw[: max(1, int(max_results))]:
+        for item in raw[:limit]:
             if item.backend is None:
                 item = item.with_context(backend=name)
             stored.append(self._store(item, observation))
@@ -351,8 +407,6 @@ class PerceptionService:
             raise TypeError("target must be a Detection or object_id string")
 
         obs = observation if observation is not None else stored_obs
-        height = 0.0 if plane_height_mm is None else float(plane_height_mm)
-        height_source = f"plane:{surface}+{height:g}mm"
         center = tuple(float(v) for v in detection.center_px)
         camera_name = getattr(obs, "role", None) or detection.camera or "top"
 
@@ -362,7 +416,7 @@ class PerceptionService:
                 observation=obs if getattr(obs, "jpeg", None) is not None else None,
                 camera=None if getattr(obs, "jpeg", None) is not None else camera_name,
                 surface=surface,
-                plane_height_mm=height,
+                plane_height_mm=plane_height_mm,
                 frame=frame,
                 allow_outside_valid_region=allow_outside_valid_region,
             )
@@ -375,7 +429,7 @@ class PerceptionService:
                 observation=obs if getattr(obs, "jpeg", None) is not None else None,
                 camera=None if getattr(obs, "jpeg", None) is not None else camera_name,
                 surface=surface,
-                plane_height_mm=height,
+                plane_height_mm=plane_height_mm,
                 frame=frame,
                 allow_outside_valid_region=allow_outside_valid_region,
             )
@@ -383,16 +437,44 @@ class PerceptionService:
         else:
             raise ValueError("measure requires robot or workstation")
 
-        # Estimate planar extent in mm if the box corners project cleanly onto the same plane.
+        used_depth = "depth" in str(point.source)
+        height = None if used_depth else (0.0 if plane_height_mm is None else float(plane_height_mm))
+        height_assumed = plane_height_mm is None and not used_depth
+        height_source = str(point.source) if used_depth else f"plane:{surface}+{height:g}mm"
+
+        # Compute mask topology and project both axis-aligned and oriented extents onto the plane.
+        geom = compute_mask_geometry(detection.mask) if detection.mask is not None else None
+        mask_topology = None
+        if geom is not None:
+            mask_topology = {
+                k: geom[k]
+                for k in ("fill_ratio", "solidity", "num_components",
+                          "largest_component_ratio", "touches_border", "center_in_mask")
+            }
+
         extent_mm = self._estimate_planar_extent_mm(
-            detection, obs, camera_name, surface, height, frame, robot=robot, workstation=station,
+            detection, obs, camera_name, surface, height, frame,
+            robot=robot, workstation=station,
             allow_outside_valid_region=allow_outside_valid_region,
         )
+        oriented_extent_mm = self._estimate_oriented_extent_mm(
+            geom, obs, camera_name, surface, height, frame,
+            robot=robot, workstation=station,
+            allow_outside_valid_region=allow_outside_valid_region,
+        ) if geom is not None else None
 
-        # Read calibration metadata from Point (Session A) or fallback to workstation check.
+        # Read calibration metadata from Point or workstation camera spec.
         cal_status = getattr(point, "calibration_status", None)
+        if cal_status is None and station is not None and hasattr(station, "camera"):
+            try:
+                cal_status = getattr(station.camera(camera_name), "status", None)
+            except Exception:
+                cal_status = None
         in_region = getattr(point, "in_valid_region", None)
-        warning = getattr(point, "warning", None)
+        warnings: list[str] = []
+        base_warning = getattr(point, "warning", None)
+        if base_warning:
+            warnings.append(str(base_warning))
         if station is not None and in_region is None and hasattr(station, "check_valid_region"):
             try:
                 surface_frame = station.surface_frame(surface)
@@ -404,11 +486,21 @@ class PerceptionService:
                 in_region = True
             except Exception as exc:
                 in_region = False
-                warning = warning or str(exc)
+                warnings.append(str(exc))
 
-        if plane_height_mm is None:
-            note = "plane_height_mm omitted; projected onto surface+0mm (no depth camera)"
-            warning = f"{warning}; {note}" if warning else note
+        if height_assumed:
+            warnings.append(
+                f"plane_height_mm omitted; projected onto {surface}+0mm (no depth camera; raised objects suffer parallax)"
+            )
+        if cal_status and str(cal_status) != "verified":
+            warnings.append(f"camera {camera_name!r} calibration status is {cal_status!r} (not verified)")
+        if mask_topology is not None:
+            if not mask_topology["center_in_mask"]:
+                warnings.append("mask centroid falls outside mask (hollow or concave shape)")
+            if mask_topology["touches_border"]:
+                warnings.append("mask touches image border (object may be truncated)")
+            if mask_topology["num_components"] > 1 and mask_topology["largest_component_ratio"] < 0.98:
+                warnings.append(f"mask has {mask_topology['num_components']} connected components")
 
         return Measurement(
             position_mm=point.xyz_mm,
@@ -421,10 +513,69 @@ class PerceptionService:
             frame_id=point.frame_id or detection.frame_id,
             captured_at=detection.captured_at,
             extent_mm=extent_mm,
+            oriented_extent_mm=oriented_extent_mm,
+            plane_height_mm=height,
+            plane_height_assumed=height_assumed,
+            mask_topology=mask_topology,
             calibration_status=cal_status,
             in_valid_region=in_region,
-            warning=warning,
+            warning="; ".join(warnings) if warnings else None,
         )
+
+    def _estimate_oriented_extent_mm(
+        self,
+        geom: dict[str, Any],
+        obs: Any,
+        camera_name: str,
+        surface: str,
+        height: float | None,
+        frame: str,
+        *,
+        robot: Any,
+        workstation: Any,
+        allow_outside_valid_region: bool,
+    ) -> dict[str, float] | None:
+        corners = geom["oriented_box_px"]["corners_px"]
+        use_obs = obs if getattr(obs, "jpeg", None) is not None else None
+        cam = None if use_obs is not None else camera_name
+        try:
+            pts = []
+            for px in corners:
+                if robot is not None:
+                    p = robot.to_world(
+                        (float(px[0]), float(px[1])), observation=use_obs, camera=cam,
+                        surface=surface, plane_height_mm=height, frame=frame,
+                        allow_outside_valid_region=allow_outside_valid_region,
+                    )
+                else:
+                    from eai_robot.robot.projection import unproject
+                    p = unproject(
+                        workstation, (float(px[0]), float(px[1])), observation=use_obs, camera=cam,
+                        surface=surface, plane_height_mm=height, frame=frame,
+                        allow_outside_valid_region=allow_outside_valid_region,
+                    )
+                pts.append(np.asarray(p.xyz_mm, dtype=float))
+            v0 = pts[1] - pts[0]
+            v1 = pts[2] - pts[1]
+            l0 = float(np.linalg.norm(v0))
+            l1 = float(np.linalg.norm(v1))
+            if l0 >= l1:
+                length_mm, width_mm, major = l0, l1, v0
+            else:
+                length_mm, width_mm, major = l1, l0, v1
+            dx, dy = float(major[0]), float(major[1])
+            if dx < 0.0 or (dx == 0.0 and dy < 0.0):
+                dx, dy = -dx, -dy
+            yaw_deg = math.degrees(math.atan2(dy, dx)) if length_mm > 0.0 else 0.0
+            if yaw_deg >= 90.0:
+                yaw_deg -= 180.0
+            return {
+                "length_mm": round(length_mm, 2),
+                "width_mm": round(width_mm, 2),
+                "yaw_deg": round(yaw_deg, 1),
+            }
+        except Exception:
+            return None
 
     def _estimate_planar_extent_mm(
         self,

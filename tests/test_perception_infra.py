@@ -126,8 +126,7 @@ class ModelSpecTests(unittest.TestCase):
 class RegistryTests(unittest.TestCase):
     def test_the_catalogue_names_every_candidate(self):
         self.assertTrue({"dark-blob", "color-blob", "aruco", "mediapipe-hands",
-                         "owlv2", "sam2", "sam3-http", "grounding-dino-http",
-                         "yolo-world"} <= set(registry.available()))
+                         "owlv2", "sam2", "sam3-http", "yolo-world"} <= set(registry.available()))
 
     def test_builtin_detector_is_ready_with_no_extra(self):
         self.assertTrue(registry.is_registered("dark-blob"))

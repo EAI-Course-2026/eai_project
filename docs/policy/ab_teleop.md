@@ -113,3 +113,10 @@ uv run --locked --project environments/training python scripts/demos.py build
 ## 策略部署
 
 ACT 和 SmolVLA 默认使用 `configs/policy/b.hardware.local.json`，其中串口与标定必须和 `arms.arm_02` 一致。确认相机编号及方向对应 B。部署需要匹配 B 标定的模型清单和 `b-pilot-limits.local.json`。旧 A 工位的模型、动作上限和数据保留原有摘要。采集组 A/B 是任务组名，与机械臂角色无关。
+
+放笔 D-box 任务使用 `scripts/deployment/pen_act.py` 和 `scripts/deployment/policy_deploy.py act ... --task pen`：
+
+- `pen_act.py prepare-dataset --dataset <导出目录>` 校验 D-box 元数据并只用 train 回合重写 `meta/stats.json`。
+- `pen_act.py limits --dataset <导出目录> --output <limits.json>` 按 train 帧的 `max |action - state|` 生成该任务的 pilot step limits。
+- `pen_act.py manifest --dataset <导出目录> --checkpoint <pretrained_model> --output <manifest.json>` 冻结带 SCS215 单位、B 侧标定摘要和 `max_chunk_steps=chunk_size` 的 ACT manifest。
+- `pen_act.py sample --dataset <导出目录> --output <sample.npz>` 从留出 evaluation 回合取中间帧，供 `policy_deploy.py act check/run --task pen` 离线预检与闭环评测使用。

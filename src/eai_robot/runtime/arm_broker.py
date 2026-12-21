@@ -111,6 +111,11 @@ def translate(action, args):
         return ("enable_control" if action == "enable" else action), {}
     if action in ("goto", "gripper") or (action == "home" and not args):
         return "robot_" + action, args
+    if action == "goto_preview":
+        return "robot_goto_preview", args
+    if action == "run_policy":
+        from eai_robot.policies.execution.broker_owner import validate_policy_payload
+        return "robot_policy", validate_policy_payload(args)
     if action == "jog" and set(args) == {"joint", "delta"}:
         if args["joint"] in JOINTS and type(args["delta"]) is int and abs(args["delta"]) == 5:
             return "jog", args
@@ -143,7 +148,8 @@ def report(state):
                 feedback_age_ms=None if feedback is None else round((time.monotonic()-feedback)*1000),
                 preview=cart.get("preview"), notice=cart.get("notice"),
                 current_hold_or_command_error_mm=cart.get("tracking_error_mm"),
-                last_endpoint=cart.get("last_endpoint"), joint_error_deg=cart.get("joint_error_deg"))
+                last_endpoint=cart.get("last_endpoint"), joint_error_deg=cart.get("joint_error_deg"),
+                last_gripper=state.get("last_gripper"))
 
 
 def endpoint_trim(calibration, nominal, sent, raw):
@@ -212,7 +218,7 @@ class Broker:
         write(self.directory/"server.json", dict(run=self.run, pid=os.getpid(), running=running,
               arm=self.arm, heartbeat=self.last_beat, lease_ttl=self.owner._ttl))
 
-    def answer(self, token, error=None, state=None, lease=None, code=None):
+    def answer(self, token, error=None, state=None, lease=None, code=None, policy=None):
         data = dict(ok=error is None, arm=self.arm, run=self.run, id=token)
         if lease:
             data["lease"] = asdict(lease)
@@ -223,6 +229,8 @@ class Broker:
             payload = report(state)
             payload["ownership"] = self.owner.status()
             data["state"] = payload
+        if policy is not None:
+            data["policy"] = policy
         write(self.directory/(token+".out"), data)
 
     def handle(self, token, message):
@@ -254,7 +262,7 @@ class Broker:
             if action == "state":
                 self.answer(token, state=self.service.snapshot(observer=True))
                 return
-            if action != "plan" or lease is not None:
+            if action not in ("plan", "goto_preview") or lease is not None:
                 self.owner.check(lease)
             if action in INTERRUPTS:
                 if self.active and self.active[1] == "stop":
@@ -272,7 +280,13 @@ class Broker:
                     self.owner.heartbeat(lease)
                 self.service.submit(command, payload, lease=lease)
             self.active_lease = lease
-            self.active = (token, action, time.monotonic())
+            if action == "run_policy":
+                timeout_s = max(35.0, float(payload.get("duration_s", 0)) + 20.0)
+            elif action in ("goto", "home"):
+                timeout_s = 60.0
+            else:
+                timeout_s = 35.0
+            self.active = (token, action, time.monotonic(), timeout_s)
         except (RuntimeError, KeyError, TypeError, ValueError, OverflowError) as exc:
             self.answer(token, f"{type(exc).__name__}: {exc}", code=classify_error(exc))
 
@@ -305,7 +319,7 @@ class Broker:
         for token, obj in sorted(inbox, key=lambda pair: {"stop":0,"pause":1}.get(str(pair[1].get("action")),2)):
             self.handle(token, obj)
         if self.active:
-            token, action, start = self.active
+            token, action, start, timeout_s = self.active
             state = self.service.snapshot(observer=True)
             if not state["busy"]:
                 error = state["error"]
@@ -315,21 +329,25 @@ class Broker:
                         j["torque"] for j in state["joints"]) or len(state["joints"]) != 6 else None
                     if error:
                         code = "stop_unconfirmed"
-                elif action == "plan":
+                elif action == "pause":
+                    if not state["faulted"]:
+                        error = None
+                elif action in ("plan", "goto_preview"):
                     preview = state["cartesian"]["preview"]
                     if not preview or not preview["reachable"]:
                         error = error or (preview or {}).get("message") or state["cartesian"]["notice"] or "unreachable"
                         code = code or "unreachable"
-                elif action in {"execute","step","jog","grip","joint","goto","home","gripper"} and state["motion_state"] not in ("reached", "settled"):
+                elif action in {"execute","step","jog","grip","joint","goto","home","gripper","run_policy"} and state["motion_state"] not in ("reached", "settled"):
                     error = error or state["cartesian"]["notice"] or "not reached"
                     code = code or "not_reached"
                 elif action == "enable" and not state["control_enabled"]:
                     error = error or "not enabled"
                     code = code or "not_enabled"
+                policy_result = getattr(self.service, "last_policy_result", None) if action == "run_policy" else None
                 self.active = None
                 self.barrier = time.monotonic()
-                self.answer(token, error, state, code=code)
-            elif now-start > 35:
+                self.answer(token, error, state, code=code, policy=policy_result)
+            elif now-start > timeout_s:
                 self.service.pause_event.set()
                 self.answer(token, "operation timeout; hold requested, verify state", code="timeout")
                 self.active = None

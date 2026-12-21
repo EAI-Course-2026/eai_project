@@ -20,7 +20,7 @@ class ColorPreset:
 COLOR_PRESETS: dict[str, ColorPreset] = {
     "blue": ColorPreset(
         "blue",
-        (((95, 70, 50), (135, 255, 255)),),
+        (((98, 155, 115), (118, 255, 255)),),
         ("blue", "蓝", "蓝色"),
     ),
     "red": ColorPreset(

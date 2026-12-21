@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tomllib
 
 import numpy as np
 
@@ -48,17 +49,123 @@ class PortLease:
             self.stream = None
 
 
+def _resolve_repo_path(raw, *, anchor):
+    candidate = Path(raw)
+    if candidate.is_absolute():
+        return str(candidate)
+    for base in (anchor, *anchor.parents):
+        resolved = base / candidate
+        if resolved.exists():
+            return str(resolved.resolve())
+    return str((anchor / candidate).resolve())
+
+
+def load_hardware_config(hardware_config):
+    """Load hardware config from dict, policy JSON, workstation.toml, or hardware.toml."""
+    if isinstance(hardware_config, dict):
+        return dict(hardware_config)
+    path = Path(hardware_config).resolve()
+    if path.suffix.lower() != ".toml":
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if "workstation" in data:
+            return load_hardware_config(_resolve_repo_path(data["workstation"], anchor=path.parent))
+        if "hardware_toml" in data:
+            return load_hardware_config(_resolve_repo_path(data["hardware_toml"], anchor=path.parent))
+        return data
+
+    parsed = tomllib.loads(path.read_text(encoding="utf-8"))
+    if "robot" in parsed and "hardware" in parsed:
+        hw_path = Path(_resolve_repo_path(parsed["hardware"], anchor=path.parent))
+        hw = tomllib.loads(hw_path.read_text(encoding="utf-8"))
+        arm_id = parsed["robot"]["arm"]
+        roles = list(parsed.get("cameras", {}))
+        cal_override = parsed.get("robot", {}).get("calibration", {}).get("joints")
+        anchor = hw_path.parent
+    elif "arms" in parsed and "teleop" in parsed:
+        hw = parsed
+        arm_id = parsed["teleop"]["follower"]
+        roles = list(parsed.get("teleop", {}).get("cameras", {}))
+        cal_override = None
+        anchor = path.parent
+    else:
+        raise ValueError(f"Unsupported TOML hardware config: {path}")
+
+    arm = hw.get("arms", {}).get(arm_id)
+    if not arm:
+        raise ValueError(f"Arm {arm_id!r} not found in hardware TOML")
+    cal_raw = cal_override or arm["calibration"]
+    teleop_cams = hw.get("teleop", {}).get("cameras", {})
+    cameras = {}
+    for role in roles:
+        spec = teleop_cams.get(role)
+        if not spec:
+            raise ValueError(f"Camera role {role!r} missing from [teleop.cameras] in hardware TOML")
+        entry = {
+            "width": int(spec["width"]),
+            "height": int(spec["height"]),
+            "fps": int(spec["fps"]),
+            "rotation": int(spec.get("rotation", 0)),
+        }
+        if "device" in spec:
+            entry["device"] = str(spec["device"])
+        elif "index_or_path" in spec:
+            entry["index_or_path"] = spec["index_or_path"]
+        else:
+            raise ValueError(f"Camera role {role!r} must define device or index_or_path")
+        cameras[role] = entry
+    return {
+        "arm": arm_id,
+        "port": arm["port"],
+        "baudrate": int(arm.get("baudrate", hw.get("serial", {}).get("baudrate", 1_000_000))),
+        "calibration": _resolve_repo_path(cal_raw, anchor=anchor),
+        "cameras": cameras,
+    }
+
+
+def resolve_camera_configs(camera_configs, *, device_lister=None):
+    """Resolve role-based camera specs (device name -> live index) for OpenCVCameraConfig."""
+    if not camera_configs:
+        return {}
+    needs_lookup = any("device" in spec for spec in camera_configs.values())
+    devices = None
+    if needs_lookup:
+        if device_lister is None:
+            from eai_robot.perception.capture.devices import is_internal, list_devices
+            devices = list_devices()
+        else:
+            from eai_robot.perception.capture.devices import is_internal
+            devices = device_lister()
+    resolved = {}
+    for role, raw in camera_configs.items():
+        spec = dict(raw)
+        if "device" in spec:
+            name = str(spec.pop("device"))
+            matches = [d for d in devices if d["name"] == name and not is_internal(d)]
+            if len(matches) != 1:
+                available = ", ".join(f"{d['index']}:{d['name']}" for d in devices) or "none"
+                raise RuntimeError(
+                    f"Camera role {role!r} requires unique external device {name!r}; "
+                    f"matched {len(matches)} (available: {available})"
+                )
+            spec["index_or_path"] = int(matches[0]["index"])
+        elif "index_or_path" not in spec:
+            raise ValueError(f"Camera role {role!r} must provide 'device' or 'index_or_path'")
+        resolved[role] = spec
+    indices = [str(c["index_or_path"]) for c in resolved.values()]
+    if len(set(indices)) != len(indices):
+        raise ValueError("Duplicate physical camera device")
+    return resolved
+
+
 class HardwareOwner:
     def __init__(self, manifest, hardware_config):
         self.manifest = manifest
-        if isinstance(hardware_config, dict):
-            self.config = dict(hardware_config)
-        else:
-            self.config = json.loads(Path(hardware_config).read_text())
+        self.config = load_hardware_config(hardware_config)
         self.robot = None
         self.thread_id = None
         self.lease = PortLease(self.config["port"])
         self._display_stop = None
+        self.resolved_cameras = {}
 
     def _thread(self):
         if self.thread_id != threading.get_ident():
@@ -78,9 +185,8 @@ class HardwareOwner:
         camera_configs = self.config.get("cameras", {})
         if set(camera_configs) != required:
             raise ValueError("Hardware config must supply each distinct required real camera")
-        devices = [str(c["index_or_path"]) for c in camera_configs.values()]
-        if len(set(devices)) != len(devices):
-            raise ValueError("Duplicate physical camera device")
+        resolved_cameras = resolve_camera_configs(camera_configs)
+        self.resolved_cameras = resolved_cameras
         self.lease.acquire()
         try:
             if os.name != "nt":
@@ -92,7 +198,7 @@ class HardwareOwner:
                     raise RuntimeError("Cannot inspect existing serial ownership")
             from lerobot.cameras.opencv import OpenCVCameraConfig
             from lerobot_robot_scs215 import SCS215SO101Follower, SCS215SO101FollowerConfig
-            cameras = {name: OpenCVCameraConfig(**camera) for name, camera in camera_configs.items()}
+            cameras = {name: OpenCVCameraConfig(**camera) for name, camera in resolved_cameras.items()}
             robot = SCS215SO101Follower(SCS215SO101FollowerConfig(port=self.config["port"], baudrate=self.config.get("baudrate", 1_000_000), calibration_path=calibration, cameras=cameras, enable_motion=False))
             self.robot = robot
             self.thread_id = threading.get_ident()
@@ -105,9 +211,9 @@ class HardwareOwner:
                     raise RuntimeError("OS does not provide exclusive terminal device ownership")
                 fcntl.ioctl(robot.bus.port_handler.ser.fileno(), termios.TIOCEXCL)
                 robot.bus.port_handler.ser.exclusive = True
-            if camera_configs:
+            if resolved_cameras:
                 from eai_robot.perception.capture.watch import watch_policy
-                self._display_stop = watch_policy(robot.cameras, camera_configs)
+                self._display_stop = watch_policy(robot.cameras, resolved_cameras)
             if motion:
                 robot.enable_motion()
         except BaseException:
@@ -239,7 +345,7 @@ def load_policy_pilot_caps(path, manifest):
     return caps
 
 
-def execute_policy_pilot(owner, runtime, manifest, task, duration_s, caps, journal, *, chunk_steps=1, prefetch_steps=0):
+def execute_policy_pilot(owner, runtime, manifest, task, duration_s, caps, journal, *, chunk_steps=1, prefetch_steps=0, armed=False):
     """Play a bounded prefix with optional single-worker ACT inference overlap."""
     interval = 1 / manifest.data["action_hz"]
     max_steps = manifest.data["max_chunk_steps"]
@@ -248,7 +354,7 @@ def execute_policy_pilot(owner, runtime, manifest, task, duration_s, caps, journ
     if not 0 <= prefetch_steps < chunk_steps or (prefetch_steps and manifest.data["policy_type"] != "act"):
         raise ValueError("ACT prefetch must be smaller than the playback chunk")
     stop_at = time.perf_counter() + duration_s
-    armed = False
+    issued = False
     chunk_index = 0
     executor = ThreadPoolExecutor(max_workers=1) if prefetch_steps else None
     pending = None
@@ -281,7 +387,14 @@ def execute_policy_pilot(owner, runtime, manifest, task, duration_s, caps, journ
                 if time.perf_counter() >= stop_at:
                     break
                 observation = owner.observe(task)
-                actions, inference_s = runtime.predict(observation)
+                if (
+                    manifest.data["policy_type"] == "act"
+                    and hasattr(runtime, "policy")
+                    and chunk_steps > runtime.policy.config.n_action_steps
+                ):
+                    actions, inference_s = runtime.predict(observation, action_steps=chunk_steps)
+                else:
+                    actions, inference_s = runtime.predict(observation)
             bounded = bounded_policy_chunk(actions, max_steps + offset)[offset:offset + chunk_steps]
             if len(bounded) < chunk_steps:
                 raise ValueError(f"Requested {chunk_steps} playback steps, received {len(bounded)}")
@@ -290,6 +403,7 @@ def execute_policy_pilot(owner, runtime, manifest, task, duration_s, caps, journ
             if not armed:
                 owner.enable_motion()
                 armed = True
+            issued = True
             for chunk_step, action in enumerate(bounded):
                 started = time.perf_counter()
                 if started >= stop_at:
@@ -311,5 +425,5 @@ def execute_policy_pilot(owner, runtime, manifest, task, duration_s, caps, journ
     finally:
         if executor is not None:
             executor.shutdown(wait=False, cancel_futures=True)
-    if not armed:
+    if not issued:
         raise TimeoutError("Pilot ended before the first action could be issued")

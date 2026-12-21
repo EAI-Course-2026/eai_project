@@ -5,6 +5,7 @@ read snapshots; stop is an event observed by the worker between servo reads.
 """
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import asdict
 from datetime import datetime
 import json
@@ -28,11 +29,23 @@ from eai_robot.geometry.joint_mapping import load_sidecar
 from eai_robot.runtime.execution.demo import run_stage
 from eai_robot.runtime.execution.demo import teach_home
 
-from eai_robot.control.planning.cartesian import DeskCartesian, PERIOD, LEASE_SECONDS, vector, speed
+from eai_robot.control.planning.cartesian import DeskCartesian, OffsetFK, PERIOD, LEASE_SECONDS, vector, speed
 from eai_robot.control.reset.pair_ready import ReadyPrecisionError, ResetDeadline, ResetIncomplete
 
 BAUDRATES = (1_000_000, 500_000, 250_000, 128_000, 115_200, 57_600, 38_400, 19_200)
 MARGIN = 20
+GRIPPER_TOLERANCE = 4
+GRIPPER_SETTLE_TOLERANCE = 12
+GRIPPER_HOLD_OVERDRIVE = 6
+GRIPPER_STABLE_SAMPLES = 6
+GRIPPER_STABLE_SPAN = 1
+TRACKING_MAX_DEG = 16.0
+TRACKING_MAX_COUNTS = 35
+TRACKING_CONFIRM_FRAMES = 2
+SETTLE_MAX_COUNTS = 15
+SETTLE_MAX_MM = 10.0
+GRASP_XY_TOLERANCE_MM = 3.0
+GRASP_PAN_TRIM_ATTEMPTS = 3
 
 
 class MotionCancelled(Exception):
@@ -69,9 +82,10 @@ class InterruptibleBackend:
 class ArmDeskService:
     def __init__(self, calibration_path, home_path=DEFAULT_HOME, backend_factory=None,
                  idle_poll_seconds=1.5, watchdog_seconds=8.0, endpoint_trim=None,
-                 workstation=None):
+                 workstation=None, enforce_table_collision=False):
         self.endpoint_trim = endpoint_trim
         self.workstation = workstation
+        self.enforce_table_collision = enforce_table_collision
         if calibration_path is None and workstation is not None and workstation.robot is not None:
             calibration_path = workstation.robot.joints_calibration
         if calibration_path is None:
@@ -90,8 +104,10 @@ class ArmDeskService:
         self.idle_poll_seconds = idle_poll_seconds
         self.ownership = self._lease = None
         self._operator_release = self._serial_fenced = False
-        self._supply_pauses = 0
-        self.trace = self.table = self.tip = self.attitude = None
+        self._hard_supply_pauses = 0
+        self._lag_streak = 0
+        self.trace = self.table = self.tip = self.grasp_center = self.attitude = None
+        self.grasp_approach = None
         self.watchdog_seconds = watchdog_seconds
         self.lock = Lock()
         self.queue = Queue()
@@ -100,6 +116,7 @@ class ArmDeskService:
         self.stream = None
         self.cancelled_owners = {}
         self.preview = None
+        self.last_policy_result = None
         self.cartesian = DeskCartesian(
             self.calibration, MARGIN, **load_sidecar(self.calibration_path)
         )
@@ -221,40 +238,43 @@ class ArmDeskService:
     def _healthy_supply(self, label):
         started = time.monotonic()
         bad = good = 0
-        hard = paused = False
+        hard_streak = hard_seen = paused = False
         while True:
             snap = self._supply()
             if self.trace:
                 self.trace(self._lease, label, snap)
-            if any(abs(v["load"]) > power.LOAD_TRIP or not power.VOLTAGE_LOW_TRIP <= v["voltage"]
-                   <= power.VOLTAGE_HIGH_TRIP for v in snap.values()):
-                if not paused:
-                    self._supply_pauses += 1
-                    if self._supply_pauses > power.SUPPLY_PAUSE_EVENTS:
-                        raise power.ResetPowerFault("supply pause limit exceeded")
+            hard_sample = any(abs(v["load"]) > power.LOAD_TRIP or v["voltage"] > power.VOLTAGE_HIGH_TRIP
+                              for v in snap.values())
+            undervoltage = any(v["voltage"] < power.VOLTAGE_LOW_TRIP for v in snap.values())
+            if hard_sample or undervoltage:
+                if hard_sample and not hard_seen:
+                    hard_seen = True
+                    self._hard_supply_pauses += 1
+                    if self._hard_supply_pauses > power.SUPPLY_PAUSE_EVENTS:
+                        raise power.ResetPowerFault(f"overload/overvoltage pause limit exceeded: {snap}")
                 paused = True
                 bad += 1
                 good = 0
-                hard |= any(abs(v["load"]) > power.LOAD_TRIP or v["voltage"] > power.VOLTAGE_HIGH_TRIP
-                            for v in snap.values())
+                hard_streak |= hard_sample
                 if bad >= power.SUPPLY_CONFIRM_SAMPLES:
-                    raise (power.ResetPowerFault if hard else power.ResetSupplyError)(str(snap))
+                    raise (power.ResetPowerFault if hard_streak else power.ResetSupplyError)(str(snap))
             elif not paused:
                 return
             else:
                 bad = 0
-                hard = False
+                hard_streak = False
                 recovered = all(abs(v["load"]) <= power.LOAD_CLEAR and v["voltage"] >= power.VOLTAGE_LOW_CLEAR
                                 for v in snap.values())
                 good = good + 1 if recovered else 0
                 if good >= power.SUPPLY_RECOVER_SAMPLES:
                     return
             if time.monotonic() - started > power.SUPPLY_RECOVERY_WINDOW:
-                raise power.ResetPowerFault(str(snap))
+                fault = power.ResetPowerFault if hard_seen else power.ResetSupplyError
+                raise fault(f"supply paused without stable recovery: {snap}")
             time.sleep(power.SUPPLY_PAUSE_BACKOFF)
 
     def check_table(self, q):
-        if self.table is None:
+        if not self.enforce_table_collision or self.table is None:
             return
         t = self.table @ self.cartesian.fk.forward_kinematics(q)
         if self.tip is None:
@@ -306,11 +326,11 @@ class ArmDeskService:
         self.queue.put(("operator_release", {}, None))
 
     def submit(self, action, payload=None, *, lease=None):
-        if self.ownership and action not in ("connect", "cartesian_preview"):
+        if self.ownership and action not in ("connect", "cartesian_preview", "robot_goto_preview"):
             self.ownership.check(lease)
 
         payload = {} if payload is None else payload
-        if action not in {'robot_goto', 'robot_home', 'robot_gripper', 'connect', 'disconnect', 'enable_control', 'jog', 'home', 'move', 'demo', 'stop',
+        if action not in {'robot_goto', 'robot_goto_preview', 'robot_home', 'robot_gripper', 'robot_policy', 'connect', 'disconnect', 'enable_control', 'jog', 'home', 'move', 'demo', 'stop',
                           'capture', 'save_calibration', 'teach_home', 'pause', 'cartesian_preview',
                           'cartesian_execute', 'cartesian_step', 'cartesian_start', 'cartesian_intent'}:
             raise ValueError('未知操作')
@@ -342,6 +362,8 @@ class ArmDeskService:
                 owner = payload.get('owner') or (self.stream or {}).get('owner')
                 if isinstance(owner, str) and 1 <= len(owner) <= 80:
                     self.cancelled_owners[owner] = time.monotonic() + 30
+                if not self.state['faulted']:
+                    self.state['error'] = None
                 self.pause_event.set()
                 self.stream = None
                 if self.state['busy']:
@@ -409,7 +431,7 @@ class ArmDeskService:
                 raise RuntimeError('请先连接机械臂')
             if action in ('home', 'demo') and self.home is None:
                 raise RuntimeError('当前校准尚无匹配起点，请先示教')
-            if (action.startswith("robot_") or action in ('move', 'jog', 'cartesian_start', 'cartesian_step',
+            if ((action.startswith("robot_") and action != "robot_goto_preview") or action in ('move', 'jog', 'cartesian_start', 'cartesian_step',
                                                          'cartesian_execute')) and not self.state['control_enabled']:
                 raise RuntimeError('请先从当前姿态启用控制；停止后需重新启用')
             if action == 'jog':
@@ -441,8 +463,10 @@ class ArmDeskService:
             self.state['busy'] = True
             self.state['error'] = None
             self.state['status'] = '正在执行…'
-            if action in ('robot_goto', 'robot_home', 'robot_gripper', 'move', 'jog', 'home', 'demo', 'cartesian_start', 'cartesian_step', 'cartesian_execute'):
+            if action in ('robot_goto', 'robot_home', 'robot_gripper', 'robot_policy', 'move', 'jog', 'home', 'demo', 'cartesian_start', 'cartesian_step', 'cartesian_execute'):
                 self.state['motion_state'] = 'moving'
+            if action == 'robot_gripper':
+                self.state['last_gripper'] = None
         self.queue.put((action, payload, lease))
 
     def _loop(self):
@@ -455,7 +479,7 @@ class ArmDeskService:
             if action == "shutdown":
                 self.queue.task_done()
                 return
-            self._supply_pauses = 0
+            self._hard_supply_pauses = 0
             self._operator_release = action == "operator_release"
             if self._operator_release:
                 action = "stop"
@@ -472,7 +496,7 @@ class ArmDeskService:
                     self._hold("已确认保持")
                     payload[1].set()
                     continue
-                if self.ownership and not self._operator_release and action not in ("connect", "cartesian_preview"):
+                if self.ownership and not self._operator_release and action not in ("connect", "cartesian_preview", "robot_goto_preview"):
                     self.ownership.check(self._lease)
                 if action == 'stop':
                     self._stop()
@@ -554,6 +578,34 @@ class ArmDeskService:
             self._event('已断开串口，扭矩关闭')
         elif action == 'pause':
             self._hold('已暂停运动；保持扭矩')
+        elif action == 'robot_policy':
+            from eai_robot.policies.execution.broker_owner import run_broker_policy
+            self.last_policy_result = None
+            self._refresh()
+            run_broker_policy(self, payload)
+        elif action == "robot_goto_preview":
+            from . import primitives
+            self._refresh()
+            start = self.arm.positions()
+            self.arm._check_pose(start)
+            try:
+                plan, velocity, _ik, attitude = primitives.plan_goto(self, payload, start)
+            except (ValueError, OSError, KeyError, TypeError, OverflowError) as exc:
+                self.preview = None
+                self._cart_set(preview=None, notice=str(exc))
+                self._event(f'预览未通过：{exc}；未启动运动')
+                return
+            summary = self.cartesian.summary(plan, start, velocity)
+            summary["attitude"] = {
+                "pitch": attitude.pitch,
+                "rotation": attitude.rotation,
+                "yaw": attitude.yaw,
+            }
+            summary["path"] = payload.get("path", "line")
+            summary["tcp"] = payload.get("tcp", "grasp_center")
+            self.preview = None
+            self._cart_set(preview=summary, notice=summary["message"])
+            self._event(summary["message"])
         elif action.startswith("robot_"):
             from . import primitives
             self._refresh()
@@ -565,17 +617,37 @@ class ArmDeskService:
                 elif action == "robot_home":
                     anchor = primitives.ready_anchor(self)
                 else:
-                    goals, raw = primitives.gripper(self, payload)
+                    goals, raw, curve = primitives.gripper(self, payload, start[6])
             except (ValueError, OSError, KeyError, TypeError, OverflowError) as exc:
                 self._set(error=str(exc))
                 raise MotionPaused(str(exc)) from exc
             if action == "robot_goto":
+                target = plan.requested_target * 1000
+                cal_g = self.calibration["gripper"]
+                grasp_approach = (
+                    self.grasp_center is not None and payload.get("tcp", "grasp_center") == "grasp_center"
+                    and 5 <= target[2] <= 15 and cal_g.ratio(start[6]) >= .12
+                )
+                if grasp_approach:
+                    self.grasp_approach = (target[:2], False)
                 start[6] = self.arm.backend.last_goals[6]
-                self._execute_cartesian(plan, start, velocity, ik=ik)
+                self._execute_cartesian(plan, start, velocity, ik=ik, grasp_approach=grasp_approach)
+                self.grasp_approach = (target[:2], True) if grasp_approach else None
                 self.attitude = (self._lease, attitude)
             elif action == "robot_home":
                 primitives.home(self, anchor)
+                self.grasp_approach = None
             else:
+                cal_g = self.calibration["gripper"]
+                closing = cal_g.ratio(raw) < cal_g.ratio(start[6])
+                if closing and self.grasp_approach is not None:
+                    xy, approach_complete = self.grasp_approach
+                    measured_xy = self._tcp_pose(start)["xyz_mm"][:2]
+                    error_xy = float(np.linalg.norm(xy - measured_xy))
+                    if not approach_complete or error_xy > GRASP_XY_TOLERANCE_MM:
+                        raise MotionPaused(
+                            f"抓取对齐未确认：XY 残差 {error_xy:.1f} mm（限 {GRASP_XY_TOLERANCE_MM:g} mm）；保持张爪"
+                        )
                 while goals[6] != raw:
                     self._motion_guard()
                     self.arm._check_pose(self.arm.positions())
@@ -584,9 +656,26 @@ class ArmDeskService:
                     self.arm._verify_goals(goals)
                     self._set(targets=dict(goals))
                     self.pause_event.wait(PERIOD)
-                self._wait_jog(6, raw)
-                self._refresh()
-                self._set(motion_state="reached")
+                outcome, measured = self._wait_gripper(start[6], raw)
+                # When closing settles against a rigid object, relax Goal_Position
+                # to a bounded pinch overdrive so ID 6 does not draw heavy stall
+                # current on the 5V bus during subsequent cantilever lifts.
+                if outcome == "settled" and closing and abs(raw - measured) > GRIPPER_HOLD_OVERDRIVE:
+                    direction = 1 if raw > start[6] else -1
+                    low_g, high_g = cal_g.bounds(self.cartesian.margin)
+                    relaxed = max(low_g, min(high_g, measured + direction * GRIPPER_HOLD_OVERDRIVE))
+                    if relaxed != goals[6]:
+                        goals[6] = relaxed
+                        self._motion_guard()
+                        self.arm.backend.sync_positions(dict(goals))
+                        self.arm._verify_goals(goals)
+                        self._set(targets=dict(goals))
+                self._set(motion_state=outcome, last_gripper=dict(
+                    outcome=outcome, target_raw=raw, goal_raw=goals[6], raw=measured,
+                    ratio=cal_g.ratio(measured),
+                    opening_mm=primitives.measured_opening(measured, curve)))
+                if closing:
+                    self.grasp_approach = None
         elif action == 'cartesian_preview':
             self._refresh()
             start = self.arm.positions()
@@ -615,18 +704,23 @@ class ArmDeskService:
                 raise MotionPaused('整条路径不可达，未启动运动')
             self.preview = None
             self._cart_set(preview=None)
+            if self.arm.backend.last_goals and 6 in self.arm.backend.last_goals:
+                start[6] = self.arm.backend.last_goals[6]
             self._execute_cartesian(preview['plan'], start, preview['speed'])
         elif action == 'cartesian_step':
             self._refresh()
             start = self.arm.positions()
-            target = np.array(self.cartesian.pose(start)['xyz_mm']) + np.array(payload['direction']) * payload['distance']
+            if self.arm.backend.last_goals and 6 in self.arm.backend.last_goals:
+                start[6] = self.arm.backend.last_goals[6]
+            step_fk = None if self.grasp_center is None else OffsetFK(self.cartesian.fk, self.grasp_center)
+            target = np.array(self._tcp_pose(start)['xyz_mm']) + np.array(payload['direction']) * payload['distance']
             try:
-                plan = self.cartesian.plan(start, target, payload['speed'], self._motion_guard)
+                plan = self.cartesian.plan(start, target, payload['speed'], self._motion_guard, fk=step_fk)
             except ValueError as exc:
                 raise MotionPaused(str(exc)) from exc
             if not plan.reached_target:
                 raise MotionPaused('此方向路径不可达；请反向移动或调整关节姿态')
-            self._execute_cartesian(plan, start, payload['speed'])
+            self._execute_cartesian(plan, start, payload['speed'], step_fk=step_fk)
         elif action == 'cartesian_start':
             self._continuous_cartesian()
         elif action == 'home':
@@ -639,7 +733,7 @@ class ArmDeskService:
             self._set(control_enabled=True, torque_on=True,
                       targets={sid:self.backend.read(sid, 'Goal_Position') for sid in range(1, 7)},
                       motion_state='holding')
-            self._cart_set(command_mm=self.cartesian.pose(self.state['targets'])['xyz_mm'],
+            self._cart_set(command_mm=self._tcp_pose(self.state['targets'])['xyz_mm'],
                            tracking_error_mm=0., joint_error_deg=0., notice='已接管：按住方向按钮，或开启键盘控制；只控制 XYZ')
             self._event('已从当前姿态接管；普通控制无需归位')
         elif action in ('move', 'jog'):
@@ -709,6 +803,15 @@ class ArmDeskService:
         else:
             raise ValueError('未知操作')
 
+    def _tcp_pose(self, raw):
+        pose = self.cartesian.pose(raw)
+        offset = getattr(self, "grasp_center", None)
+        if offset is None:
+            return pose
+        rot = np.asarray(pose["rotation"], dtype=float)
+        xyz = np.asarray(pose["xyz_mm"], dtype=float) + rot @ np.asarray(offset, dtype=float)
+        return {"xyz_mm": xyz.tolist(), "rotation": pose["rotation"], "tcp": "grasp_center"}
+
     def _motion_refresh(self):
         self._motion_guard()
         self._refresh()
@@ -732,7 +835,7 @@ class ArmDeskService:
             raise RuntimeError("缺少六轴目标记录，无法确认保持")
         self.arm._verify_goals(goals)
         self._set(targets=goals, motion_state='paused', homed=False)
-        self._cart_set(command_mm=self.cartesian.pose(goals)['xyz_mm'], requested_mm=None,
+        self._cart_set(command_mm=self._tcp_pose(goals)['xyz_mm'], requested_mm=None,
                        preview=None, stream_active=False, notice=message)
         self.pause_event.clear()
         self._refresh()
@@ -748,23 +851,30 @@ class ArmDeskService:
             if self.backend.read(sid, 'Torque_Enable') != 1 or self.backend.read(sid, 'Status'):
                 raise RuntimeError(f'ID {sid} 扭矩丢失或状态报警')
         error = float(np.max(np.abs(q - command_q)))
-        self._cart_set(actual=self.cartesian.pose(raw), feedback_at=time.monotonic(), joint_error_deg=error)
+        self._cart_set(actual=self._tcp_pose(raw), feedback_at=time.monotonic(), joint_error_deg=error)
         goal_counts = {self.calibration[n].id: self.calibration[n].position(
             (self.cartesian.mapper.urdf_degrees_to_normalized(n, float(a), clip=False) + 100) / 200)
             for n, a in zip(JOINTS[:5], command_q, strict=True)}
         lag = max(abs(raw[s] - goal_counts[s]) for s in goal_counts)
-        if error > 12 or lag > 25:
-            raise MotionPaused('关节跟随误差超过 12° 或 25 刻度；已暂停，目标不再累积')
+        if error > TRACKING_MAX_DEG or lag > TRACKING_MAX_COUNTS:
+            self._lag_streak += 1
+            if self._lag_streak >= TRACKING_CONFIRM_FRAMES:
+                raise MotionPaused(
+                    f'关节跟随误差连续超限（>{TRACKING_MAX_DEG:g}° 或 >{TRACKING_MAX_COUNTS} 刻度）；已暂停，目标不再累积'
+                )
+        else:
+            self._lag_streak = 0
         return raw
 
-    def _send_cartesian(self, q, previous, lease=False):
+    def _send_cartesian(self, q, previous, lease=False, *, fk=None):
         self._motion_guard()
         if lease:
             self._stream_intent()
         goals = self.cartesian.raw_targets(q, previous)
         self.arm.backend.sync_positions(goals)
         self.arm._verify_goals(goals)
-        command = (self.cartesian.fk.forward_kinematics(q)[:3, 3] * 1000).tolist()
+        fk = self.cartesian.fk if fk is None else fk
+        command = (fk.forward_kinematics(q)[:3, 3] * 1000).tolist()
         self._set(targets=goals, homed=False, motion_state='moving')
         actual = self.state['cartesian']['actual']
         self._cart_set(command_mm=command, tracking_error_mm=float(np.linalg.norm(np.array(actual['xyz_mm']) - command)))
@@ -779,6 +889,7 @@ class ArmDeskService:
             return dict(intent)
 
     def _continuous_cartesian(self):
+        self._lag_streak = 0
         self._stream_intent()
         self._refresh()
         raw = self.arm.positions()
@@ -787,6 +898,8 @@ class ArmDeskService:
         planner = self.cartesian.planner(raw, 30)
         velocity = np.zeros(3)
         previous = dict(raw)
+        if self.arm.backend.last_goals and 6 in self.arm.backend.last_goals:
+            previous[6] = self.arm.backend.last_goals[6]
         self._cart_set(stream_active=True, requested_mm=None, notice='按住移动，松开暂停；只控制 XYZ')
         self._event('末端连续控制已开始')
         last_telemetry = time.monotonic()
@@ -817,10 +930,13 @@ class ArmDeskService:
                 last_telemetry = time.monotonic()
             self.pause_event.wait(max(0, PERIOD - (time.monotonic() - tick)))
 
-    def _execute_cartesian(self, plan, start, velocity, *, ik=None):
+    def _execute_cartesian(self, plan, start, velocity, *, ik=None, step_fk=None, grasp_approach=False):
+        self._lag_streak = 0
         self._motion_guard()
         q = self.cartesian.angles(start)
         previous = dict(start)
+        if self.arm.backend.last_goals and 6 in self.arm.backend.last_goals:
+            previous[6] = self.arm.backend.last_goals[6]
         self._cart_set(requested_mm=(plan.requested_target * 1000).tolist(),
                        notice='执行五轴位姿轨迹' if ik else '正在执行直线；末端朝向可能变化')
         self._event('完整路径预检通过，正在执行末端轨迹')
@@ -830,7 +946,7 @@ class ArmDeskService:
             if time.monotonic() - tick > LEASE_SECONDS:
                 raise MotionPaused('反馈耗时过长；已暂停运动')
             try:
-                previous = self._send_cartesian(waypoint.joint_degrees, previous)
+                previous = self._send_cartesian(waypoint.joint_degrees, previous, fk=step_fk)
             except ValueError as exc:
                 raise MotionPaused(str(exc)) from exc
             q = waypoint.joint_degrees
@@ -840,12 +956,16 @@ class ArmDeskService:
         last_trim = time.monotonic()
         sent, stable, trims = previous, 0, 0
         recent_raw = []
-        trims_exhausted = False
+        # Keep the multi-joint trim for Cartesian moves only. A low grasp
+        # approach may separately trim shoulder pan without changing the wrist pose.
+        use_trim = bool(self.endpoint_trim) and ik is None
+        trims_exhausted = not use_trim
         outcome = "reached"
+        endpoint_fk = self.cartesian.fk if step_fk is None else step_fk
         while True:
             raw = self._cart_feedback(q)
             actual_mm = (ik.pose(self.cartesian.angles(raw))[:3] if ik else
-                         np.array(self.cartesian.pose(raw)['xyz_mm']))
+                         endpoint_fk.forward_kinematics(self.cartesian.angles(raw))[:3, 3] * 1000)
             error_mm = float(np.linalg.norm(actual_mm - plan.requested_target * 1000))
             max_joint_err = max(abs(raw[s] - previous[s]) for s in range(1, 6))
             recent_raw.append([raw[s] for s in range(1, 6)])
@@ -853,27 +973,48 @@ class ArmDeskService:
                 recent_raw.pop(0)
             settled = (len(recent_raw) >= 4
                        and max(max(col) - min(col) for col in zip(*recent_raw)) <= 1)
-            coarse_ok = max_joint_err <= 15 and error_mm <= 10.0
+            coarse_ok = max_joint_err <= SETTLE_MAX_COUNTS and error_mm <= SETTLE_MAX_MM
             self._cart_set(tracking_error_mm=error_mm)
-            if self.endpoint_trim:
+            if self.endpoint_trim or ik is not None:
                 self._cart_set(last_endpoint=dict(
                     target_mm=(plan.requested_target * 1000).tolist(), measured_mm=actual_mm.tolist(),
                     error_mm=error_mm, max_joint_err_counts=max_joint_err,
-                    nominal_counts=previous, sent_counts=sent, trims=trims, outcome=outcome))
+                    nominal_counts=previous, sent_counts=sent, trims=trims, outcome="not_reached"))
             arrived = max_joint_err <= 4 and error_mm <= 3
             stable = stable + 1 if arrived else 0
-            if arrived and (not self.endpoint_trim or stable >= 3):
+            if arrived and (not use_trim or stable >= 3):
                 outcome = "reached"
                 break
-            if self.endpoint_trim and trims_exhausted and settled and coarse_ok:
+            if (self.endpoint_trim or ik is not None) and trims_exhausted and settled and coarse_ok:
+                if (grasp_approach and self.endpoint_trim and trims < GRASP_PAN_TRIM_ATTEMPTS
+                        and time.monotonic() < deadline):
+                    target_xy = plan.requested_target[:2] * 1000
+                    xy_error = np.linalg.norm(actual_mm[:2] - target_xy)
+                    pan_goal = self.endpoint_trim(self.calibration, previous, sent, raw)[1]
+                    delta = pan_goal - sent[1]
+                    if xy_error > GRASP_XY_TOLERANCE_MM and delta:
+                        predicted = dict(raw)
+                        pan = self.calibration["shoulder_pan"]
+                        predicted[1] = min(pan.range_max, max(pan.range_min, raw[1] + delta))
+                        corrected_xy = ik.pose(self.cartesian.angles(predicted))[:2]
+                        if np.linalg.norm(corrected_xy - target_xy) < xy_error:
+                            self._motion_guard()
+                            sent = {**sent, 1: pan_goal}
+                            self.arm.backend.sync_positions(sent)
+                            self.arm._verify_goals(sent)
+                            self._set(targets=sent)
+                            trims += 1
+                            recent_raw.clear()
+                            self.pause_event.wait(PERIOD)
+                            continue
                 outcome = "settled"
                 break
             if time.monotonic() >= deadline:
-                if self.endpoint_trim and settled and coarse_ok:
+                if (self.endpoint_trim or ik is not None) and settled and coarse_ok:
                     outcome = "settled"
                     break
                 raise MotionPaused('末端未在时限内到位；已暂停并保持，目标不再累积')
-            if self.endpoint_trim and not arrived and trims < 8 and time.monotonic() - last_trim >= .35:
+            if use_trim and not arrived and trims < 8 and time.monotonic() - last_trim >= .35:
                 corrected = self.endpoint_trim(self.calibration, previous, sent, raw)
                 if corrected != sent:
                     self._motion_guard()
@@ -889,7 +1030,7 @@ class ArmDeskService:
                 last_trim = time.monotonic()
             self.pause_event.wait(PERIOD)
         self._refresh()
-        if self.endpoint_trim:
+        if self.endpoint_trim or ik is not None:
             self._cart_set(command_mm=(plan.requested_target * 1000).tolist(),
                            tracking_error_mm=error_mm, endpoint_trims=trims,
                            last_endpoint=dict(
@@ -902,6 +1043,37 @@ class ArmDeskService:
         notice = '末端已到位；扭矩保持' if outcome == 'reached' else f'末端已停稳（残差 {error_mm:.1f} mm）；扭矩保持'
         self._cart_set(notice=notice)
         self._event(notice)
+
+    def _wait_gripper(self, start, target):
+        cal = self.calibration["gripper"]
+        closing = cal.ratio(target) < cal.ratio(start)
+        direction = 1 if target > start else -1
+        recent = deque(maxlen=GRIPPER_STABLE_SAMPLES)
+        deadline = time.monotonic() + self.arm.timeout
+        while True:
+            self._motion_refresh()
+            self._motion_guard()
+            with self.lock:
+                measured = self.state["positions"][6]
+            recent.append(measured)
+            if len(recent) == recent.maxlen and max(recent) - min(recent) <= GRIPPER_STABLE_SPAN:
+                if all(abs(raw - target) <= GRIPPER_TOLERANCE for raw in recent):
+                    return "reached", measured
+                # A closing jaw can stop against an object after moving toward
+                # the goal. Require progress beyond encoder jitter and no overshoot.
+                if closing and all(direction * (raw - start) > GRIPPER_STABLE_SPAN
+                                   and direction * (target - raw) > 0 for raw in recent):
+                    return "settled", measured
+                # An opening jaw on SCS215 can also stop slightly short in static friction
+                # after making clear progress; accept as settled within GRIPPER_SETTLE_TOLERANCE.
+                if (not closing
+                        and all(direction * (raw - start) > GRIPPER_STABLE_SPAN
+                                and abs(raw - target) <= GRIPPER_SETTLE_TOLERANCE
+                                for raw in recent)):
+                    return "settled", measured
+            if time.monotonic() >= deadline:
+                raise MotionPaused(f"夹爪未在时限内到位或停稳：目标 {target}，反馈 {measured}；保持最后目标")
+            self.pause_event.wait(self.arm.interval)
 
     def _wait_jog(self, sid, target):
         # A 5-count jog needs tighter arrival confirmation for the moved axis;
@@ -981,11 +1153,11 @@ class ArmDeskService:
         self._set(positions=positions, joints=joints,
                   torque_on=any(j['torque'] for j in joints))
         try:
-            actual = self.cartesian.pose(positions)
+            actual = self._tcp_pose(positions)
             self._cart_set(actual=actual, feedback_at=time.monotonic())
             targets = self.state['targets']
             if targets and self.state['control_enabled']:
-                command = self.cartesian.pose(targets)['xyz_mm']
+                command = self._tcp_pose(targets)['xyz_mm']
                 self._cart_set(command_mm=command,
                     tracking_error_mm=float(np.linalg.norm(np.array(actual['xyz_mm']) - command)),
                     joint_error_deg=float(np.max(np.abs(self.cartesian.angles(positions) - self.cartesian.angles(targets)))))
@@ -998,6 +1170,7 @@ class ArmDeskService:
             raise RuntimeError('控制中发现部分关节扭矩关闭，请重新接管')
 
     def _stop(self):
+        self.grasp_approach = None
         with self.lock:
             self.stream = None
             self.preview = None

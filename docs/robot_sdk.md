@@ -29,7 +29,7 @@ with Robot.connect() as robo:
 
 示例假设选中的像素位于切割垫上的 20 mm 高平面。普通像素省略高度得到垫面投影。当前还没有自动推断物体高度。可单独传入光轴深度 `depth_mm`。传 observation 时使用显示帧坐标，并核对分辨率和旋转。不传时使用相机原图坐标。仅在对应标定和安装版本匹配时使用。
 
-基座配准缺失时，默认转换报错。`base_B <- mat` 声明局部 `valid_region_m` 时，`to_world()` 默认拒绝超出已验证 4×4 cm 区域的像素，不外推；可显式选 `frame="mat"` 获取全垫面坐标（不能直接用作基座运动目标）。腕视相机当前为 `provisional` 手眼，默认只用于观察，调用 `to_world()` 到 `base_B` 会拒绝。工作台在首次转换或 `Robot.from_config()` 时加载并校验摘要，切换标定后重新创建客户端。
+`to_world()` 默认返回全垫面投影。`Point.in_valid_region` 标记是否落在已实测的局部 4 × 4 cm 区域。局部区域之外的结果由同一模型外推。`allow_outside_valid_region=False` 可用于要求局部精度的检查。基座配准缺失时使用 `frame="mat"` 获取垫面坐标。腕视手眼标定为 `provisional`，目前只用于观察。切换标定后重新创建客户端。
 
 ## 控制会话
 
@@ -50,13 +50,16 @@ CLI 默认面向 Agent 输出单行 JSON（失败时含机器可读错误码 `co
 
 撤销与最终串口写操作互斥。设备线程保存原始租约，核读六轴原目标、扭矩、状态、位置和肩肘供电后才允许移交。未启用时核对扭矩关闭。保持期间不把实测位置写成目标。负载与供电事件、待发命令记录在 Broker 目录的 motion.jsonl 中。该记录不能证明设备已执行命令。
 
+Broker 发包前单帧欠压会暂停推进，连续三帧回到恢复区后继续。已恢复的单纯欠压不累计锁定次数。持续欠压或纯欠压暂停未能稳定恢复时，返回 `ResetSupplyError`，保持最后目标和租约。过载、过压和其它硬故障沿用原有保护。固定 Ready 的回位供电规则见[回位规则](policy/pnp_ready.md)。
+
 ## B 臂运动
 
-- `robot.goto(x, y, z, pitch=90, roll=0)` 使用基座毫米坐标和角度制。默认 TCP 为标定固定指尖，显式 `tcp="gripper_frame_link"` 可选 URDF 工具框架。默认整条直线预检，显式 `path="joint"` 改用关节插值。speed 单位 mm/s，取值 2–30。
-- pitch 为 90° 时工具向下。roll 绕工具正 Z 轴，符号与 URDF wrist_roll 相反。垂直抓取可用 grasp_yaw 替代 roll，固定指向活动指在 table 平面内由 +X 向 +Y 为正。当前工作台方向为暂定值，操作者视图的左右映射待实测。省略姿态时继承该租约上一次成功 goto 的目标，新租约从反馈初始化。
+- `robot.goto(x, y, z, pitch=90, roll=0)` 使用基座毫米和角度。Python SDK 默认使用标定固定指尖，CLI 的 `./robot goto` 默认使用 `grasp_center`。可显式选择 `tcp="fixed_finger_tip"`、`"grasp_center"` 或 `"gripper_frame_link"`。有抓取中心标定时，状态和 `step` 使用该中心。speed 单位 mm/s，取值 2–30。
+- pitch 为 90° 时工具向下。roll 绕工具正 Z 轴，符号与 URDF wrist_roll 相反。垂直抓取可用 grasp_yaw 替代 roll，其方向从 table 平面 +X 朝 +Y 为正。省略 pitch 和 grasp_yaw 时会预检多个俯角。默认优先预检直线，自动俯角在直线候选用尽后也会尝试关节插值。显式指定 pitch 和 `path="line"` 可要求直线。抓取中心、自动俯角和关节插值回退仅完成离线回归。
 - `robot.gripper("open")`、`robot.gripper("close")` 或 `ratio=0.5` 使用留出端点余量后的行程。毫米模式 `opening_mm=20` 从标定文件旁的同名 .gap.json 读取分方向查表数据。本机张开 12–40 mm，合拢 16–32 mm，超出对应范围拒绝外推。
+- 夹爪终段要求连续 6 帧峰峰值 ≤1 刻度。各帧距目标 ≤4 刻度时返回 `reached`。有效合爪在目标前停稳，或有效开爪在距目标 12 刻度内停稳，返回 `settled`。合爪提前停稳时收回多余下压量，回执同时记录保持目标。两者均返回 `last_gripper`，包含目标和实测刻度、实测行程比例，以及在方向标定范围内插值得到的毫米开度。超时返回 `not_reached`，保留租约、扭矩和最后目标。新判定已覆盖离线回归，真机待验收。
 - `robot.home()` 复用固定 Ready 和有界端点补偿。调用流程安排空爪和净空，无二次确认。供电规则见[回位规则](policy/pnp_ready.md)。终点精度偏差（`ReadyPrecisionError` / `ResetIncomplete` / `ResetDeadline`）按可恢复暂停处理，保持当前姿态不锁会话，可直接重试。
-- `step` / `goto` 的端点补偿复用 `pair_ready.ENDPOINT_CAPS`（分轴有界上限）。为配合在线估计与视觉伺服闭环，终段停稳（连续 4 帧峰峰值 ≤1 刻度）后：进入紧容差（≤4 刻度且 ≤3 mm）记 `motion="reached"`；超出紧容差但在粗容差内（≤15 刻度且 ≤10 mm）记 `motion="settled"` 并返回 `ok=true` 与实测 `last_endpoint` 误差，由上层决定下一步修正；仅在未停稳或超出粗容差时返回可恢复的 `not_reached`。以上低精度停稳语义尚未带电验收。
+- `step` / `goto` 的端点补偿复用 `pair_ready.ENDPOINT_CAPS`（分轴有界上限）。为配合在线估计与视觉伺服闭环，终段停稳（连续 4 帧峰峰值 ≤1 刻度）后：进入紧容差（≤4 刻度且 ≤3 mm）记 `motion="reached"`；超出紧容差但在粗容差内（≤15 刻度且 ≤10 mm）记 `motion="settled"` 并返回 `ok=true` 与实测 `last_endpoint` 误差，由上层决定下一步修正；仅在未停稳或超出粗容差时返回可恢复的 `not_reached`。途中跟随超过 16° 或 35 刻度连续两帧时暂停。新的途中跟随与停稳逻辑待带电验收。
 
 桌面检查覆盖工具框架原点和固定指尖，使用工作台安装变换，尚无整臂碰撞模型。独立 Keyboard、Reset 和策略执行器仍各有独立设备入口。上述租约只覆盖 Broker 设备链路。
 

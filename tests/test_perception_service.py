@@ -211,6 +211,56 @@ class PerceptionServiceTests(unittest.TestCase):
             service.get_thing(oid)
         self.assertEqual(caught.exception.code, "stale_object")
 
+    def test_mask_geometry_rotated_rect_and_hollow_ring(self):
+        # 1. Rotated solid rectangle (~45 deg)
+        rect_mask = np.zeros((200, 200), dtype=np.uint8)
+        rect = ((100.0, 100.0), (80.0, 24.0), 40.0)
+        pts = cv2.boxPoints(rect).astype(np.int32)
+        cv2.fillConvexPoly(rect_mask, pts, 1)
+        det_rot = Detection((40, 40, 120, 120), 0.95, label="box", mask=rect_mask > 0)
+        desc_rot = det_rot.describe()
+        self.assertIn("oriented_box_px", desc_rot)
+        obox = desc_rot["oriented_box_px"]
+        self.assertAlmostEqual(obox["length_px"], 80.0, delta=3.0)
+        self.assertAlmostEqual(obox["width_px"], 24.0, delta=3.0)
+        self.assertAlmostEqual(abs(obox["angle_deg"]), 40.0, delta=3.0)
+        self.assertGreater(desc_rot["fill_ratio"], 0.85)
+        self.assertGreater(desc_rot["solidity"], 0.95)
+        self.assertEqual(desc_rot["num_components"], 1)
+        self.assertFalse(desc_rot["touches_border"])
+        self.assertTrue(desc_rot["center_in_mask"])
+
+        # 2. Hollow ring touching border with stray speck -> center_in_mask False, multi-component
+        ring = np.zeros((160, 160), dtype=bool)
+        ring[20:140, 20:140] = True
+        ring[45:115, 45:115] = False
+        ring[0:10, 0:10] = True  # stray border-touching component
+        det_ring = Detection((0, 0, 140, 140), 0.9, label="open box", mask=ring)
+        desc_ring = det_ring.describe()
+        self.assertFalse(desc_ring["center_in_mask"])
+        self.assertTrue(desc_ring["touches_border"])
+        self.assertEqual(desc_ring["num_components"], 2)
+        self.assertLess(desc_ring["fill_ratio"], 0.7)
+        self.assertLess(desc_ring["solidity"], 0.7)
+
+        # Overlay renders cleanly even for off-mask centroid
+        scene = np.full((160, 160, 3), 255, dtype=np.uint8)
+        overlay = annotate_detections(scene, [det_ring])
+        self.assertTrue(overlay.startswith(b"\xff\xd8"))
+
+        # measure() surfaces plane assumption, calibration status, oriented extent, and warnings
+        station = load_workstation()
+        service = PerceptionService()
+        m = service.measure(det_ring, workstation=station, frame="mat")
+        md = m.describe()
+        self.assertEqual(md["plane_height_mm"], 0.0)
+        self.assertTrue(md["plane_height_assumed"])
+        self.assertIsNotNone(md["oriented_extent_mm"])
+        self.assertIsNotNone(md["mask_topology"])
+        self.assertIsNotNone(md["calibration_status"])
+        self.assertIn("outside mask", md["warning"] or "")
+        self.assertIn("touches image border", md["warning"] or "")
+
 
 if __name__ == "__main__":
     unittest.main()

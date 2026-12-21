@@ -105,10 +105,11 @@ def motion_budgets(**overrides):
 class PilotPlaybackTests(unittest.TestCase):
     def test_prefetch_uses_aligned_actions_or_replans_after_a_miss(self):
         for ready in (True, False):
-            with self.subTest(ready=ready):
-                self._check_prefetch(ready)
+            for action_steps in (2, 3):
+                with self.subTest(ready=ready, action_steps=action_steps):
+                    self._check_prefetch(ready, action_steps)
 
-    def _check_prefetch(self, ready):
+    def _check_prefetch(self, ready, action_steps):
         manifest = replace(fixture(), data={**fixture().data, "policy_type": "act"})
         now = [0.0]
         owner = Mock()
@@ -116,7 +117,8 @@ class PilotPlaybackTests(unittest.TestCase):
         owner.feedback.return_value = np.zeros(6)
         owner.send.side_effect = lambda action, *, before_write: before_write() or dict(zip(KEYS, action))
         runtime = Mock()
-        runtime.predict.side_effect = lambda _obs, action_steps=3: (np.tile(np.arange(action_steps)[:, None], (1, 6)), 0.01)
+        runtime.policy.config.n_action_steps = action_steps
+        runtime.predict.side_effect = lambda _obs, action_steps=action_steps: (np.tile(np.arange(action_steps)[:, None], (1, 6)), 0.01)
         worker = Mock()
         worker.submit.side_effect = lambda fn, obs, **kw: Mock(result=Mock(return_value=fn(obs, **kw)),
                                                                done=Mock(return_value=ready))
@@ -138,6 +140,8 @@ class PilotPlaybackTests(unittest.TestCase):
         self.assertEqual([row["plan_source"] for row in rows], ["sync"] * 3 + [source] * 3)
         self.assertEqual([row["prediction_offset"] for row in rows], [0] * 3 + [int(ready)] * 3)
         self.assertEqual(worker.submit.call_args.kwargs["action_steps"], 4)
+        self.assertEqual(runtime.predict.call_args_list[0].kwargs,
+                         {"action_steps": 3} if action_steps < 3 else {})
 
     def test_consumes_chunk_in_order_before_replanning_and_stops_at_deadline(self):
         manifest = fixture()

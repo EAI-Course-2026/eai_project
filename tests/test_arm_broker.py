@@ -1,3 +1,4 @@
+from itertools import cycle
 from pathlib import Path
 import sys
 import tempfile
@@ -182,10 +183,68 @@ class BrokerTests(unittest.TestCase):
         self.assertFalse(self.desk.snapshot()["torque_on"])
 
     def test_power_fault_before_enable(self):
-        self.bus.registers[2]["Present_Load"] = 500
+        self.bus.registers[2]["Present_Load"] = 600
         self.assertFalse(self.call("enable")["ok"])
         self.assertTrue(self.desk.snapshot()["faulted"])
         self.assertFalse(self.bus.writes)
+
+    def test_separated_voltage_dips_recover_within_one_motion(self):
+        from unittest.mock import patch
+
+        self.b.arm = "arm_02"
+        self.assertTrue(self.call("enable")["ok"])
+        before = len(self.bus.packets)
+        recovery = [(49, 48)] * 3
+        samples = iter(
+            [(49, 44), *recovery, (49, 43), *recovery,
+             (48, 44), *recovery, (45, 48), *recovery]
+        )
+        packet_counts = []
+
+        def read_supply():
+            volts = next(samples, (49, 48))
+            packet_counts.append(len(self.bus.packets) - before)
+            return {sid: {"load": 0, "voltage": volts[sid - 2]} for sid in (2, 3)}
+
+        with patch.object(self.desk, "_supply", side_effect=read_supply), \
+             patch("eai_robot.runtime.execution.power.SUPPLY_PAUSE_BACKOFF", 0):
+            result = self.call("gripper", {"ratio": .12})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(packet_counts[:16], [0]*4 + [1]*4 + [2]*4 + [3]*4)
+        self.assertTrue(self.call("release")["ok"])
+
+    def test_confirmed_undervoltage_pauses_without_revoking_lease(self):
+        self.b.arm = "arm_02"
+        self.assertTrue(self.call("enable")["ok"])
+        before = list(self.bus.packets)
+        self.bus.registers[3]["Present_Voltage"] = 43
+        result = self.call("gripper", {"ratio": .12})
+        self.assertEqual(result["code"], "not_reached")
+        self.assertIn("ResetSupplyError", result["error"])
+        self.assertEqual(self.bus.packets, before)
+        self.assertTrue(result["state"]["torque"])
+        self.assertTrue(self.call("heartbeat")["ok"])
+
+    def test_four_separate_overload_pauses_still_lock_motion(self):
+        from unittest.mock import patch
+
+        self.b.arm = "arm_02"
+        self.assertTrue(self.call("enable")["ok"])
+        before = len(self.bus.packets)
+        loads = iter([580, 0, 0, 0] * 3 + [580])
+
+        def read_supply():
+            return {2: {"load": 0, "voltage": 49},
+                    3: {"load": next(loads, 0), "voltage": 48}}
+
+        with patch.object(self.desk, "_supply", side_effect=read_supply), \
+             patch("eai_robot.runtime.execution.power.SUPPLY_PAUSE_BACKOFF", 0):
+            result = self.call("gripper", {"ratio": .12})
+        self.assertEqual(result["code"], "device_fault")
+        self.assertIn("overload/overvoltage pause limit exceeded", result["error"])
+        self.assertEqual(len(self.bus.packets) - before, 3)
+        self.assertTrue(result["state"]["torque"])
+        self.assertTrue(result["state"]["ownership"]["blocked"])
 
     def test_primitives_require_enable(self):
         self.b.arm = "arm_02"
@@ -193,6 +252,117 @@ class BrokerTests(unittest.TestCase):
             self.assertFalse(self.call(action, args)["ok"])
         self.assertFalse(self.bus.packets)
         self.assertFalse(self.bus.writes)
+
+    def test_gripper_opening_reaches_with_four_count_residual(self):
+        self.b.arm = "arm_02"
+        self.desk.calibration_path = self.base / "joints.json"
+        write(self.desk.calibration_path.with_suffix(".gap.json"), {
+            "张开": {"gap_raw": [[12, 364], [28, 400], [30, 404], [40, 428]]},
+            "合拢": {"gap_raw": [[16, 371], [32, 409]]},
+        })
+        jaw = self.bus.registers[6]
+        jaw["Present_Position"] = 364
+        self.assertTrue(self.call("enable")["ok"])
+        hold = self.bus.packets[-1]
+        sync = self.bus.sync_positions
+
+        def follow_with_deadband(goals):
+            sync(goals)
+            jaw["Present_Position"] = goals[6] - 4
+
+        self.bus.sync_positions = follow_with_deadband
+        result = self.call("gripper", {"opening_mm": 30})
+        self.assertTrue(result["ok"], result)
+        state = result["state"]
+        self.assertEqual(state["motion"], "reached")
+        self.assertEqual(state["joints"][5]["raw"], 400)
+        self.assertEqual(state["last_gripper"]["raw"], 400)
+        self.assertEqual(state["last_gripper"]["target_raw"], 404)
+        self.assertEqual(state["last_gripper"]["opening_mm"], 28)
+        self.assertEqual(self.bus.packets[-1], {**hold, 6: 404})
+        self.assertTrue(self.call("release")["ok"])
+
+    def test_gripper_closing_can_settle_against_an_object(self):
+        self.b.arm = "arm_02"
+        jaw = self.bus.registers[6]
+        jaw["Present_Position"] = 404
+        self.assertTrue(self.call("enable")["ok"])
+        sync = self.bus.sync_positions
+
+        def follow_until_contact(goals):
+            sync(goals)
+            jaw["Present_Position"] = max(378, goals[6])
+
+        self.bus.sync_positions = follow_until_contact
+        result = self.call("gripper", {"ratio": .3})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["state"]["motion"], "settled")
+        self.assertEqual(result["state"]["last_gripper"]["raw"], 378)
+        self.assertEqual(result["state"]["last_gripper"]["goal_raw"], 372)
+        self.assertEqual(jaw["Goal_Position"], 372)
+        self.assertTrue(self.call("heartbeat")["ok"])
+
+    def test_gripper_stall_pauses_and_keeps_lease_and_goal(self):
+        self.b.arm = "arm_02"
+        jaw = self.bus.registers[6]
+        jaw["Present_Position"] = 404
+        self.assertTrue(self.call("enable")["ok"])
+        self.bus.follow = False
+        self.desk.arm.timeout = .35
+        for ratio in (.3, .5):
+            with self.subTest(ratio=ratio):
+                result = self.call("gripper", {"ratio": ratio})
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["code"], "not_reached")
+                self.assertEqual(result["state"]["motion"], "paused")
+                self.assertTrue(result["state"]["torque"])
+                self.assertFalse(self.desk.snapshot(observer=True)["faulted"])
+                target = self.desk.calibration["gripper"].position(ratio, self.desk.cartesian.margin)
+                self.assertEqual(jaw["Goal_Position"], target)
+                self.assertEqual(jaw["Present_Position"], 404)
+                self.assertTrue(self.call("heartbeat")["ok"])
+        self.bus.follow = True
+        self.assertTrue(self.call("gripper", {"ratio": .55})["ok"])
+        self.assertTrue(self.call("release")["ok"])
+
+    def test_gripper_oscillation_near_target_does_not_count_as_settled(self):
+        self.b.arm = "arm_02"
+        self.assertTrue(self.call("enable")["ok"])
+        self.desk.arm.timeout = .35
+        target = self.desk.calibration["gripper"].position(.1, self.desk.cartesian.margin)
+        read_register = self.bus.read
+        offsets = cycle((2, -2))
+
+        def oscillating_read(sid, register):
+            raw = read_register(sid, register)
+            if sid == 6 and register == "Present_Position" and raw == target:
+                return raw + next(offsets)
+            return raw
+
+        self.bus.read = oscillating_read
+        result = self.call("gripper", {"ratio": .1})
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["code"], "not_reached")
+        self.assertTrue(self.call("heartbeat")["ok"])
+
+    def test_gripper_status_alarm_is_a_device_fault_even_at_target(self):
+        self.b.arm = "arm_02"
+        self.assertTrue(self.call("enable")["ok"])
+        sync = self.bus.sync_positions
+        target = self.desk.calibration["gripper"].position(.1, self.desk.cartesian.margin)
+
+        def alarm_at_target(goals):
+            sync(goals)
+            if goals[6] == target:
+                self.bus.registers[6]["Status"] = 1
+
+        self.bus.sync_positions = alarm_at_target
+        result = self.call("gripper", {"ratio": .1})
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["code"], "device_fault")
+        self.assertTrue(result["state"]["torque"])
+        self.assertTrue(self.desk.snapshot(observer=True)["faulted"])
+        self.assertFalse(self.call("heartbeat")["ok"])
 
     def test_idle_expiry_preserves_goal(self):
         self.assertTrue(self.call("enable")["ok"])
@@ -355,3 +525,289 @@ class BrokerTests(unittest.TestCase):
         self.assertTrue(res["ok"], res)
         self.assertIn(res["state"]["motion"], ("reached", "settled"))
         self.assertIsNotNone(res["state"]["last_endpoint"])
+
+    def test_goto_preview_uses_five_axis_ik_and_pause_clears_stale_error(self):
+        from eai_robot.runtime.primitives import configure_geometry
+
+        self.b.arm = "arm_02"
+        configure_geometry(self.desk)
+        if self.desk.tip is None:
+            self.desk.tip = [0.0, 0.0, 0.0]
+        self.assertTrue(self.call("enable")["ok"])
+        before_packets = list(self.bus.packets)
+
+        # Unreachable 5-axis pose must fail preview with code='unreachable' without moving
+        bad_preview = self.call(
+            "goto_preview",
+            {"xyz": [500.0, -500.0, 100.0], "pitch": 90.0, "speed": 10.0},
+            lease=None,
+        )
+        self.assertFalse(bad_preview["ok"])
+        self.assertEqual(bad_preview["code"], "unreachable")
+        self.assertIn("unreachable five-axis pose", bad_preview["error"])
+        self.assertEqual(self.bus.packets, before_packets)
+        self.assertFalse(self.desk.snapshot(observer=True)["faulted"])
+
+        # Real goto to the same unreachable pose fails with not_reached and sets state.error
+        bad_goto = self.call(
+            "goto",
+            {"xyz": [500.0, -500.0, 100.0], "pitch": 90.0, "speed": 10.0},
+        )
+        self.assertFalse(bad_goto["ok"])
+        self.assertEqual(bad_goto["code"], "not_reached")
+
+        # Subsequent pause must clear stale non-fault error and succeed (not fail with code='error')
+        paused = self.call("pause")
+        self.assertTrue(paused["ok"], paused)
+        self.assertIsNone(paused["state"]["error"])
+        self.assertEqual(paused["state"]["motion"], "paused")
+        self.assertTrue(paused["state"]["torque"])
+
+        # Reachable 5-axis preview near current pose succeeds read-only without moving
+        from eai_robot.geometry.pose_ik import PoseIK
+        cur_q = self.desk.cartesian.angles(self.desk.arm.positions())
+        cur_pose = PoseIK(self.desk.cartesian.fk, self.desk.tip, self.desk.table).pose(cur_q)
+        ok_preview = self.call(
+            "goto_preview",
+            {"xyz": cur_pose[:3].tolist(), "pitch": float(cur_pose[3]), "tcp": "fixed_finger_tip", "speed": 10.0},
+            lease=None,
+        )
+        self.assertTrue(ok_preview["ok"], ok_preview)
+        self.assertTrue(ok_preview["state"]["preview"]["reachable"])
+        self.assertEqual(ok_preview["state"]["preview"]["tcp"], "fixed_finger_tip")
+        self.assertEqual(self.bus.packets, before_packets)
+
+        # Default TCP is grasp_center (derived from tip + [0, -11.5, -6.0] mm)
+        gc_offset = [self.desk.tip[0], self.desk.tip[1] - 11.5, self.desk.tip[2] - 6.0]
+        gc_pose = PoseIK(self.desk.cartesian.fk, gc_offset, self.desk.table).pose(cur_q)
+        gc_preview = self.call(
+            "goto_preview",
+            {"xyz": gc_pose[:3].tolist(), "pitch": float(gc_pose[3]), "speed": 10.0},
+            lease=None,
+        )
+        self.assertTrue(gc_preview["ok"], gc_preview)
+        self.assertEqual(gc_preview["state"]["preview"]["tcp"], "grasp_center")
+        self.assertEqual(self.bus.packets, before_packets)
+
+    def test_goto_auto_pitch_fallback_and_pitch_hint(self):
+        from eai_robot.runtime.primitives import configure_geometry
+        from eai_robot.geometry.pose_ik import PoseIK
+
+        self.b.arm = "arm_02"
+        configure_geometry(self.desk)
+        if self.desk.tip is None:
+            self.desk.tip = [0.0, 0.0, 0.0]
+        # Start from a realistic mid-travel pose (not the top-limit fixture pose)
+        for sid, name in enumerate(("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"), 1):
+            self.bus.registers[sid]["Present_Position"] = self.desk.calibration[name].position(0.5)
+        self.assertTrue(self.call("enable")["ok"])
+
+        cur_q = self.desk.cartesian.angles(self.desk.arm.positions())
+        cur_pose = PoseIK(self.desk.cartesian.fk, self.desk.tip, self.desk.table).pose(cur_q)
+
+        # Omitting pitch near current pose must succeed via adaptive pitch selection
+        near_xyz = [float(cur_pose[0] + 10.0), float(cur_pose[1]), float(cur_pose[2])]
+        near_auto = self.call("goto_preview", {"xyz": near_xyz, "speed": 15.0}, lease=None)
+        self.assertTrue(near_auto["ok"], near_auto)
+        self.assertTrue(near_auto["state"]["preview"]["reachable"])
+
+        # Tabletop target reachable at shallower pitch (45/60/75) but unreachable at 90
+        far_xyz = [340.0, 0.0, 120.0]
+        explicit_90 = self.call(
+            "goto_preview",
+            {"xyz": far_xyz, "pitch": 90.0, "speed": 15.0},
+            lease=None,
+        )
+        auto_far = self.call(
+            "goto_preview",
+            {"xyz": far_xyz, "speed": 15.0},
+            lease=None,
+        )
+        self.assertFalse(explicit_90["ok"])
+        self.assertTrue(auto_far["ok"], auto_far)
+        self.assertIn("reachable with --pitch", explicit_90["error"])
+
+    def test_gripper_opening_settles_with_eight_count_deadband(self):
+        self.b.arm = "arm_02"
+        jaw = self.bus.registers[6]
+        jaw["Present_Position"] = 364
+        self.assertTrue(self.call("enable")["ok"])
+        sync = self.bus.sync_positions
+
+        def follow_with_eight_count_deadband(goals):
+            sync(goals)
+            jaw["Present_Position"] = goals[6] - 8
+
+        self.bus.sync_positions = follow_with_eight_count_deadband
+        result = self.call("gripper", {"ratio": 0.6})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["state"]["motion"], "settled")
+
+    def test_cartesian_twelve_mm_droop_reports_not_reached(self):
+        from eai_robot.runtime.arm_broker import endpoint_trim
+        self.desk.endpoint_trim = endpoint_trim
+        self.assertTrue(self.call("enable")["ok"])
+        original_sync = self.bus.sync_positions
+
+        def droopy_sync(goals):
+            original_sync(goals)
+            # ~10-count droop on shoulder_lift/elbow produces ~11-14 mm Cartesian residual
+            self.bus.registers[2]["Present_Position"] = goals[2] - 8
+            self.bus.registers[3]["Present_Position"] = goals[3] - 10
+
+        self.bus.sync_positions = droopy_sync
+        res = self.call("step", {"axis": "x", "mm": 5})
+        self.assertFalse(res["ok"], res)
+        self.assertEqual(res["code"], "not_reached")
+        self.assertEqual(res["state"]["last_endpoint"]["outcome"], "not_reached")
+        self.assertGreater(res["state"]["last_endpoint"]["error_mm"], 10.0)
+        self.assertLessEqual(res["state"]["last_endpoint"]["error_mm"], 18.0)
+
+    def test_goto_reports_grasp_center_in_state_tcp_and_skips_elbow_trim(self):
+        import numpy as np
+        from eai_robot.runtime.arm_broker import endpoint_trim
+        from eai_robot.runtime.primitives import configure_geometry
+
+        self.b.arm = "arm_02"
+        self.desk.endpoint_trim = endpoint_trim
+        configure_geometry(self.desk)
+        if self.desk.tip is None:
+            self.desk.tip = [-8.0, 4.4, -0.1]
+            self.desk.grasp_center = [-8.0, -7.1, -6.1]
+        for sid, name in enumerate(("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"), 1):
+            self.bus.registers[sid]["Present_Position"] = self.desk.calibration[name].position(0.5)
+        self.assertTrue(self.call("enable")["ok"])
+
+        # Simulate gravity droop on elbow_flex during goto
+        original_sync = self.bus.sync_positions
+        def droopy_sync(goals):
+            original_sync(goals)
+            self.bus.registers[3]["Present_Position"] = goals[3] - 8
+        self.bus.sync_positions = droopy_sync
+
+        st0 = self.call("state")["state"]
+        target = [st0["tcp"]["xyz_mm"][0] - 10.0, st0["tcp"]["xyz_mm"][1], st0["tcp"]["xyz_mm"][2] - 10.0]
+        res = self.call("goto", {"xyz": target, "speed": 15.0})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["state"]["motion"], "settled")
+        le = res["state"]["last_endpoint"]
+        # 5-axis goto must NOT run per-joint elbow trims that lift/pitch off a grasp
+        self.assertEqual(le["trims"], 0)
+        self.assertEqual(le["sent_counts"], le["nominal_counts"])
+        # state.tcp must match grasp_center (last_endpoint.measured_mm), not gripper_frame_link
+        np.testing.assert_allclose(res["state"]["tcp"]["xyz_mm"], le["measured_mm"], atol=0.5)
+
+    def test_cartesian_step_preserves_relaxed_gripper_pinch_goal(self):
+        self.b.arm = "arm_02"
+        jaw = self.bus.registers[6]
+        jaw["Present_Position"] = 404
+        self.assertTrue(self.call("enable")["ok"])
+        sync = self.bus.sync_positions
+
+        def follow_until_contact(goals):
+            sync(goals)
+            jaw["Present_Position"] = max(378, goals[6])
+
+        self.bus.sync_positions = follow_until_contact
+        grasp = self.call("gripper", {"ratio": 0.3})
+        self.assertTrue(grasp["ok"], grasp)
+        self.assertEqual(jaw["Present_Position"], 378)
+        self.assertEqual(jaw["Goal_Position"], 372)
+
+        step = self.call("step", {"axis": "z", "mm": 5})
+        self.assertTrue(step["ok"], step)
+        self.assertEqual(jaw["Goal_Position"], 372)
+        self.assertEqual(jaw["Present_Position"], 378)
+
+    def test_grasp_approach_trims_only_pan_and_checks_fresh_xy(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from eai_robot.geometry.cartesian_planner import CartesianPlan, CartesianWaypoint
+        from eai_robot.runtime.arm_broker import endpoint_trim
+
+        self.b.arm = "arm_02"
+        self.desk.grasp_center = [-8.08, -7.07, -6.10]
+        self.desk.endpoint_trim = endpoint_trim
+        self.bus.registers[6]["Present_Position"] = 404
+        self.assertTrue(self.call("enable")["ok"])
+        nominal = self.bus.packets[-1]
+        nominal_q = self.desk.cartesian.angles(nominal)
+        per_count = self.desk.cartesian.angles({**nominal, 1: nominal[1] + 1})[0] - nominal_q[0]
+        target = np.array([0., 0., .01])
+        plan = CartesianPlan(target, target, (CartesianWaypoint(target, target, nominal_q, 0.),),
+                             True, False, "ok")
+        ik = SimpleNamespace(pose=lambda q: np.array([(q[0] - nominal_q[0]) / per_count * 1.5, 0., 10.]))
+        sync = self.bus.sync_positions
+
+        def pan_deadband(goals):
+            sync(goals)
+            self.bus.registers[1]["Present_Position"] -= 5
+
+        self.bus.sync_positions = pan_deadband
+        with (
+            patch("eai_robot.runtime.primitives.plan_goto", return_value=(plan, 10, ik, None)),
+            patch.object(self.desk, "_tcp_pose",
+                         side_effect=lambda raw: {"xyz_mm": ik.pose(self.desk.cartesian.angles(raw)).tolist()}),
+        ):
+            before = len(self.bus.packets)
+            result = self.call("goto", {"xyz": [0, 0, 10]})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual([p[1] - nominal[1] for p in self.bus.packets[before:]], [0, 2, 4])
+            for packet in self.bus.packets[before:]:
+                self.assertEqual({sid: packet[sid] for sid in range(2, 7)},
+                                 {sid: nominal[sid] for sid in range(2, 7)})
+            self.bus.registers[1]["Present_Position"] = nominal[1] - 5
+            before = len(self.bus.packets)
+            refused = self.call("gripper", {"ratio": 0})
+            self.assertEqual(refused["code"], "not_reached")
+            self.assertIn("XY", refused["error"])
+            self.assertEqual(len(self.bus.packets), before)
+            self.bus.registers[1]["Present_Position"] = nominal[1] - 1
+            self.assertTrue(self.call("gripper", {"ratio": 0})["ok"])
+
+    def test_step_plans_and_reports_at_grasp_center(self):
+        import numpy as np
+        from eai_robot.runtime.arm_broker import endpoint_trim
+
+        self.desk.endpoint_trim = endpoint_trim
+        self.desk.grasp_center = [-8.08, -7.07, -6.10]
+        self.assertTrue(self.call("enable")["ok"])
+        start = self.call("state")["state"]["tcp"]["xyz_mm"]
+        result = self.call("step", {"axis": "x", "mm": 5})
+        self.assertTrue(result["ok"], result)
+        state = result["state"]
+        endpoint = state["last_endpoint"]
+        expected = np.array(start) + [5, 0, 0]
+        np.testing.assert_allclose(endpoint["target_mm"], expected)
+        np.testing.assert_allclose(endpoint["measured_mm"], state["tcp"]["xyz_mm"])
+        self.assertLess(np.linalg.norm(expected - state["tcp"]["xyz_mm"]), 3)
+
+    def test_far_reach_cantilever_droop_reports_not_reached(self):
+        from eai_robot.runtime.primitives import configure_geometry
+
+        self.b.arm = "arm_02"
+        configure_geometry(self.desk)
+        if self.desk.tip is None:
+            self.desk.tip = [-8.0, 4.4, -0.1]
+            self.desk.grasp_center = [-8.0, -7.1, -6.1]
+        for sid, name in enumerate(("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"), 1):
+            self.bus.registers[sid]["Present_Position"] = self.desk.calibration[name].position(0.5)
+        self.assertTrue(self.call("enable")["ok"])
+        original_sync = self.bus.sync_positions
+
+        def cantilever_droop_sync(goals):
+            original_sync(goals)
+            # ~12-14 count droop at 385 mm reach produces ~40-48 mm Cartesian sag
+            self.bus.registers[2]["Present_Position"] = goals[2] - 12
+            self.bus.registers[3]["Present_Position"] = goals[3] - 14
+
+        self.bus.sync_positions = cantilever_droop_sync
+        st0 = self.call("state")["state"]
+        target = [st0["tcp"]["xyz_mm"][0] - 5.0, st0["tcp"]["xyz_mm"][1], st0["tcp"]["xyz_mm"][2] - 5.0]
+        res = self.call("goto", {"xyz": target, "pitch": 0.0, "speed": 20.0})
+        self.assertFalse(res["ok"], res)
+        self.assertEqual(res["code"], "not_reached")
+        self.assertEqual(res["state"]["last_endpoint"]["outcome"], "not_reached")
+        self.assertGreater(res["state"]["last_endpoint"]["error_mm"], 35.0)
+        self.assertLessEqual(res["state"]["last_endpoint"]["error_mm"], 50.0)

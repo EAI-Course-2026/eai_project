@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import math
 from typing import Any, Protocol, Sequence, runtime_checkable
 
 import numpy as np
@@ -72,6 +73,84 @@ def decode_mask_rle(payload: dict[str, Any]) -> np.ndarray:
     if cursor != total:
         raise ValueError("RLE counts do not match mask size")
     return flat.reshape((height, width))
+
+
+def _normalize_major_axis(corners: np.ndarray) -> tuple[float, float, float]:
+    """Return (length_px, width_px, angle_deg in [-90, 90)) from 4 ordered minAreaRect corners."""
+    e0 = corners[1] - corners[0]
+    e1 = corners[2] - corners[1]
+    l0 = float(np.hypot(e0[0], e0[1]))
+    l1 = float(np.hypot(e1[0], e1[1]))
+    if l0 >= l1:
+        length, width, vec = l0, l1, e0
+    else:
+        length, width, vec = l1, l0, e1
+    dx, dy = float(vec[0]), float(vec[1])
+    if dx < 0.0 or (dx == 0.0 and dy < 0.0):
+        dx, dy = -dx, -dy
+    angle_deg = math.degrees(math.atan2(dy, dx)) if length > 0.0 else 0.0
+    if angle_deg >= 90.0:
+        angle_deg -= 180.0
+    return length, width, angle_deg
+
+
+def compute_mask_geometry(mask: np.ndarray) -> dict[str, Any] | None:
+    """Derive oriented bounding box, fill/solidity, and topology diagnostics from a 2D boolean mask."""
+    arr = np.asarray(mask, dtype=bool)
+    if arr.ndim != 2:
+        raise ValueError("mask must be two-dimensional")
+    ys, xs = np.nonzero(arr)
+    area_px = int(xs.size)
+    if area_px == 0:
+        return None
+    import cv2
+
+    height, width = arr.shape
+    pts = np.column_stack((xs, ys)).astype(np.float32)
+    rect = cv2.minAreaRect(pts)
+    corners = cv2.boxPoints(rect).astype(float)
+    length_px, width_px, angle_deg = _normalize_major_axis(corners)
+    # Include the 1-pixel extent of discrete mask coordinates so a filled rect gives fill_ratio ~= 1.
+    rect_area = max(1.0, (length_px + 1.0) * (width_px + 1.0))
+    fill_ratio = float(np.clip(area_px / rect_area, 0.0, 1.0))
+
+    hull = cv2.convexHull(pts)
+    hull_area = float(cv2.contourArea(hull))
+    # For single-row/col masks contourArea can be 0; fall back to mask area so solidity stays in (0, 1].
+    solidity = float(np.clip(area_px / hull_area, 0.0, 1.0)) if hull_area >= 1.0 else 1.0
+
+    mask_u8 = arr.astype(np.uint8)
+    num_labels, _, stats, _ = cv2.connectedComponentsWithStats(mask_u8, connectivity=8)
+    num_components = max(1, int(num_labels - 1))
+    if num_labels > 1:
+        largest_area = int(stats[1:, cv2.CC_STAT_AREA].max())
+    else:
+        largest_area = area_px
+    largest_component_ratio = float(largest_area / max(1, area_px))
+
+    touches_border = bool(arr[0, :].any() or arr[-1, :].any() or arr[:, 0].any() or arr[:, -1].any())
+    cx = float(xs.mean())
+    cy = float(ys.mean())
+    ix = int(np.clip(round(cx), 0, width - 1))
+    iy = int(np.clip(round(cy), 0, height - 1))
+    center_in_mask = bool(arr[iy, ix])
+
+    return {
+        "oriented_box_px": {
+            "cx": round(float(rect[0][0]), 1),
+            "cy": round(float(rect[0][1]), 1),
+            "length_px": round(length_px, 1),
+            "width_px": round(width_px, 1),
+            "angle_deg": round(angle_deg, 1),
+            "corners_px": [[round(float(c[0]), 1), round(float(c[1]), 1)] for c in corners],
+        },
+        "fill_ratio": round(fill_ratio, 4),
+        "solidity": round(solidity, 4),
+        "num_components": num_components,
+        "largest_component_ratio": round(largest_component_ratio, 4),
+        "touches_border": touches_border,
+        "center_in_mask": center_in_mask,
+    }
 
 
 @dataclass(frozen=True)
@@ -176,6 +255,10 @@ class Detection:
             "has_mask": self.mask is not None,
             "has_keypoints": self.keypoints_px is not None,
         }
+        if self.mask is not None:
+            geom = compute_mask_geometry(self.mask)
+            if geom is not None:
+                payload.update(geom)
         if self.object_id is not None:
             payload["object_id"] = self.object_id
         if self.camera is not None:
@@ -205,6 +288,10 @@ class Measurement:
     frame_id: tuple[str, int] | None = None
     captured_at: float | None = None
     extent_mm: tuple[float, float] | None = None
+    oriented_extent_mm: dict[str, float] | None = None
+    plane_height_mm: float | None = None
+    plane_height_assumed: bool = False
+    mask_topology: dict[str, object] | None = None
     calibration_status: str | None = None
     in_valid_region: bool | None = None
     warning: str | None = None
@@ -216,11 +303,15 @@ class Measurement:
             "position_mm": [round(float(v), 2) for v in self.position_mm],
             "frame": self.frame,
             "height_source": self.height_source,
+            "plane_height_mm": None if self.plane_height_mm is None else round(float(self.plane_height_mm), 2),
+            "plane_height_assumed": bool(self.plane_height_assumed),
             "workspace_id": self.workspace_id,
             "camera": self.camera,
             "frame_id": None if self.frame_id is None else [self.frame_id[0], int(self.frame_id[1])],
             "captured_at": None if self.captured_at is None else round(float(self.captured_at), 6),
             "extent_mm": None if self.extent_mm is None else [round(float(v), 2) for v in self.extent_mm],
+            "oriented_extent_mm": self.oriented_extent_mm,
+            "mask_topology": self.mask_topology,
             "calibration_status": self.calibration_status,
             "in_valid_region": self.in_valid_region,
             "warning": self.warning,

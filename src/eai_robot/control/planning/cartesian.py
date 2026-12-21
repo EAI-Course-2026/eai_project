@@ -28,6 +28,19 @@ def speed(value):
     return float(value)
 
 
+class OffsetFK:
+    """Evaluate FK at a point fixed in the tool frame."""
+
+    def __init__(self, fk, offset_mm):
+        self.fk = fk
+        self.offset_m = np.asarray(offset_mm, dtype=float) / 1000
+
+    def forward_kinematics(self, angles):
+        transform = self.fk.forward_kinematics(angles).copy()
+        transform[:3, 3] += transform[:3, :3] @ self.offset_m
+        return transform
+
+
 class DeskCartesian:
     def __init__(self, calibration, margin=20, zero_offset_deg=None, raw_to_urdf_deg=None):
         self.calibration = calibration
@@ -68,8 +81,9 @@ class DeskCartesian:
             result[c.id] = raw
         return result
 
-    def planner(self, start, velocity):
-        ik = DampedLeastSquaresIK(self.fk, tolerance_m=.00015, max_joint_update_deg=3)
+    def planner(self, start, velocity, *, fk=None):
+        fk = self.fk if fk is None else fk
+        ik = DampedLeastSquaresIK(fk, tolerance_m=.00015, max_joint_update_deg=3)
         # Takeover is allowed throughout calibration. At an endpoint margin,
         # retain the current pose and permit inward recovery without a seed jump.
         for i, name in enumerate(ARM_JOINT_NAMES):
@@ -78,15 +92,17 @@ class DeskCartesian:
             here = self.mapper.raw_to_urdf_degrees(name, start[c.id])
             ik.lower_deg[i] = min(*angles, here)
             ik.upper_deg[i] = max(*angles, here)
-        return CartesianLinePlanner(self.fk, ik, max_cartesian_step_m=velocity * PERIOD / 1000,
+        return CartesianLinePlanner(fk, ik, max_cartesian_step_m=velocity * PERIOD / 1000,
                                     max_joint_step_deg=3)
 
-    def plan(self, start, xyz_mm, velocity, check=None):
+    def plan(self, start, xyz_mm, velocity, check=None, *, fk=None):
         q = self.angles(start)
         target = np.asarray(xyz_mm, dtype=float)
-        if np.linalg.norm(target - np.array(self.pose(start)['xyz_mm'])) > 300:
+        start_pose = (self.fk if fk is None else fk).forward_kinematics(q)
+        if np.linalg.norm(target - start_pose[:3, 3] * 1000) > 300:
             raise ValueError('单次直线距离不能超过 300 mm')
-        plan = self.planner(start, velocity).plan(q, target / 1000, on_step=check)
+        planner = self.planner(start, velocity) if fk is None else self.planner(start, velocity, fk=fk)
+        plan = planner.plan(q, target / 1000, on_step=check)
         previous = dict(start)
         if plan.reached_target:
             for waypoint in plan.waypoints:

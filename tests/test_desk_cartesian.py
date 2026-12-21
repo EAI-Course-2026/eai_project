@@ -248,8 +248,10 @@ class CartesianDeskTests(unittest.TestCase):
         self.assertEqual(state['motion_state'], 'paused')
         self.assertEqual(bus.packets[packets:], [])
         q = service.cartesian.angles(service.arm.positions())
+        # Single transient frame above threshold is tolerated; consecutive frames pause.
+        service._cart_feedback(q + 17)
         with self.assertRaisesRegex(Exception, '跟随误差'):
-            service._cart_feedback(q + 13)
+            service._cart_feedback(q + 17)
 
     def test_untrusted_input_is_rejected_before_any_write(self):
         service, bus = self.ready()
