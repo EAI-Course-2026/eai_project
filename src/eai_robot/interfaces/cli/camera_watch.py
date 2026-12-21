@@ -9,7 +9,6 @@ import time
 from PIL import Image, ImageOps
 
 from eai_robot.runtime import camera_broker
-from eai_robot.config import load_config
 from eai_robot.perception.capture.watch import CACHE, MAX_AGE, ROLES, latest
 
 
@@ -20,7 +19,6 @@ class Feeds:
         self.observer = camera_broker.Observer(broker)
         self.last_request = self.last_signal = -1
         self.last = dict.fromkeys(ROLES, 0)
-        self.angles = load_config().get("camera_broker", {})
         self.label = "等待画面"
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
@@ -57,12 +55,11 @@ class Feeds:
                 continue
             try:
                 with Image.open(BytesIO(jpeg)) as image:
-                    display = self.angles.get(role+"_rotation", angle)
-                    image = image.convert("RGB").rotate(angle-display, expand=True)
+                    image = image.convert("RGB")
             except (OSError, ValueError):
                 continue
             self.last[role] = stamp
-            result[role] = image, stamp, display
+            result[role] = image, stamp, angle
         return result
 
     def legacy(self, now):

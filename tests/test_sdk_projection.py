@@ -21,6 +21,7 @@ class ProjectionTests(TestCase):
         with self.client() as robot:
             point = robot.to_world((320, 240))
             np.testing.assert_allclose(point.xyz_mm, (200, 0, -18.5))
+            self.assertTrue(point.in_valid_region)
             top = robot.to_world((420, 240), plane_height_mm=20)
             np.testing.assert_allclose(top.xyz_mm, (296, 0, 1.5))
             depth = robot.to_world((420, 240), depth_mm=480)
@@ -29,7 +30,9 @@ class ProjectionTests(TestCase):
                 robot.to_world((320, 240), plane_height_mm=0, depth_mm=25)
 
     def test_display_rotation(self):
+        from eai_robot.robot.projection import project, unproject
         with self.client() as robot:
+            station = robot._workstation()
             for angle, pixel in [(0,(420,240)),(90,(239,420)),(180,(219,239)),(270,(240,219))]:
                 size = (480,640) if angle % 180 else (640,480)
                 obs = CameraObservation(b"", 0., *size, angle, "top", "r", 3)
@@ -37,6 +40,10 @@ class ProjectionTests(TestCase):
                 np.testing.assert_allclose(point.xyz_mm, (296, 0, 1.5))
                 self.assertEqual(point.frame_id, ("r", 3))
                 np.testing.assert_allclose(robot.to_pixel(point, observation=obs), pixel)
+                # Explicit rotation_deg without observation matches observation rotation identically
+                p_rot = unproject(station, pixel, camera="top", rotation_deg=angle, plane_height_mm=20)
+                np.testing.assert_allclose(p_rot.xyz_mm, point.xyz_mm)
+                np.testing.assert_allclose(project(station, p_rot, camera="top", rotation_deg=angle), pixel)
 
     def test_missing_registration(self):
         with self.client(include_mat_registration=False) as robot:

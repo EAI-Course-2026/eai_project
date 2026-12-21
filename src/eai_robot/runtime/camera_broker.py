@@ -100,6 +100,11 @@ class Observer:
         return read
 
 
+def view_rotation(config, role):
+    spec = config.get("teleop", {}).get("cameras", {}).get(role, {})
+    return config.get("camera_broker", {}).get(f"{role}_rotation", spec.get("rotation", 0))
+
+
 def resolve(config, devices):
     from eai_robot.perception.capture.devices import is_internal
     views = {}
@@ -108,8 +113,7 @@ def resolve(config, devices):
         matches = [d for d in devices if d["name"] == spec["device"] and not is_internal(d)]
         if len(matches) != 1:
             raise Unavailable(f"{role} 外接相机缺失或重名")
-        # Display orientation is independent of the recording/calibration pipeline.
-        rotation = config.get("camera_broker", {}).get(f"{role}_rotation", spec.get("rotation", 0))
+        rotation = view_rotation(config, role)
         views[role] = dict(device=spec["device"], index=matches[0]["index"],
                            rotation=rotation, width=spec["width"], height=spec["height"])
     if views["top"]["index"] == views["wrist"]["index"]:

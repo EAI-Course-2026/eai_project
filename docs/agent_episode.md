@@ -110,7 +110,7 @@ uv run --locked eai-course agent --harness --provider-config "$PROVIDER_TOML" \
 
 - 默认优先显示 Policy，其次显示 Agent 的 Camera Broker。指定 `./robot watch --source policy` 或 `./robot watch --source broker` 可固定来源。
 - `./robot watch --check` 无窗口统计三秒内成功解码的双路帧数。窗口帧率是旁观刷新率，不代表 Policy 推理或采集频率。
-- 新启动的 Camera Broker 和项目 HardwareOwner 使用独立后台线程，检测到旁观需求才向 local_artifacts/tmp/camera-watch 写入固定大小的内存映射缓冲区。每个视角只留最新帧，读写冲突时跳帧。旁观退出后约两秒停止发布。只旋转显示副本，不改训练、标定或控制图像。
+- 新启动的 Camera Broker 和项目 HardwareOwner 使用独立后台线程，检测到旁观需求才向 local_artifacts/tmp/camera-watch 写入固定大小的内存映射缓冲区。每个视角只留最新帧，读写冲突时跳帧。旁观退出后约两秒停止发布。旁观只显示发布者已就绪的画面，不改训练、标定或控制图像。
 - 旧版正在运行的 Camera Broker 使用原有按需发布接口。已经启动且不发布缓存的旧 Policy 无法被旁观，等它自然结束后下次启动新版即可。外部自建 Policy 需要自行发布画面。
 
 ### 展示用顶视录像

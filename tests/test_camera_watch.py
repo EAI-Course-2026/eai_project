@@ -31,7 +31,6 @@ class WatchTests(unittest.TestCase):
                                       read_latest=Mock(), async_read=Mock())
         self.camera.new_frame_event.set()
         self.viewer = Feeds("policy", self.path, self.path/"missing")
-        self.viewer.angles = {"top_rotation": 180}
 
     def test_nonblocking_and_no_event_consumption(self):
         with self.camera.frame_lock:
@@ -57,8 +56,8 @@ class WatchTests(unittest.TestCase):
             watch.fcntl.flock(other, watch.fcntl.LOCK_SH)
             slot.put(b"bad", stamp+.1, angle)
         image, _, rotation = self.viewer.poll()["top"]
-        self.assertEqual(rotation, 180)
-        self.assertGreater(image.getpixel((5,60))[0], 240)
+        self.assertEqual(rotation, 0)
+        self.assertGreater(image.getpixel((5,5))[0], 240)
         self.assertFalse(self.viewer.poll())
         slot.buffer[watch.HEADER.size] = 0
         self.assertIsNone(watch.latest(slot.path))

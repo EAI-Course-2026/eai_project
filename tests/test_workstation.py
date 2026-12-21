@@ -340,14 +340,17 @@ class WorkstationTests(unittest.TestCase):
         point = station.to_surface((310.0, 226.0), "top", "mat", height_m=0.02)
         self.assertEqual(point.shape, (3,))
         self.assertTrue(np.all(np.isfinite(point)))
-        # Pixel near E (mat origin) lies inside the 4x4 cm validated patch.
         origin_pixel = station.to_pixel([0.0, 0.0, 0.0], "top", frame="mat")
         world = station.to_world(origin_pixel, "top", "mat", height_m=0.0)
         self.assertEqual(world.shape, (3,))
         self.assertTrue(np.all(np.isfinite(world)))
-        # Pixel far outside the 4x4 cm patch must be rejected by default.
+        # Full-mat extrapolation is allowed by default without hard local-region blocking.
+        world_extrap = station.to_world((310.0, 226.0), "top", "mat", height_m=0.0)
+        self.assertEqual(world_extrap.shape, (3,))
+        self.assertTrue(np.all(np.isfinite(world_extrap)))
         with self.assertRaisesRegex(ValueError, "超出已验证局部标定区域"):
-            station.to_world((310.0, 226.0), "top", "mat", height_m=0.0)
+            station.to_world((310.0, 226.0), "top", "mat", height_m=0.0,
+                             allow_outside_valid_region=False)
         # Wrist camera is candidate hand-eye: observation/relative servoing only, no world measurement.
         wrist = station.camera("wrist")
         self.assertEqual(wrist.mount_kind, "gripper")

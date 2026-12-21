@@ -106,7 +106,7 @@
         ]
       ],
       "status": "provisional",
-      "validity": "Fitted from the completed 2026-12-19 4x4 cm grid around E (9 train + 4 holdout points); valid locally only, do not extrapolate across the full mat.",
+      "validity": "Fitted from the completed 2026-12-19 4x4 cm grid around E (9 train + 4 holdout points); Measured accuracy covers this local patch. Full-mat projection outside the patch is extrapolated.",
       "valid_region_m": {
         "frame": "mat",
         "x_range": [
