@@ -239,6 +239,34 @@ const works = [
     'Si et al. · arXiv 2610.01939',
     'https://arxiv.org/abs/2610.01939',
   ],
+  [
+    2,
+    'π1',
+    'Native Multimodal Embodied Model with Hierarchical Reasoning',
+    'Physical Intelligence · 2026',
+    'https://www.pi.website/',
+  ],
+  [
+    2,
+    'OpenAI Skydive',
+    'Real-Time Video-Native Computer-Use Agent',
+    'OpenAI · Dec 2026',
+    'https://openai.com/',
+  ],
+  [
+    2,
+    'DeepSeek-V4.1-Flash-1214',
+    'Native Multimodal Computer-Use & Parallel Tool Calling Checkpoint',
+    'DeepSeek · Dec 2026',
+    'https://api-docs.deepseek.com/quick_start/pricing',
+  ],
+  [
+    5,
+    'Decade of Interaction',
+    'Robot learning: From the decade of action to the decade of interaction',
+    'Danfei Xu et al. · Science Robotics · Dec 2026',
+    'https://www.science.org/doi/10.1126/scirobotics.aej9312',
+  ],
 ];
 const refs = $('#references');
 refs.innerHTML = `<div class="micro">Reading list</div><h2>${t('References <em>&amp; credits.</em>', '参考文献与致谢')}</h2>
