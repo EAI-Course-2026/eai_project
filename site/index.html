@@ -46,8 +46,11 @@
 <p>Six samples from a blue-cube demonstration. Watch the gap between a closing command and the gripper’s measured response.</p></div><figure class="sample"></figure></div>
 <div class="reels" id="policy-demo" hidden></div>
 <a class="more" href="story/index.html#policy-eval">See what changed when we moved the cube 3 cm ↗</a></section>
-<section id="guide"><div class="split"><div><div class="micro">03 / Agent tools</div><h2>Who decides <br><em>the next move?</em></h2></div>
-<div><p>An agent can request a new view, inspect joint readings and preview a path. A local controller checks motion limits, sends targets and reads back the encoders.</p><p>We also trained ACT and fine-tuned SmolVLA on demonstrations. Passing control to a learned skill and back in one autonomous episode remains an open experiment.</p></div></div>
+<section id="guide"><div class="split"><div><div class="micro">03 / Harness &amp; Agent tools</div><h2>Who decides <br><em>the next move?</em></h2></div>
+<div><p>RUA-101 decouples hardware ownership, workstation calibration, perception microservices, persistent Python execution, and multimodal VLM loops across six layers (L0–L5).</p><p>A single Broker + Workstation Profile core fans out to <code>./robot</code> CLI, MCP tools, Python SDK, and external agents—while keeping learned S1 policies (ACT / SmolVLA) isolated in their own environment.</p></div></div>
+<figure class="harness-arch"></figure>
+<figure class="api-tree"></figure>
+<figure class="fanout-arch"></figure>
 <figure class="flow"></figure></section>
 <section id="inspect" class="split"><div><div class="micro">04 / Geometry</div><h2>One pixel, <br><em>many depths.</em></h2><p>A point on the cube and a point on the desk can project to the same pixel. Change the assumed height to see where the camera ray intersects the surface.</p><a class="more" href="story/index.html#inspect">Explore the coordinate frames ↗</a></div><figure class="geometry"></figure></section>
 <section id="results"><div class="split"><div><div class="micro">05 / Offline results</div><h2>Can a policy <br>beat <em>holding still?</em></h2></div><div><p>On average, repeating the current pose gave a smaller six-step error than ACT. By step six, ACT predicted the recorded commands more closely. On windows with a changing gripper command, ACT also reduced gripper error.</p>

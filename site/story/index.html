@@ -106,13 +106,17 @@
 <section id="guide"><div class="micro">03 / Robot-use agents</div>
 <h2>一句话怎样落到一个关节？</h2>
 <p>可以把 Robot-Use Agent 理解为一个能通过工具观察和操作机器人的智能体。它读到“把蓝块放进盒子里”，需要决定看哪里、何时移动、是否再看一眼。本地控制器负责连续执行，外层模型不用逐个生成舵机读数。</p>
+<figure class="harness-arch"></figure>
+<figure class="api-tree"></figure>
+<figure class="fanout-arch"></figure>
 <figure class="flow"></figure>
-<p>图中 S2 表示任务层，S0 表示设备控制。点选虚线框，可以看到我们希望放在两层之间的 S1。它可以是一段 ACT 预测的动作，也可以是一段以语言为条件的 SmolVLA 动作。两条路线已有各自的执行入口，尚缺同一回合内由 Agent 调用策略、收回控制权并复核结果的记录。</p>
-<h3>三个入口，各自能做什么？</h3>
-<table><thead><tr><th>入口</th><th>模型可用的能力</th></tr></thead><tbody>
-<tr><td>外部 Agent 与 CLI</td><td>通过 <code>./robot</code> 读状态、看图、点动、规划、执行和停止。结果以 JSON 返回，宿主提供推理。</td></tr>
-<tr><td>项目内 Harness</td><td>用 <code>python</code> 和 <code>finish</code> 组织一轮任务。同一轮可保留中间变量，通过受限接口访问观测和跟随能力。</td></tr>
-<tr><td>相机 MCP</td><td>只提供相机状态和新图像。没有串口控制入口。</td></tr>
+<p>上方三张架构图分别展示了 RUA-101 从 L0 物理设备到 L5 多模态决策的六层 Harness 解耦、五大类 16 个统一原语树，以及由单一 Broker/Profile 向多入口扇出的服务管线。下方的交互图则把在线控制（S2 → S0）与离线学习（S1：ACT / SmolVLA）放在同一视图中对照。</p>
+<h3>四类入口，各自能做什么？</h3>
+<table><thead><tr><th>入口</th><th>模型与开发者可用的能力</th></tr></thead><tbody>
+<tr><td><code>./robot</code> CLI</td><td>覆盖 22 个命令（<code>capabilities</code>、<code>state</code>、<code>look</code>、<code>find</code>、<code>segment</code>、<code>measure</code>、<code>to-world</code>、<code>goto</code>、<code>gripper</code>、<code>home</code> 等），默认输出机器可读 JSON，<code>-H</code> 人读摘要，<code>console</code> 交互调试。</td></tr>
+<tr><td>MCP Server（<code>robot_tools.py</code>）</td><td>向外暴露 12 个结构化工具，供 Codex、Claude Code、DeepSeek Harness 等外部 Agent 直接发现并调用观察、感知、几何投影与受控运动。</td></tr>
+<tr><td>Python SDK 与项目内 Harness</td><td><code>Robot.from_config()</code> 绑定 Workstation Profile，提供 <code>python</code> 持久化内核与 <code>Episode</code> 会话，跨轮保留变量、结构化反馈与任务取消能力。</td></tr>
+<tr><td>学习策略服务（S1）</td><td>ACT 与 SmolVLA 运行在独立训练/推理环境，当前支持独立评估与回放，下一步并入统一 Broker 租约供上层按需交接。</td></tr>
 </tbody></table>
 <p>例如，外部 Agent 可以根据顶视提出一条路径。预览返回可达性和编号。发执行请求时，控制器还要核对编号和起点。执行完再读编码器，最后用相机看物体。预览只检查运动学和关节约束，桌上的杯沿仍可能挡住夹爪。</p>
 <p>已有的真机闭环案例是旧版上位机通过语音和工具调用，让腕部相机中的 ArUco 标记回到中央区域。它验证了选工具、移动和读反馈的链路。抓住蓝块还多了接触、提升、释放几个需要独立判断的事件。</p>
