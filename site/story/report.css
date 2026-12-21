@@ -439,10 +439,6 @@
 .attempt { display: block; position: relative; height: 16px; }
 .attempt::before { content: ''; position: absolute; top: 7px; width: 100%; border-top: 2px solid; opacity: .65; }
 .attempt i { position: absolute; right: 0; transform: translateX(50%); font: bold 14px/16px sans-serif; }
-.timeline { margin-left: 9px; padding: 0 0 0 20px; list-style: none; border-left: 2px solid var(--line); }
-.timeline li { position: relative; margin-bottom: 14px; }
-.timeline li::before { content: ''; position: absolute; left: -26px; top: .58em; width: 10px; height: 10px; background: var(--green); border-radius: 50%; }
-.timeline b { color: var(--green); margin-right: 12px; }
 @media(max-width: 1050px) {
   .paired { grid-template-columns: 1fr; }
   #points { max-width: 540px; margin: auto; }

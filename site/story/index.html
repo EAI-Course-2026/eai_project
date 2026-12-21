@@ -35,7 +35,7 @@
 <a class="sub" href="#walk">红块抓放推演</a>
 <a href="#trial">05　21 局真机对照</a>
 <a class="sub" href="#budget">耗时与结束原因</a>
-<a href="#case">06　成功局与 P02 实录</a>
+<a href="#case">06　成功局与抓放实录</a>
 <a href="#external">07　收益与推理成本</a>
 <a href="#outlook">08　下一步训练什么</a>
 <a href="#results">附录　离线回放</a>
@@ -94,7 +94,7 @@
 <p>我们把设备控制层称作 S0。低成本舵机带载时会滞后，停稳后也可能受重力影响而偏离目标。一次手动定点中，按模型计算的末端距指令不到 1 mm，底座轴却少走了 5 刻度，对应约 7.7 mm 的平面偏移。对边长 20 mm 的蓝块，这个量级足以改变指尖的接触位置。</p>
 <figure class="evidence"><figcaption>误差尺度对照　单位为毫米</figcaption>
 <div class="measure"><div>蓝块边长 <b>20</b></div><i></i><div>定点案例的平面偏移 <b>7.7</b></div><i style="width:38.5%"></i></div></figure>
-<p>控制器可以根据编码器复核关节位置，但从关节角推算的指尖坐标仍然依赖标定。积木有没有被推走，还得看相机。<a href="#case">P02 实录</a>展示了这两类反馈怎样配合。</p></section>
+<p>控制器可以根据编码器复核关节位置，但从关节角推算的指尖坐标仍然依赖标定。积木有没有被推走，还得看相机。<a href="#case">抓放实录</a>展示了这两类反馈怎样配合。</p></section>
 <section id="teach"><div class="micro">03 / Teleoperation</div>
 <h2>两台从臂，为什么只用一台抓东西？</h2>
 <p>我们有两台装着 SCS215 舵机的 SO-101。省下专用主臂的办法很直接。把一台的扭矩关掉，让人用手带动它，仍然读取编码器。另一台通电跟随，真正接触蓝块。两台在硬件上都是从臂，采集时才分出示教和执行两个角色。</p>
@@ -155,7 +155,7 @@
 <h2>一句话怎样落到一个关节？</h2>
 <p>可以把 Robot-Use Agent 理解为一个能通过工具观察和操作机器人的智能体。它读到“把蓝块放进盒子里”，需要决定看哪里、何时移动、是否再看一眼。本地控制器负责连续执行，外层模型不用逐个生成舵机读数。</p>
 <figure class="flow"></figure>
-<p>任务层 S2 可以先请求测量，根据返回坐标选择下探位置。到达低位后，控制器按条件尝试底座轴微调，并在合爪前检查偏差。若抓空，模型可以退开，让出被遮挡的顶视画面，再测量蓝块位置。工具给出坐标，模型决定如何重试。</p>
+<p>任务层 S2 可以先请求测量，根据返回坐标选择下探位置。到达低位后，控制器按条件尝试底座轴微调，并在合爪前检查偏差。若抓空，模型可以退开，让出被遮挡的顶视画面，再测量蓝块位置。工具给出坐标，模型决定如何重试。一次成功抓取中，底座轴经过两次微调，累计 4 刻度，停稳后按反馈推算的平面残差约为 1.15 mm。</p>
 <details><summary>展开工程架构、工具原语与服务入口</summary>
 <p>S0、S1、S2 表示控制职责。下图中的 L0 到 L5 则按软件和硬件的实现层次拆分系统。</p>
 <figure class="harness-arch"></figure>
@@ -214,22 +214,18 @@
 </section>
 <section id="case"><div class="micro">06 / Case study</div>
 <h2>四次入盒，时间差在哪里？</h2>
-<p>唯一首抓成功的是 P02 第 2 次。其余三局都经历了重试。把夹住蓝块的那条命令作为分界线，首抓成功局在第 15 条命令夹住，另外三局到第 27 至 36 条才夹住。此后搬运、释放和验收只用了 8 至 12 条命令。命令数的差距主要出现在夹住之前。</p>
+<p>四次成功中，一次首抓成功，三次经历了重试。把夹住蓝块的那条命令作为分界线，首抓成功局在第 15 条命令夹住，另外三局到第 27 至 36 条才夹住。此后搬运、释放和验收只用了 8 至 12 条命令。命令数的差距主要出现在夹住之前。</p>
 <figure class="evidence"><figcaption>成功局的命令分解　每行对应 50 条预算</figcaption>
 <div class="phase-key"><b>截至夹住</b><b>夹住后</b>浅色为剩余额度</div><div id="phases"></div></figure>
 <table><thead><tr><th>成功试次</th><th>秒 / 条</th><th>命令数比</th><th>耗时比</th></tr></thead><tbody id="phase-table"></tbody></table>
 <p>以首抓成功局为基准，P03 第 1 次用了 48 条命令，数量为基准的 2.09 倍，用时却达到 3.47 倍。平均每条命令分摊的时间从 10.1 秒升至 16.7 秒。尽管还剩两条命令，它用掉的 803 秒已经超过完整组耗尽命令时的平均用时。</p>
 <p>三局重试分别用了首抓成功局 1.65 至 2.09 倍的命令，耗时却放大到 2.25 至 3.47 倍。分摊时间包含模型思考、取图和动作执行。要判断重试时是上下文变长拖慢了推理，还是多次调用了耗时的视觉工具，需要逐步计时。首抓成功只有一个样本，尚不能据此推断普遍的增长规律。</p>
 <small>时长显示到整秒，均值和倍数按原始计时计算。命令以机器人接口调用为单位，不同命令包含的物理动作量可能不同。</small>
-<h3>P02 第 2 次：首次合爪就夹住了蓝块</h3>
-<p>左侧顶视能看清夹爪和盒口的位置，右侧腕视能看到积木离开夹爪。重点看成片第 28 至 30 秒。项目组以这段录像确认入盒，计入完整组的 4 次成功。该局实际用时 232 秒，另外三次重试成功的依据是系统日志。</p>
+<h3 id="rollout">首抓成功的 rollout</h3>
+<p>这是唯一一次首次抓取就成功的 rollout，整个过程只用了 23 条机器人命令，在四次成功中调用最少。</p>
 <figure class="evidence"><figcaption>顶视与腕视同步记录 <button id="replay">从 00:28 播放</button></figcaption>
-<video id="p02-video" poster="p02-hold.jpg" controls muted playsinline preload="metadata" src="../media/P02-combined.mp4" aria-label="P02 双视角抓放"></video>
+<video id="p02-video" poster="p02-hold.jpg" controls muted playsinline preload="metadata" src="../media/P02-combined.mp4" aria-label="首抓成功的双视角抓放"></video>
 <div id="still" hidden><img src="p02-hold.jpg" alt="28 秒，持块到达盒口"><img src="p02.jpg" alt="29 秒，蓝块留在白盒内"></div></figure>
-<ol class="timeline"><li><b>合爪前</b>低位阶段两次校正底座轴，累计 4 刻度。停稳后，按反馈推算的平面残差约为 1.15 mm。</li>
-<li><b>第 15 条命令</b>夹爪夹住蓝块，随后抬升并搬向白盒。腕视能帮助判断蓝块是否随夹爪移动。</li>
-<li><b>第 18 条命令</b>夹爪持块到达盒口，松爪后蓝块留在盒内。成片经过剪辑，时间码只用于定位画面。</li></ol>
-<p>这一局记录了 23 条机器人命令、19 次带用量回执的模型请求和 494,083 个 Token。一次模型请求可以组织多个动作，底层控制器又会为一次移动连续发送关节目标。这三个层次的频率不同。</p>
 </section>
 <section id="external"><div class="micro">07 / Discussion</div>
 <h2>工具带来多少收益，又花掉多少推理预算？</h2>
@@ -286,7 +282,7 @@
 <section id="stack"></section>
 <section id="sources"><div class="micro">Appendix / Provenance</div>
 <h2>实现与数据来源</h2>
-<p>RUA 真机统计来自项目组《开题实验报告与消融说明》第 3、5 节、三位置汇总表及补充的 21 局计时记录。新版逐局汇报更新了截断原因、成功阶段和 P02 判分。P02 双路成片对应完整组 P02 第 2 次。ACT 采用 2026 年 12 月 20 日 B 臂 10k 真机评测。Galaxea 微调观察来自项目组的小规模验证。</p>
+<p>RUA 真机统计来自项目组《开题实验报告与消融说明》第 3、5 节、三位置汇总表及补充的 21 局计时记录。ACT 采用 2026 年 12 月 20 日 B 臂 10k 真机评测。Galaxea 微调观察来自项目组的小规模验证。</p>
 <p>图 9、17、18 引自 Truman Hickok 的 <a href="https://so101-bench.github.io/assets/paper-9eb0bad2dd.pdf">SO-101 Bench 原论文</a>。外部实验的任务、硬件和时间口径各异，分别按原研究解读。</p>
 <p>复旦大学具身智能课程项目 · 2026 年 12 月。工作台使用 macOS、Python 3.12、LeRobot 0.7.0 和项目的 SCS215 硬件插件。控制与训练分别锁定依赖。</p>
 <p>关节映射见 <code>leader_follower.py</code>，数据导出见 <code>policy/data/datasets.py</code>。图中蓝块示教来自 A 组 r01 导出索引 46 的第 68–73 帧，按日志摘要匹配。图像时间差取两个相机时间戳之差的绝对值。</p>

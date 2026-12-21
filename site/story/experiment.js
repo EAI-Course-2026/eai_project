@@ -20,7 +20,7 @@
     ] },
     { name: 'RUA Full', trials: [
       [limit(716), limit(774), success(545, 41, 30, '退开重测后夹住')],
-      [limit(718), success(231.74, 23, 15, '首抓，录像确认'), limit(733)],
+      [limit(718), success(231.74, 23, 15, '首抓'), limit(733)],
       [success(803, 48, 36, '多轮调整'), limit(748), success(521, 38, 27, '一次重试')]
     ] }
   ];
