@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RUA-101：面向低精度机械臂的分层具身架构与双从臂遥操管线</title>
-<meta name="description" content="从双从臂示教到 Agent 工具调用。交互查看关节映射、蓝块示教、离线预测与相机几何。">
+<title>RUA-101：通用模型如何借助工具控制低成本机械臂？</title>
+<meta name="description" content="SO-101 真机上的 21 局积木入盒实验。比较 DeepSeek 使用三种控制接口时的成功率、耗时和结束原因。">
 <link rel="preload" href="../fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,6 +12,7 @@
 <script defer src="../evidence.js"></script><script defer src="../media.js"></script><script defer src="../app.js"></script>
 <script defer src="../catalog.js"></script>
 <link rel="stylesheet" href="report.css">
+<script defer src="experiment.js"></script>
 <script defer src="walk.js"></script>
 </head>
 <body class="report">
@@ -20,35 +21,50 @@
 <div class="mast"><div>
 <div class="crumb">FUDAN UNIVERSITY　 ›　 EMBODIED AI</div>
 <div class="edition"><b>技术报告</b><time datetime="2026-12">2026 年 12 月</time></div>
-<h1><span>RUA<em>-101</em></span>：面向低精度机械臂的分层具身架构与双从臂遥操管线</h1>
-<div class="jump"><a href="#guide">系统架构</a><a href="#walk">抓放推演</a><a href="#stack">技术栈</a><a href="#references">参考文献</a><a href="https://github.com/EAI-Course-2026/eai_project">GitHub ↗</a></div>
+<h1><span>RUA<em>-101</em></span>：通用模型如何借助工具控制低成本机械臂？</h1>
+<div class="jump"><a href="#guide">系统架构</a><a href="#trial">21 局实验</a><a href="#case">真机录像</a><a href="#references">参考文献</a><a href="https://github.com/EAI-Course-2026/eai_project">GitHub ↗</a></div>
 </div></div><main class="reading">
 <aside class="toc" id="toc"><strong>目录</strong>
-<a href="#overview">概览　核心问题</a>
-<a href="#review">文献综述</a>
-<a class="sub" href="#grounding">从技能选择到写程序</a>
-<a class="sub" href="#comparison">如何比较 Agent</a>
-<a href="#teach">01　两台从臂，一人示教</a>
-<a href="#learn">02　从示教到自主抓放</a>
-<a href="#guide">03　谁决定下一个动作</a>
-<a class="sub" href="#walk">3.1　红块抓放六轮推演</a>
-<a href="#inspect">04　一个像素有多远</a>
-<a href="#results">05　保持不动能得几分</a>
-<a href="#trial">06　如何验证一次抓放</a>
-<a href="#stack">07　技术栈</a>
+<a href="#overview">00　研究主张</a>
+<a href="#review">01　谁来决定下一步</a>
+<a href="#inspect">02　夹爪为什么会偏</a>
+<a href="#teach">03　从示教到策略</a>
+<a class="sub" href="#learn">ACT 与位置偏移</a>
+<a class="sub" href="#vla">VLA 与新物体</a>
+<a href="#guide">04　RUA 如何决策</a>
+<a class="sub" href="#walk">红块抓放推演</a>
+<a href="#trial">05　21 局真机对照</a>
+<a class="sub" href="#budget">耗时与结束原因</a>
+<a href="#case">06　成功局与 P02 实录</a>
+<a href="#external">07　收益与推理成本</a>
+<a href="#outlook">08　下一步训练什么</a>
+<a href="#results">附录　离线回放</a>
+<a href="#stack">技术栈</a>
 <a href="#sources">附录　实现与数据来源</a>
 <a href="#references">文献　按主题查阅</a>
 <small>← → 切换章节<br>⤢ 放大图表　Esc 退出</small></aside>
 <article>
 <section class="story-head" id="overview">
-<div class="take"><strong>KEY TAKEAWAYS　/　核心问题</strong>
-<ul><li><b>怎么教动作？</b> 手动带动一台从臂，让另一台抓取积木。模型学习的是执行臂实际收到的关节目标。</li>
-<li><b>谁决定下一步？</b> Agent 可以临时写出判断逻辑。能否提起红块，取决于闭爪后读到了什么反馈。</li>
-<li><b>如何评价策略？</b> 在 158 个离线窗口里，保持当前姿态的平均误差更低。只看夹爪目标明显变化的窗口，ACT 更接近示教。</li></ul></div>
+<div class="micro">00 / Introduction</div>
+<h2>我们选择 Robot Use，让通用模型根据反馈决定下一步</h2>
+<p>蓝块挪开 3 厘米，学过抓取的机械臂还在原处合爪。能否让模型发现变化，重新测量，再决定从哪里下探？</p>
+<p>在 RUA-101 中，我们让 DeepSeek 指挥 SO-101 机械臂。模型通过工具和执行环境（<strong>Harness</strong>）测量位置、控制动作、读取反馈。21 局有效实验中，只有使用完整工具的模型成功入盒。</p>
+<figure class="evidence"><figcaption><b>自主入盒率</b> 三个起点，21 局有效记录</figcaption><div id="rates"></div></figure>
+<p><strong>完整工具组在三个起点都实现了自主入盒。</strong><a href="#trial">这 21 局真机对照</a>支持我们在这个工位上的判断：把空间测量和动作校正交给可靠的工具，能让模型更有效地执行抓放。</p>
+<p>我们押注的长期方向是让模型通过强化学习掌握使用工具的策略，同时保留精确执行动作的控制器。本次实验检验了其中的 Harness 环节。<a href="#outlook">哪些决策值得训练进模型？</a></p>
 <div class="reels" hidden></div>
 </section>
-<section id="review"><div class="micro">Related work</div><h2>文献综述｜谁来写下一步？</h2>
-<p>把红块放进盒子，最省事的接口是给模型一个现成的抓放技能。如果夹爪闭合后抓空了，谁负责决定是否再看一眼？沿着 <a data-ref="14">Isola 对 Robot-Use Agent 的讨论</a>，可以把这个问题拆成技能选择、程序生成和执行反馈三部分。</p>
+<section id="review"><div class="micro">01 / Related work</div><h2>夹爪抓空后，谁来决定下一步？</h2>
+<p>同样一句“把蓝块放进白盒”，四条路线会把纠偏的责任交给不同的环节。</p>
+<figure class="evidence"><figcaption>四种路线如何把观测变成动作</figcaption>
+<div class="routes">
+<div><b>腕视伺服</b><span>目标与中心的像素差</span><span>几何换算与纠偏规则</span><span>相对位移</span></div>
+<div><b>ACT</b><span>图像和关节读数</span><span>从示范学习的策略</span><span>一段关节目标</span></div>
+<div><b>VLA</b><span>图像、状态和指令</span><span>语言条件动作策略</span><span>一段动作</span></div>
+<div><b>RUA</b><span>任务、图像和反馈</span><span>通用模型选择工具</span><span>调用、复核或重试</span></div>
+</div></figure>
+<p><a href="https://arxiv.org/abs/2612.06021">Fast-RUA</a> 训练模型调用三维感知工具，<a href="https://arxiv.org/abs/2611.18562">PEAR</a> 让推理模型在仿真里学习输出末端位姿。两者都追问推理模型怎样学会操作机器人。我们先固定模型，只改变它能调用的接口。</p>
+<p>把蓝块放进盒子，最省事的接口是给模型一个现成的抓放技能。如果夹爪闭合后抓空了，谁负责决定是否再看一眼？沿着 <a data-ref="14">Isola 对 Robot-Use Agent 的讨论</a>，可以把这个问题拆成技能选择、程序生成和执行反馈三部分。</p>
 <h3 id="grounding">从选择技能到编写程序</h3>
 <p><a data-ref="15">SayCan</a> 把语言模型对任务相关性的判断，与机器人在当前状态下完成技能的可能性结合起来。它能从已有技能中选出下一步。<a data-ref="16">Code as Policies</a> 则让模型编写调用感知和控制接口的程序。于是“夹爪没有夹住就重新定位”可以成为当场写出的条件分支。</p>
 <p>反馈如何进入模型也有代价。<a data-ref="17">LangNav</a> 把导航场景转成文字描述，<a data-ref="18">Pollini 等</a>研究模拟移动机器人处理语音和文字命令时的延迟。移到桌面抓放，文字可以描述红块在哪一侧，指尖与物体相差多远仍需要几何测量。模型等待、取图和运动也应分别计时。</p>
@@ -60,7 +76,26 @@
 <tr><td><a data-ref="27">PyRUA-Lean</a></td><td>缩短工具返回和上下文时，哪些反馈必须保留？</td></tr>
 <tr><td><a data-ref="25">Fast-RUA</a></td><td>几何测量交给工具后，哪些控制分支仍由模型生成？<a href="#walk">看六轮推演 ↓</a></td></tr></tbody></table>
 </section>
-<section id="teach"><div class="micro">01 / Teleoperation</div>
+<section id="inspect"><div class="micro">02 / Geometry &amp; control</div>
+<h2>画面里已经对准，夹爪为什么还会偏？</h2>
+<p>最初我们只用腕部相机。让蓝块向画面中心靠拢很直观，困难出在最后一次下探。相机随手腕移动，积木到镜头的距离也在变。相机和夹爪之间的标定误差叠加运动学误差，纯腕视伺服始终没能稳定完成抓取。</p>
+<h3>一个像素有多远？</h3>
+<p>从顶视图点选蓝块中心，相机只给出一条射线。蓝块顶面和桌面都能截到它。下图保持相机和像素不变，把物体高度从零往上拉，观察交点如何向相机正下方移动。H 代表相机离桌面的高度。</p>
+<figure class="geometry"></figure>
+<p>假设相机高 600 毫米，积木高 30 毫米，顶面中心距相机垂足 200 毫米。把顶面像素投到桌面上，水平方向就会多走 200 × 30 ÷ (600 − 30) ≈ <strong>10.5 毫米</strong>。这是相似三角形算例。</p>
+<h3>从屏幕到两指之间</h3>
+<ol>
+<li>先还原显示坐标。在完整的 640 × 480 原始帧上，若显示旋转了 180°，就用 (639 − u, 479 − v) 换回去。每帧以实际旋转信息为准。</li>
+<li>用相机内参去畸变，把视线变换到基座坐标系。给定相机中心 o、射线方向 d 和平面 n·X = b，交点为 X = o + d (b − n·o) / (n·d)。</li>
+<li>根据指垫接触位置确定工具中心点 TCP。把它与机械臂末端坐标系的偏移纳入逆运动学，再检查关节限制和接近方向。五个运动轴无法独立指定任意六维位姿。</li>
+</ol>
+<p>仓库保存过一次用 15 组样本、Park 方法求出的腕相机到夹爪变换。固定顶视的候选标定仍以标定板为参考。板到基座的配准和实际抓取点的误差需要另外测量。分割模型即使给出了完整掩膜，也还缺高度和几何关系。</p>
+<h3>关节到位和夹住物体是两次不同的检查</h3>
+<p>我们把设备控制层称作 S0。低成本舵机带载时会滞后，停稳后也可能受重力影响而偏离目标。一次手动定点中，按模型计算的末端距指令不到 1 mm，底座轴却少走了 5 刻度，对应约 7.7 mm 的平面偏移。对边长 20 mm 的蓝块，这个量级足以改变指尖的接触位置。</p>
+<figure class="evidence"><figcaption>误差尺度对照　单位为毫米</figcaption>
+<div class="measure"><div>蓝块边长 <b>20</b></div><i></i><div>定点案例的平面偏移 <b>7.7</b></div><i style="width:38.5%"></i></div></figure>
+<p>控制器可以根据编码器复核关节位置，但从关节角推算的指尖坐标仍然依赖标定。积木有没有被推走，还得看相机。<a href="#case">P02 实录</a>展示了这两类反馈怎样配合。</p></section>
+<section id="teach"><div class="micro">03 / Teleoperation</div>
 <h2>两台从臂，为什么只用一台抓东西？</h2>
 <p>我们有两台装着 SCS215 舵机的 SO-101。省下专用主臂的办法很直接。把一台的扭矩关掉，让人用手带动它，仍然读取编码器。另一台通电跟随，真正接触蓝块。两台在硬件上都是从臂，采集时才分出示教和执行两个角色。</p>
 <p>两条 USB 转 TTL 总线各自寻址。主机先读示教臂，计算目标，再写给执行臂并回读。即使两边装的是同款舵机，装配零点、标定行程和关节方向也可能不同。直接复制读数会让执行臂在接管时突然跳到另一个姿态。</p>
@@ -72,7 +107,7 @@
 <p><a href="https://tonyzhaozh.github.io/aloha/">ALOHA</a> 用遥操作采集双手协作示范。这里两台臂只产生一条操作物体的轨迹。<a href="https://egomimic.github.io/">EgoMimic</a> 把人类第一视角示范和机器人示范放在一起训练。我们多用一台臂，换来与执行关节直接对应的监督信号，省去了从人手视频推断关节动作的一步。</p>
 <p>代价也很具体。每换一种物体、初态或失败恢复方式，都要有人再做。腕部相机拍到的是机器手边的画面，无法代替人在日常环境中看到的场景。</p>
 </section>
-<section id="learn"><div class="micro">02 / Imitation learning</div>
+<section id="learn"><div class="micro">03.1 / Imitation learning</div>
 <h2>蓝块的六帧记录，哪一条线才是答案？</h2>
 <p>这里取 A 组导出编号 46 的一段真实示教，任务文字是 <em>Put the blue cube in the box.</em> 从第 68 帧向后拖动。示教臂的开度下降得最快，另外两条线还留在上方。</p>
 <figure class="sample"></figure>
@@ -87,9 +122,10 @@
 <h3>下一段动作能赶在上一段结束前算完吗？</h3>
 <p>在 Apple Silicon 上用 MPS 推理，准备一段 30 步动作的耗时中位数是 78.5 毫秒，比执行一步还长。于是我们在当前段还剩两步时就开始算下一段。r09 的 <strong>11 次预取全部赶上了切换</strong>。段内相邻动作的间隔中位数为 71.3 毫秒，跨段为 71.5 毫秒。</p>
 <details><summary>训练与部署参数</summary>
-<p>训练时每批 8 个样本，动作块长度为 50 步。部署时每段执行 30 步，提前 2 步预取。顶视与腕视均旋转 180°。录像为 30 fps，底栏显示录像时间。<a href="#results">第 05 节</a>用另一批示教做离线回放，衡量预测动作与记录的差距。</p></details>
+<p>训练时每批 8 个样本，动作块长度为 50 步。部署时每段执行 30 步，提前 2 步预取。顶视与腕视均旋转 180°。录像为 30 fps，底栏显示录像时间。<a href="#results">离线回放附录</a>用另一批示教做离线回放，衡量预测动作与记录的差距。</p></details>
 <h3 id="policy-eval">把蓝块挪开 3 厘米，还能抓住吗？</h3>
 <p>录完演示后，我们用同一套单位置示范训练出的 ACT 10k 做了 13 轮真机评测，共记录 4,597 步。蓝块放在示教位置时，<strong>9 次有效试验全部入盒</strong>，从起跑到松爪的中位时间为 11.53 秒（11.20–12.47 秒）。把蓝块分别向右、向左、向前挪 3 厘米，各试一次，<strong>三次都夹偏了</strong>。</p>
+<figure class="evidence"><figcaption>ACT 10k　14 条单位置示范训练，每个符号代表一次有效试验</figcaption><div class="dots">示教位置　<span aria-hidden="true">●●●●●●●●●</span>　9/9<br>偏移 3 cm　<span aria-hidden="true">× × ×</span>　0/3</div></figure>
 <table><thead><tr><th>真机指标</th><th>示教位置</th><th>偏移 3 cm</th></tr></thead>
 <tbody><tr><td>成功入盒 / 有效试验</td><td>9 / 9</td><td>0 / 3</td></tr>
 <tr><td>抓取时底座转角指令中位数</td><td>−2.76%</td><td>−2.79%</td></tr>
@@ -103,14 +139,29 @@
 <details><summary>为什么是 13 轮，却只有 12 次有效试验？</summary>
 <p>示教位置共启动 10 次。第 3 次没有把蓝块放回起点，中途停止。按全部启动计为 9/10，按有效试验计为 9/9。表中指令和时序统计保留了这轮已有的记录，时序取各轮中位数的中位数。录像 r09 属于此前的演示，单独计数。偏移组每个方向只有一次观测。</p></details>
 </section>
-<section id="guide"><div class="micro">03 / Robot-use agents</div>
+<section id="vla"><div class="micro">03.2 / Vision-language-action</div>
+<h2>加上语言指令，策略能应付新物体吗？</h2>
+<p>视觉语言动作模型（VLA）把指令也作为动作生成的条件。我们采集了本工位的示教数据，微调了当时表现领先的 Galaxea G0.5。小规模验证中，模型有时能按指令行动，但我们没有观察到稳定的指令遵循能力，也没有看到明确的泛化改善。</p>
+<p><a href="https://so101-bench.github.io/">SO-101 Bench</a> 用 138 件物体区分了三种情况：训练中见过的物体、熟悉类别的新实例，以及全新的类别。读下图时，沿同一行从实心圆看到空心圆，就能看到同一策略换到新类别后的表现。</p>
+<figure class="bench"><figcaption><a href="https://so101-bench.github.io/assets/paper-9eb0bad2dd.pdf#page=30">Truman Hickok，SO-101 Bench，图 18 ↗</a></figcaption>
+<a href="bench-18.png"><img loading="lazy" width="1630" height="885" src="bench-18.png" alt="各策略按物体划分的成功率。Galaxea 0.5 对已见物体的成功率约 76%，对未见类别约 40%。"></a></figure>
+<p>在这套仿真基准中，排名靠前的六个学习策略从已见物体换到未见类别，汇总成功率下降了 30 至 43 个百分点。这个结果衡量跨物体泛化。我们工位上的 ACT 测试改变的是同一物体的位置，两种难度要分开读。</p>
+<details><summary>展开 5 类任务与 3 种物体划分的完整对照</summary>
+<figure class="bench"><figcaption><a href="https://so101-bench.github.io/assets/paper-9eb0bad2dd.pdf#page=28">Truman Hickok，SO-101 Bench，图 17 ↗</a></figcaption>
+<a href="bench-17.png"><img loading="lazy" width="1630" height="790" src="bench-17.png" alt="SO-101 Bench 916 局主评测中各方法在 15 种任务与物体组合下的表现"></a></figure>
+</details>
+<p>如果通用模型已经能解释指令并选择下一步，局部策略再处理一次语言，能多解决哪些失败？我们保留 ACT 作为执行熟悉动作的候选技能。VLA 在这一分工中的额外收益仍是开放问题。语言计划是否帮助纠错，也需要与感知和运动精度分开分析。</p></section>
+<section id="guide"><div class="micro">04 / Robot-use agents</div>
 <h2>一句话怎样落到一个关节？</h2>
 <p>可以把 Robot-Use Agent 理解为一个能通过工具观察和操作机器人的智能体。它读到“把蓝块放进盒子里”，需要决定看哪里、何时移动、是否再看一眼。本地控制器负责连续执行，外层模型不用逐个生成舵机读数。</p>
+<figure class="flow"></figure>
+<p>任务层 S2 可以先请求测量，根据返回坐标选择下探位置。到达低位后，控制器按条件尝试底座轴微调，并在合爪前检查偏差。若抓空，模型可以退开，让出被遮挡的顶视画面，再测量蓝块位置。工具给出坐标，模型决定如何重试。</p>
+<details><summary>展开工程架构、工具原语与服务入口</summary>
+<p>S0、S1、S2 表示控制职责。下图中的 L0 到 L5 则按软件和硬件的实现层次拆分系统。</p>
 <figure class="harness-arch"></figure>
 <figure class="api-tree"></figure>
 <figure class="fanout-arch"></figure>
-<figure class="flow"></figure>
-<p>上方三张架构图分别展示了 RUA-101 从 L0 物理设备到 L5 多模态决策的六层 Harness 解耦、五大类 16 个统一原语树，以及由单一 Broker/Profile 向多入口扇出的服务管线。下方的交互图则把在线控制（S2 → S0）与离线学习（S1：ACT / SmolVLA）放在同一视图中对照。</p>
+</details>
 <h3>四类入口，各自能做什么？</h3>
 <table><thead><tr><th>入口</th><th>模型与开发者可用的能力</th></tr></thead><tbody>
 <tr><td><code>./robot</code> CLI</td><td>覆盖 22 个命令（<code>capabilities</code>、<code>state</code>、<code>look</code>、<code>find</code>、<code>segment</code>、<code>measure</code>、<code>to-world</code>、<code>goto</code>、<code>gripper</code>、<code>home</code> 等），默认输出机器可读 JSON，<code>-H</code> 人读摘要，<code>console</code> 交互调试。</td></tr>
@@ -124,23 +175,87 @@
 <p>ACT 用双视角和关节状态预测一段动作。SmolVLA 还接收任务文字。即使上层读懂了“改放另一边”，只见过固定盒位的策略也可能继续朝原位置运动。<a href="https://www.pi.website/blog/pi07">π0.7 对可引导性的讨论</a>提示我们把一次改口拆开测。模型有没有理解新目标？旧动作是否停止？机械臂最终是否去了新位置？</p>
 <p>计划中的交接先检查起始姿态、夹爪开度、相机方向和物体位置。只有一个执行器能写动作。遇到超时、目标丢失或用户打断，清掉未执行动作，核对最新反馈，再让任务层决定如何继续。</p>
 </section>
-<section id="walk"><div class="micro">03.1 / Code as policy</div><h2>一次抓放怎样在运行时展开？</h2>
+<section id="walk"><div class="micro">04.1 / Code as policy</div><h2>一次抓放怎样在运行时展开？</h2>
 <p><strong lang="en">Put the red cube in the box.</strong>　以下按 <a href="https://github.com/roboterax/Fast-RUA/blob/ff50c03655fc18ed111396f810a199d93b56a0b9/harness/src/rua_harness/robot/proxy.py">Fast-RUA 接口</a>改编。坐标和反馈均为教学假设，代码只供阅读。试着在第五轮更换夹持反馈，观察下一轮会去哪里。</p>
 <div id="program"></div>
 <p><strong>模型可以在运行时产生新的控制流。</strong> 前几轮保留的变量和函数让后续程序可以重新测量、修改抓取点，甚至跳回之前的步骤。这张交互图预写了两条分支，用来解释这种机制。</p>
 <p><a href="https://arxiv.org/html/2612.06021v1">Fast-RUA 论文的 LIBERO 案例</a>中，目标是一只碗。模型根据测量结果选择抓取点、检查候选位姿的可达性，等夹爪报告夹持后才抬升，再请求新图像。RUA-101 的夹爪反馈提供开度等读数，无法直接给出示例中的持物判定。</p></section>
-<section id="inspect"><div class="micro">04 / Geometry &amp; inference</div>
-<h2>一个像素有多远？</h2>
-<p>从顶视图点选蓝块中心，相机只给出一条射线。蓝块顶面和桌面都能截到它。下图保持相机和像素不变，把物体高度从零往上拉，观察交点如何向相机正下方移动。H 代表相机离桌面的高度。</p>
-<figure class="geometry"></figure>
-<p>假设相机高 600 毫米，积木高 30 毫米，顶面中心距相机垂足 200 毫米。把顶面像素投到桌面上，水平方向就会多走 200 × 30 ÷ (600 − 30) ≈ <strong>10.5 毫米</strong>。这是相似三角形算例。</p>
-<h3>从屏幕到两指之间</h3>
-<ol>
-<li>先还原显示坐标。在完整的 640 × 480 原始帧上，若显示旋转了 180°，就用 (639 − u, 479 − v) 换回去。每帧以实际旋转信息为准。</li>
-<li>用相机内参去畸变，把视线变换到基座坐标系。给定相机中心 o、射线方向 d 和平面 n·X = b，交点为 X = o + d (b − n·o) / (n·d)。</li>
-<li>根据指垫接触位置确定工具中心点 TCP。把它与机械臂末端坐标系的偏移纳入逆运动学，再检查关节限制和接近方向。五个运动轴无法独立指定任意六维位姿。</li>
-</ol>
-<p>仓库保存过一次用 15 组样本、Park 方法求出的腕相机到夹爪变换。固定顶视的候选标定仍以标定板为参考。板到基座的配准和实际抓取点的误差需要另外测量。分割模型即使给出了完整掩膜，也还缺高度和几何关系。</p>
+<section id="trial"><div class="micro">05 / Physical evaluation</div>
+<h2>同一个 DeepSeek，换一套工具能多完成几局？</h2>
+<p>每局从相同的准备姿态出发，把边长 20 mm 的蓝块放进白盒。松爪并退开后，蓝块必须完全在盒内、可见且稳定至少 3 秒，全程无人接触。我们在同一工位设置三个起点，位置相差约 5 cm。每局复原场景，重新建立模型上下文和工作目录。</p>
+<table><thead><tr><th>组别</th><th>模型拿到的接口</th><th>每点次数</th></tr></thead>
+<tbody><tr><td>Bare</td><td>原始双路图像、标定参数、关节读写。模型自行编程，调试计时。</td><td>1</td></tr>
+<tr><td>Minimal</td><td>双路图像、状态、夹爪和相对步进。可自行编程，每轴可移动 ±1、±5 或 ±10 mm。</td><td>3</td></tr>
+<tr><td>RUA Full</td><td>再增加空间测量、绝对定位、低位校正、合爪检查与遮挡后重测。</td><td>3</td></tr></tbody></table>
+<p>各组使用相同的 DeepSeek 版本和推理设置。每局最多 900 秒、5 轮抓取。Minimal 和 RUA Full 另有 50 条机器人命令的上限。两组使用相同预算，因此我们主要比较这两组。</p>
+<figure class="evidence"><figcaption>三个起点的自主入盒结果　成功次数 / 尝试次数</figcaption>
+<div class="paired"><div id="points"><img src="positions.png" width="640" height="480" loading="lazy" alt="固定顶视下，白盒位于左上，P01、P02、P03 位于机械臂右侧"><i></i></div>
+<div><div id="pick" role="group" aria-label="选择起点"><button>P01</button><button>P02</button><button>P03</button></div>
+<table><thead><tr><th>组别</th><th>P01</th><th>P02</th><th>P03</th><th>合计</th></tr></thead><tbody id="matrix"></tbody></table>
+<small id="point-note" aria-live="polite"></small></div></div></figure>
+<p>RUA Full 的 9 局中有 4 次成功，三个起点都至少成功一次。Minimal 的 9 次尝试均未完成。完整组的成功率比有限工具组高 <strong><span id="gain"></span> 个百分点</strong>。这组结果显示了完整 Harness 的正向作用。空间测量、绝对定位和末段纠偏一起加入，现有对照衡量的是整套工具的收益。</p>
+<details><summary>有效局、补跑与统计检验</summary>
+<p>测试按既定顺序执行。约 4 至 5 局出现硬件电压异常，另有若干轮遇到推理服务、访问权限或工具调用问题，其中主要是 SAM3 服务不稳定。项目组剔除这些异常记录，并补跑至各位置的计划有效局数。成功率的分母只包含补跑后的有效记录。</p>
+<p>对 RUA Full（4 成、5 败）和 Minimal（0 成、9 败）做 Fisher 精确检验。以完整组成功率更高为方向，单侧 p ≈ 0.041，双侧 p ≈ 0.082。样本来自三个位置的重复试验，同一位置的结果可能相关。我们据此报告明显的提升趋势，双侧检验未达到 0.05 显著性水平。</p>
+</details>
+<h3 id="budget">一局为什么结束？</h3>
+<p>Bare 在 P01 还没开始运动就耗尽了 15 分钟，另两局已经运动但未夹住。Minimal 有 8 局用完 50 条命令，另 1 局超时。RUA Full 没有超时，但它的 5 局失败全部先触及命令上限。</p>
+<figure class="evidence"><figcaption>结束原因（局）与平均耗时</figcaption>
+<div class="key"><span>● 成功</span><span>◆ 50 条命令</span><span>× 超时</span></div><div id="endings"></div>
+<div class="note" id="totals"></div></figure>
+<figure class="evidence"><figcaption>逐局用时（秒）　按尝试顺序排列</figcaption>
+<div class="key"><span>● 成功</span><span>◆ 50 条命令</span><span>× 超时</span></div>
+<div class="time-plot"><div class="ticks"><span>0</span><span>300</span><span>600</span><span>900 秒</span></div><div id="duration"></div></div></figure>
+<p>17 局（81.0%）因预算耗尽而停止。超时按 900 秒计，其他局按结束时刻计。图中的均值衡量一次尝试占用的时间。仅看 4 局成功记录，用时中位数为 533 秒，均值为 <strong><span id="success-time"></span> 秒</strong>，范围为 232 至 803 秒。</p>
+<h3>为什么完整组没有超时？</h3>
+<table><thead><tr><th>组别</th><th>耗尽命令的局数</th><th>这些局的平均时长</th><th>按命令折算</th></tr></thead><tbody id="budget-table"></tbody></table>
+<p>两组耗尽命令时平均都在 750 秒左右，距离 900 秒还剩两分多钟。Minimal 这 8 局的实际用时为 714 至 862 秒。先触及哪条限制，取决于执行 50 条命令花了多久。</p>
+<details><summary>查看 21 局的时长和结束原因</summary><table class="record-table"><thead><tr><th>组别</th><th>位置</th><th>次序</th><th>秒</th><th>结束原因</th></tr></thead><tbody id="records"></tbody></table></details>
+</section>
+<section id="case"><div class="micro">06 / Case study</div>
+<h2>四次入盒，时间差在哪里？</h2>
+<p>唯一首抓成功的是 P02 第 2 次。其余三局都经历了重试。把夹住蓝块的那条命令作为分界线，首抓成功局在第 15 条命令夹住，另外三局到第 27 至 36 条才夹住。此后搬运、释放和验收只用了 8 至 12 条命令。命令数的差距主要出现在夹住之前。</p>
+<figure class="evidence"><figcaption>成功局的命令分解　每行对应 50 条预算</figcaption>
+<div class="phase-key"><b>截至夹住</b><b>夹住后</b>浅色为剩余额度</div><div id="phases"></div></figure>
+<table><thead><tr><th>成功试次</th><th>秒 / 条</th><th>命令数比</th><th>耗时比</th></tr></thead><tbody id="phase-table"></tbody></table>
+<p>以首抓成功局为基准，P03 第 1 次用了 48 条命令，数量为基准的 2.09 倍，用时却达到 3.47 倍。平均每条命令分摊的时间从 10.1 秒升至 16.7 秒。尽管还剩两条命令，它用掉的 803 秒已经超过完整组耗尽命令时的平均用时。</p>
+<p>三局重试分别用了首抓成功局 1.65 至 2.09 倍的命令，耗时却放大到 2.25 至 3.47 倍。分摊时间包含模型思考、取图和动作执行。要判断重试时是上下文变长拖慢了推理，还是多次调用了耗时的视觉工具，需要逐步计时。首抓成功只有一个样本，尚不能据此推断普遍的增长规律。</p>
+<small>时长显示到整秒，均值和倍数按原始计时计算。命令以机器人接口调用为单位，不同命令包含的物理动作量可能不同。</small>
+<h3>P02 第 2 次：首次合爪就夹住了蓝块</h3>
+<p>左侧顶视能看清夹爪和盒口的位置，右侧腕视能看到积木离开夹爪。重点看成片第 28 至 30 秒。项目组以这段录像确认入盒，计入完整组的 4 次成功。该局实际用时 232 秒，另外三次重试成功的依据是系统日志。</p>
+<figure class="evidence"><figcaption>顶视与腕视同步记录 <button id="replay">从 00:28 播放</button></figcaption>
+<video id="p02-video" poster="p02-hold.jpg" controls muted playsinline preload="metadata" src="../media/P02-combined.mp4" aria-label="P02 双视角抓放"></video>
+<div id="still" hidden><img src="p02-hold.jpg" alt="28 秒，持块到达盒口"><img src="p02.jpg" alt="29 秒，蓝块留在白盒内"></div></figure>
+<ol class="timeline"><li><b>合爪前</b>低位阶段两次校正底座轴，累计 4 刻度。停稳后，按反馈推算的平面残差约为 1.15 mm。</li>
+<li><b>第 15 条命令</b>夹爪夹住蓝块，随后抬升并搬向白盒。腕视能帮助判断蓝块是否随夹爪移动。</li>
+<li><b>第 18 条命令</b>夹爪持块到达盒口，松爪后蓝块留在盒内。成片经过剪辑，时间码只用于定位画面。</li></ol>
+<p>这一局记录了 23 条机器人命令、19 次带用量回执的模型请求和 494,083 个 Token。一次模型请求可以组织多个动作，底层控制器又会为一次移动连续发送关节目标。这三个层次的频率不同。</p>
+</section>
+<section id="external"><div class="micro">07 / Discussion</div>
+<h2>工具带来多少收益，又花掉多少推理预算？</h2>
+<p>在 <a href="https://so101-bench.github.io/">SO-101 Bench</a> 的 60 局配对仿真中，Galaxea 0.5 单独执行成功 32 局。保留它负责抓取，再由 DeepSeek V4.1 Flash 通过 PyRUA-Lean 组织操作，成功数增至 39。在同一套工具下，各模型完成率从 55% 到 85% 不等。模型本身的决策能力依然影响结果。图中虚线表示 Galaxea 单独运行的基准。仿真会在语言模型计算时暂停计时。</p>
+<figure class="bench"><figcaption><a href="https://so101-bench.github.io/assets/paper-9eb0bad2dd.pdf#page=14">Truman Hickok，SO-101 Bench，图 9 ↗</a></figcaption>
+<a href="bench-9.png"><img loading="lazy" width="1630" height="675" src="bench-9.png" alt="60 局 Harness 和语言模型消融，斜线柱表示提前停止。右图按任务拆分 GPT-6.1 Sol 的表现。"></a></figure>
+<p>这个组合展示了另一种分工。即使局部抓取仍由 VLA 执行，上层模型也能在摆放和空间规划中发挥作用。我们关心的下一步是，熟悉动作交给 ACT 以后，哪些局部任务还需要语言输入？</p>
+<h3>单次调用更快，整局费用却更高</h3>
+<p><a href="https://research.nvidia.com/labs/srl/projects/astranomy/">NVIDIA Astranomy</a> 在 RoboLab-120 上对同一 GPT-6 Astra 进行了两种测试。直接策略每轮根据观测生成末端动作，智能体策略在持续的 Codex 会话里保留历史并使用工具。</p>
+<table><thead><tr><th>指标</th><th>直接策略</th><th>智能体策略</th></tr></thead><tbody>
+<tr><td>任务成功率</td><td>66.3%</td><td>74.8%</td></tr>
+<tr><td>单次平均推理延迟</td><td>18.56 秒</td><td>13.37 秒</td></tr>
+<tr><td>按延迟折算的串行调用频率</td><td>0.054 Hz</td><td>0.075 Hz</td></tr>
+<tr><td>每局平均 Token</td><td>16 万</td><td>3,090 万</td></tr>
+<tr><td>每局 API 费用</td><td>1.96 美元</td><td>36.40 美元</td></tr></tbody></table>
+<p>成功率提高 8.5 个百分点，费用约为原来的 18.6 倍。这里按原文摘要的每局口径列出用量和费用，原文图 2 图注另写作每成功局。调用频率取平均延迟的倒数，机械臂在两次推理之间仍能持续执行动作。</p>
+</section>
+<section id="outlook"><div class="micro">08 / Outlook</div>
+<h2>哪些决策值得训练进模型？</h2>
+<p>以一次空夹为例。现在我们会在提示词里写明张爪、抬高和重新对齐。未来，模型能否根据腕视遮挡程度和上次动作结果，自行判断该退多远、该换哪个视角、什么时候该停？这正是我们希望通过智能体强化学习（Agentic RL）训练的能力。</p>
+<figure class="evidence"><figcaption>从语言智能体到 Robot Use　团队的研究设想</figcaption>
+<div class="routes">
+<div><b>语言智能体</b><span>调用搜索与代码工具</span><span>读结果，决定是否重试</span><span>训练工具选择策略</span></div>
+<div><b>机器人智能体</b><span>调用测量与运动原语</span><span>看反馈，调整抓取点</span><span>训练观测与恢复策略</span></div>
+</div></figure>
+<p><a href="https://arxiv.org/abs/2612.06021">Fast-RUA</a> 让模型直接调用三维感知工具，先用精简的专家轨迹做监督微调，再进行仿真强化学习。在留出的 RoboLab 上，配对零样本成功率从微调后的 42.1% 升至 50.8%。<a href="https://arxiv.org/abs/2611.18562">PEAR</a> 则在仿真中训练推理模型直接输出末端位姿。两条路线都把物理交互的结果用于训练，模型需要自己解决的几何问题有所不同。</p>
 <h3>哪些计算值得摊销？</h3>
 <p><a href="https://yilundu.github.io/perspective/generalization_by_construction.html">杜亦伦提出的摊销边界</a>，区分了学习可以提前解决的重复决策，以及必须留给当前问题的选择。示教训练把反复出现的动作规律写进策略参数。换了盒子、目标或抓取条件，临场推理仍要决定能否沿用旧动作。</p>
 <p>在工程上，我们也可以复用固定工位标定，把逆运动学和限位检查封装成工具。每次给出新目标，求解仍要重做。相机移动、裁切或分辨率变化后要重新检查映射。蓝块位置和遮挡则每次都要再看。</p>
@@ -150,8 +265,10 @@
 <tr><td><a href="https://arxiv.org/abs/2611.18562v1">PEAR</a></td><td>在仿真中做强化学习，让推理模型直接给出末端位姿。</td></tr>
 <tr><td>RUA-101</td><td>保留外部模型，把训练预算用在真实示教的局部策略上。宿主可以沿用已有登录，推理成本仍由宿主或模型服务承担。</td></tr>
 </tbody></table>
+<p>我们选择长期保留测量、运动控制和保护工具，让模型学习何时调用它们。ACT 可以承担熟悉的高频局部动作。即使模型学会了选择正确的抓取点，S0 仍要在负载和重力下把夹爪送到那里。</p>
+<p>仿真需要反复渲染多路相机画面，大规模异步采样还要同时承担模型推理和环境运行的成本。本次课程项目把资源用于固定模型下的 Harness 对照，没有开展 Agentic RL 训练。21 局实验回答了今天怎样让 DeepSeek 更有效地操作机械臂。如何把有用的重试策略训练进模型，是我们接下来想研究的问题。</p>
 </section>
-<section id="results"><div class="micro">05 / Offline replay</div>
+<section id="results"><div class="micro">Appendix / Offline replay</div>
 <h2>如果一直不动，会得多少分？</h2>
 <p>先让一个最简单的预测器 Hold 参赛。它只读一次当前姿态，原样重复六步。拖动预测步，观察它与 ACT 的距离。勾选 SmolVLA 可以加入第三条曲线。</p>
 <figure class="chart"></figure>
@@ -164,20 +281,15 @@
 <p>使用 2026 年 12 月 2 日 A 组 r01 导出，留出回合编号 42–49。每隔 10 帧取一个窗口，加末窗和夹爪开合变化最大的窗口，按起点去重。两次预测的回合、起点帧、任务、状态和六步参考动作均逐条相同。窗口可能重叠。</p>
 <p>每个预测步对所有窗口和六轴的绝对误差取均值。前五轴标定范围为 −100 到 100，夹爪为 0 到 100。表中第二列再对六步平均，第三列只在选中的窗口上取夹爪六步平均。单位均为标定百分点。横轴第一步对应起始帧当拍的发送目标。</p>
 <p>两次均在 MPS 上离线推理，评测进程未打开硬件。每个窗口从示教状态重新开始，模型的预测不会改变下一张图。真机若在第一步就碰偏积木，后面的画面可能已离开训练分布。</p></details>
-</section>
-<section id="trial"><div class="micro">06 / Physical evaluation</div>
-<h2>怎样才算把蓝块放进了盒子？</h2>
-<p>最后回到开场的指令。模型说“完成”、关节到位、夹爪松开，都不能单独回答这个问题。需要一段能看到释放后蓝块最终位置的连续记录。</p>
-<blockquote>拟议试验 · 同一个蓝块和盒子，三处起点各两轮。每轮上限 120 秒，释放后物体在盒内稳定 3 秒才计成功。记录人工介入、超时和遮挡导致的无法判定。</blockquote>
-<p>参考 <a href="https://github.com/RLinf/RUABench">RUABench</a> 的任务组织方式，每轮保存初末帧、指令、模型版本、工具调用和结果。再参考 <a href="https://research.nvidia.com/labs/srl/projects/astranomy/">Astranomy</a> 的计时分析，把等待模型、读取图像、规划、实际运动和复核放到同一时间轴。并发时间只算一次。</p>
-<p>要检验几何工具是否值得做，可以固定模型和起点，交错运行基础点动与增加几何工具两种配置。若减少了模型调用，却花更多时间在重新观察和纠偏上，总时长未必下降。这个问题需要成对的真机记录来回答。</p>
 <details><summary>附加演示 · 笑脸轨迹规划</summary><svg viewBox="0 0 460 160" role="img" aria-label="两个点和一段微笑弧线，虚线为提笔段"><path d="M185 35H275L160 88" stroke="#8995aa" fill="none" stroke-dasharray="4 5"/><g fill="#164dff"><circle cx="185" cy="35" r="6"/><circle cx="275" cy="35" r="6"/></g><path d="M160 88Q230 163 300 88" fill="none" stroke="#164dff" stroke-width="6" stroke-linecap="round"/></svg><p>手工规划的两点一弧，虚线表示提笔。实际落笔还需要测笔尖 TCP、纸面高度与可达范围。</p></details>
 </section>
 <section id="stack"></section>
 <section id="sources"><div class="micro">Appendix / Provenance</div>
 <h2>实现与数据来源</h2>
+<p>RUA 真机统计来自项目组《开题实验报告与消融说明》第 3、5 节、三位置汇总表及补充的 21 局计时记录。新版逐局汇报更新了截断原因、成功阶段和 P02 判分。P02 双路成片对应完整组 P02 第 2 次。ACT 采用 2026 年 12 月 20 日 B 臂 10k 真机评测。Galaxea 微调观察来自项目组的小规模验证。</p>
+<p>图 9、17、18 引自 Truman Hickok 的 <a href="https://so101-bench.github.io/assets/paper-9eb0bad2dd.pdf">SO-101 Bench 原论文</a>。外部实验的任务、硬件和时间口径各异，分别按原研究解读。</p>
 <p>复旦大学具身智能课程项目 · 2026 年 12 月。工作台使用 macOS、Python 3.12、LeRobot 0.7.0 和项目的 SCS215 硬件插件。控制与训练分别锁定依赖。</p>
-<p>关节映射见 <code>leader_follower.py</code>，数据导出见 <code>policy/data/datasets.py</code>。图中蓝块示教来自 A 组 r01 导出索引 46的第 68–73 帧，按日志摘要匹配。图像时间差取两个相机时间戳之差的绝对值。</p>
+<p>关节映射见 <code>leader_follower.py</code>，数据导出见 <code>policy/data/datasets.py</code>。图中蓝块示教来自 A 组 r01 导出索引 46 的第 68–73 帧，按日志摘要匹配。图像时间差取两个相机时间戳之差的绝对值。</p>
 <p>工具入口见 <code>scripts/robot.py</code>、<code>robot_tools.py</code> 与 <code>applications/agent/episode.py</code>。历史回中案例来自 2026 年 10 月 25 日网页真机 Agent 报告。腕部手眼结果取自 <code>calibration/vision/hand_eye_result.json</code>。</p>
 <p>离线评测使用 <code>smolvla_pnp_eval.py</code> 的六步协议。站点的 <code>scripts/showcase/evidence.mjs</code> 从两份逐窗预测重新计算统计量并与原报告核对。原始视频、训练数据和模型留在本地。</p>
 <a href="#overview">返回开头 ↑</a>　<a href="../index.html" lang="en">English overview ↗</a>
