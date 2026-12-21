@@ -556,6 +556,36 @@ figure .arch-canvas svg text.t-edge {
   font-weight: 500;
   fill: #4e3b2c;
 }
+figure .arch-canvas svg text.t-edge-g {
+  font-size: 11px;
+  font-weight: 500;
+  fill: #1d5738;
+}
+figure .arch-canvas svg text.t-edge-d {
+  font-size: 11px;
+  font-weight: 500;
+  fill: #4c5a68;
+}
+figure .arch-canvas svg text.t-tier {
+  font-family: 'Hanken Grotesk', 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  fill: #15281e;
+  letter-spacing: -0.01em;
+}
+figure .arch-canvas svg text.t-hz {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  fill: #087847;
+}
+figure.s012-arch .arch-canvas svg text.t-layer {
+  font-family: 'Hanken Grotesk', 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+}
+figure.s012-arch .arch-canvas svg text.t-sub {
+  font-size: 10.8px;
+}
 .arch-foot {
   border-top: 1px solid var(--line);
   padding: 12px 22px;
