@@ -515,3 +515,6 @@
   .task-prompt::details-content { content-visibility: visible; }
   .task-prompt button { display: none; }
 }
+.pilot-config th { white-space: nowrap; }
+.pilot-digests dd { margin: 0 0 12px; }
+.pilot-digests code { word-break: break-all; }

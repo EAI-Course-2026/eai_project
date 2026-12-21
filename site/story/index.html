@@ -39,7 +39,7 @@
 <a href="#case">06　成功局与抓放实录</a>
 <a href="#external">07　收益与推理成本</a>
 <a href="#outlook">08　下一步训练什么</a>
-<a href="#prompts">附录　原始提示词</a>
+<a href="#prompts">附录　模型与提示词</a>
 <a href="#results">附录　离线回放</a>
 <a href="#stack">技术栈</a>
 <a href="#sources">附录　实现与数据来源</a>
@@ -189,7 +189,7 @@
 <tbody><tr><td>Bare</td><td>原始双路图像、标定参数、关节读写。模型自行编程，调试计时。</td><td>1</td></tr>
 <tr><td>Minimal</td><td>双路图像、状态、夹爪和相对步进。可自行编程，每轴可移动 ±1、±5 或 ±10 mm。</td><td>3</td></tr>
 <tr><td>RUA Full</td><td>再增加空间测量、绝对定位、低位校正、合爪检查与遮挡后重测。</td><td>3</td></tr></tbody></table>
-<p>各组使用相同的 DeepSeek 版本和推理设置。每局最多 900 秒、5 轮抓取。Minimal 和 RUA Full 另有 50 条机器人命令的上限。两组按相同上限统计。<a href="#prompts">查看仓库提示词原文与预算差异</a>。</p>
+<p>各组使用相同的 DeepSeek 模型入口和推理设置。每局最多 900 秒、5 轮抓取。Minimal 和 RUA Full 另有 50 条机器人命令的上限。两组按相同上限统计。<a href="#prompts">查看模型版本、提示词与预算差异</a>。</p>
 <figure class="evidence"><figcaption>三个起点的自主入盒结果　成功次数 / 尝试次数</figcaption>
 <div class="paired"><div id="points"><img src="positions.png" width="640" height="480" loading="lazy" alt="固定顶视下，白盒位于左上，P01、P02、P03 位于机械臂右侧"><i></i></div>
 <div><div id="pick" role="group" aria-label="选择起点"><button>P01</button><button>P02</button><button>P03</button></div>
@@ -267,7 +267,24 @@
 <p>仿真需要反复渲染多路相机画面，大规模异步采样还要同时承担模型推理和环境运行的成本。本次课程项目把资源用于固定模型下的 Harness 对照，没有开展 Agentic RL 训练。21 局实验回答了今天怎样让 DeepSeek 更有效地操作机械臂。如何把有用的重试策略训练进模型，是我们接下来想研究的问题。</p>
 </section>
 <section id="prompts"><div class="micro">Appendix / Task prompts</div>
-<h2>DeepSeek 抓放任务的原始提示词</h2>
+<h2>DeepSeek 实验配置与原始提示词</h2>
+<h3 id="pilot-runtime">模型与 dsh 版本冻结记录</h3>
+<p>2026 年 12 月 20 日的读图和机械臂验收日志记录了同一套运行配置。dsh 模型目录将 <code>deepseek-flash</code> 标为 <strong>DeepSeek-V4.1-Flash</strong>。请求和响应都只给出这个别名，无法据此锁定服务端权重版本。</p>
+<table class="pilot-config"><tbody>
+<tr><th scope="row">模型服务</th><td><code>deepseek-official</code>，Messages API，支持文本与图像输入</td></tr>
+<tr><th scope="row">推理参数</th><td><code>thinking.type = enabled</code>，每次请求的输出上限 <code>max_tokens = 256000</code></td></tr>
+<tr><th scope="row">运行环境</th><td><code>@deepseek-ai/dsh@0.3.0-rc.4</code>，Node.js <code>v24.21.0</code>，每局启动独立的 <code>headless</code> 进程</td></tr>
+<tr><th scope="row">模型工具</th><td>只开放 <code>bash</code> 和 <code>read_image</code>。模型通过 shell 调用各组允许的机器人命令。</td></tr>
+<tr><th scope="row">计数口径</th><td>每局 900 秒。中继最多接受 300 次模型请求，机器人命令另计。</td></tr>
+</tbody></table>
+<details class="pilot-digests"><summary>查看配置和原文的 SHA-256 校验值</summary>
+<p>本机实测 Node.js 版本低于安装包声明的版本范围 <code>^24.22.3 || &gt;=26.13.1</code>。以下摘要覆盖配置文件原始字节和两段 UTF-8 任务文本。任务文本保留授权占位符与末尾换行。</p>
+<dl><dt>dsh-minimal.yml</dt><dd><code>b6cbb7c56b9f9c95d3862088cfcfc692a60bcf6acc7027ffd23cba882d8eb61f</code></dd>
+<dt>cli_ablation_minimal.md</dt><dd><code>26ae533c1cfa09d50db8923e9e6840649093216b5eee1c2bb53f7848a1e484a9</code></dd>
+<dt>cli_ablation_rua.md</dt><dd><code>e64b0afd1a2b74534e0a003f7165a62289eae1524115261ddeb8358601b62dd5</code></dd></dl>
+</details>
+<p><a href="pilot-freeze.json" download>下载冻结清单（JSON）</a>，包含运行版本、安装包完整性摘要、dsh 配置补丁与两组提示词原文。</p>
+<h3>CLI 任务提示词</h3>
 <p>两组都从同一句抓放指令开始。Minimal 要求模型根据画面逐步移动，RUA 还说明了如何测量位置、判断是否夹住，以及怎样为搬运和验收留出命令。</p>
 <p>下文保留仓库中 <code>deepseek_pilot.py</code> 读取的两份 CLI 模板原文。运行时，程序将 <code>&lt;RUA_LEASE&gt;</code> 替换为当局授权值。这个入口只提供 Minimal 和 RUA 两种配置。</p>
 <blockquote>模板中的命令预算分别为 25 条和 50 条。<a href="#trial">第 05 节的 21 局记录</a>对两组都按 50 条统计。仓库的默认计划为 6 局，无法据此还原全部 21 局实际收到的提示词。</blockquote>
