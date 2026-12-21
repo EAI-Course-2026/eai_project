@@ -78,15 +78,9 @@ CATALOGUE: tuple[DetectorEntry, ...] = (
     DetectorEntry(
         name="sam3-http",
         install="run SAM 3 HTTP microservice in a separate environment and pass endpoint",
-        summary="remote SAM 3 promptable segmentation over HTTP (/v1/segment)",
+        summary="remote SAM 3 open-vocabulary detection & promptable segmentation over HTTP",
         evidence="mask", latency_s=0.35, needs_weights=True,
         tasks=("generic object", "segmentation"), deployment="http"),
-    DetectorEntry(
-        name="grounding-dino-http",
-        install="run Grounding DINO HTTP microservice in a separate environment and pass endpoint",
-        summary="remote open-vocabulary detection over HTTP (/v1/detect)",
-        evidence="box", latency_s=0.35, needs_weights=True,
-        tasks=("generic object",), deployment="http"),
     DetectorEntry(
         name="yolo-world",
         install='uv pip install "ultralytics>=8.2" (or run via HTTP service)',
@@ -150,7 +144,6 @@ def _load_builtins() -> None:
     register("color-blob", build_color_blob)
     register("aruco", build_aruco)
     register("sam3-http", build_http)
-    register("grounding-dino-http", build_http)
 
 
 def register(name: str, factory: DetectorFactory) -> None:

@@ -110,10 +110,17 @@ class BrokerTests(unittest.TestCase):
             self.reader.read("wrist", timeout=0)
         self.assertTrue((self.root/"wrist.request").exists())
 
-    def test_ego_override_preserves_recording(self):
-        config = {"teleop":{"cameras": {r: dict(device=r, width=640, height=480,rotation=0)
-                                          for r in ("top","wrist")}},
-                  "camera_broker":{"top_rotation":180}}
-        views = resolve(config,[dict(index=0,name="top"),dict(index=1,name="wrist")])
-        self.assertEqual(views["top"]["rotation"],180)
-        self.assertEqual(config["teleop"]["cameras"]["top"]["rotation"],0)
+    def test_resolve_keeps_broker_and_recording_rotations_independent(self):
+        config = {"teleop": {"cameras": {
+            "top": dict(device="top", width=640, height=480, rotation=180),
+            "wrist": dict(device="wrist", width=640, height=480, rotation=0),
+        }}}
+        devices = [dict(index=0, name="top"), dict(index=1, name="wrist")]
+        self.assertEqual(resolve(config, devices)["top"]["rotation"], 180)
+
+        config["teleop"]["cameras"]["top"]["rotation"] = 0
+        config["camera_broker"] = {"top_rotation": 180}
+        views = resolve(config, devices)
+        self.assertEqual(views["top"]["rotation"], 180)
+        self.assertEqual(views["wrist"]["rotation"], 0)
+        self.assertEqual(config["teleop"]["cameras"]["top"]["rotation"], 0)

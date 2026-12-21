@@ -1,13 +1,14 @@
-"""Thin HTTP client for out-of-process perception microservices (SAM 3/2, Grounding DINO, VLM).
+"""Thin HTTP client for the out-of-process SAM 3 perception microservice.
 
-Heavy model dependencies stay in separate environments or GPU hosts; the control
-environment only ships this stdlib-HTTP client. Local monotonic time is always
-used for latency measurement; server timestamps are never trusted for freshness.
+Heavy model dependencies stay in a separate environment (Mac MPS or AutoDL GPU);
+the control environment only ships this stdlib-HTTP client. Local monotonic time
+is always used for latency measurement; server timestamps are never trusted.
 """
 from __future__ import annotations
 
 import base64
 import json
+import os
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -21,6 +22,25 @@ from eai_robot.perception.contracts import (
     PerceptionUnavailable,
     decode_mask_rle,
 )
+
+ENV_ENDPOINT = "RUA_PERCEPTION_ENDPOINT"
+ENV_TIMEOUT_S = "RUA_PERCEPTION_TIMEOUT_S"
+DEFAULT_REMOTE_TIMEOUT_S = 15.0
+
+
+def resolve_perception_endpoint(explicit: str | None = None) -> str | None:
+    raw = explicit if explicit is not None else os.environ.get(ENV_ENDPOINT)
+    url = str(raw).strip() if raw is not None else ""
+    return url or None
+
+
+def resolve_perception_timeout_s(explicit: float | None = None) -> float:
+    if explicit is not None:
+        return float(explicit)
+    raw = os.environ.get(ENV_TIMEOUT_S)
+    if raw is not None and raw.strip():
+        return float(raw.strip())
+    return DEFAULT_REMOTE_TIMEOUT_S
 
 
 def _encode_rgb_jpeg(frame_rgb: np.ndarray, quality: int = 85) -> str:

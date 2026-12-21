@@ -371,7 +371,7 @@ class Workstation:
         surface: str,
         *,
         height_m: float,
-        allow_outside_valid_region: bool = False,
+        allow_outside_valid_region: bool = True,
     ) -> np.ndarray:
         """Return the surface intersection point in the workstation world frame."""
         cam = self.camera(camera)

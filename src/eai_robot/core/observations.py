@@ -45,7 +45,14 @@ class Observation:
         for key, spec in manifest.data["cameras"].items():
             _, height, width = spec["shape"]
             image = self.images[spec["source"]]
-            image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+            src_h, src_w = image.shape[:2]
+            if (src_h, src_w) != (height, width):
+                if abs((src_w / src_h) - (width / height)) > 1e-3:
+                    raise ValueError(
+                        f"{spec['source']}: aspect ratio mismatch ({src_w}x{src_h} vs {width}x{height}); "
+                        "refusing silent stretch"
+                    )
+                image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
             batch[key] = torch.from_numpy(np.ascontiguousarray(image.transpose(2, 0, 1))).float() / 255.0
         # Official processors own batching, model normalization and tokenization.
         return batch

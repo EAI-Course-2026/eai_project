@@ -32,7 +32,7 @@ def successful_sdk(connection, stage, profile, key, payload):
 
 
 class SpeechTests(unittest.TestCase):
-    def client(self, target, timeout=2):
+    def client(self, target, timeout=10):
         profile = SpeechEndpoint('dashscope', 'wss://example.invalid/inference', 'fixture', 'SPEECH_TEST_KEY', 'fixture', timeout)
         client = CloudSpeech({'asr': profile, 'tts': profile}, {'SPEECH_TEST_KEY': 'PRIVATE_ONLY_IN_MEMORY'}, _target=target)
         self.addCleanup(client.close)

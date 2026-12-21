@@ -125,7 +125,7 @@ class CameraHandle:
 
     def to_world(self, pixel, *, observation=None, surface="mat",
                  height_mm=None, plane_height_mm=None, depth_mm=None, frame="base_B",
-                 allow_outside_valid_region=False) -> Point:
+                 allow_outside_valid_region=True) -> Point:
         return self._robot.to_world(
             pixel, observation=observation, camera=self.name, surface=surface,
             height_mm=height_mm, plane_height_mm=plane_height_mm, depth_mm=depth_mm,
@@ -159,7 +159,14 @@ class Robot:
 
     connect = _ConnectDescriptor()
 
-    def __init__(self, reader: Reader | None = None, *, workstation=None, backend: str = "real"):
+    def __init__(
+        self,
+        reader: Reader | None = None,
+        *,
+        workstation=None,
+        backend: str = "real",
+        perception=None,
+    ):
         if backend not in SUPPORTED_BACKENDS:
             raise ValueError(
                 f"Unsupported backend: {backend} (supported: {', '.join(sorted(SUPPORTED_BACKENDS))})"
@@ -167,13 +174,21 @@ class Robot:
         self._station = workstation
         self._backend = backend
         self._reader = reader
+        self._perception = perception
         self._closed = False
         self._connected = reader is not None
         self._lease = None
 
     @classmethod
-    def from_config(cls, profile_path=None, *, root=None, reader: Reader | None = None,
-                    backend: str | None = None) -> "Robot":
+    def from_config(
+        cls,
+        profile_path=None,
+        *,
+        root=None,
+        reader: Reader | None = None,
+        backend: str | None = None,
+        perception=None,
+    ) -> "Robot":
         """Create a Robot client from a workstation profile without opening hardware."""
         from ..calibration.workstation import load_workstation
         station = load_workstation(profile_path, root=root)
@@ -185,7 +200,7 @@ class Robot:
             )
         if station.robot is not None and station.robot.type != "so101":
             raise ValueError(f"Unsupported robot: {station.robot.type}")
-        return cls(reader, workstation=station, backend=selected_backend)
+        return cls(reader, workstation=station, backend=selected_backend, perception=perception)
 
     @property
     def backend(self) -> str:
@@ -295,7 +310,7 @@ class Robot:
 
     def to_world(self, pixel, *, observation=None, camera=None, surface="mat",
                  plane_height_mm=None, height_mm=None, depth_mm=None, frame="base_B",
-                 allow_outside_valid_region=False) -> Point:
+                 allow_outside_valid_region=True) -> Point:
         """Raw pixel by default. Pass observation for displayed pixels."""
         if height_mm is not None and plane_height_mm is not None:
             raise ValueError("provide either height_mm or plane_height_mm, not both")
@@ -309,3 +324,71 @@ class Robot:
         """Project a Point or XYZ in millimetres onto the requested view."""
         return project(self._workstation(), point, observation=observation, camera=camera,
                        frame=frame)
+
+    @property
+    def perception(self):
+        """Lazily initialize the attached PerceptionService (honors RUA_PERCEPTION_ENDPOINT)."""
+        self._check_open()
+        if self._perception is None:
+            from ..perception.client import (
+                HttpPerceptionClient,
+                resolve_perception_endpoint,
+                resolve_perception_timeout_s,
+            )
+            from ..perception.service import PerceptionService
+            url = resolve_perception_endpoint()
+            if url:
+                client = HttpPerceptionClient(url, name="sam3", timeout_s=resolve_perception_timeout_s())
+                self._perception = PerceptionService(
+                    backends={"sam3": client},
+                    default_detector="sam3",
+                    default_segmenter="sam3",
+                )
+            else:
+                self._perception = PerceptionService()
+        return self._perception
+
+    @property
+    def things(self):
+        """Unexpired detections cached by this Robot's PerceptionService."""
+        return self.perception.things
+
+    def find(self, query: str, *, observation=None, camera: str = "top",
+             backend: str | None = None, max_results: int = 5, threshold: float | None = None):
+        """Detect objects matching ``query`` in ``observation`` or a fresh camera frame."""
+        return self.perception.find(
+            query,
+            observation=observation,
+            robot=self if observation is None else None,
+            camera=camera,
+            backend=backend,
+            max_results=max_results,
+            threshold=threshold,
+        )
+
+    def segment(self, prompt: str | None = None, *, observation=None, camera: str = "top",
+                point_px=None, box_px=None, backend: str | None = None):
+        """Segment one object by text, point, or box prompt."""
+        return self.perception.segment(
+            prompt,
+            observation=observation,
+            robot=self if observation is None else None,
+            camera=camera,
+            point_px=point_px,
+            box_px=box_px,
+            backend=backend,
+        )
+
+    def measure(self, target, *, observation=None, plane_height_mm: float | None = None,
+                surface: str = "mat", frame: str = "base_B",
+                allow_outside_valid_region: bool = True):
+        """Project a detection or cached ``object_id`` onto a known height plane."""
+        return self.perception.measure(
+            target,
+            robot=self,
+            observation=observation,
+            plane_height_mm=plane_height_mm,
+            surface=surface,
+            frame=frame,
+            allow_outside_valid_region=allow_outside_valid_region,
+        )

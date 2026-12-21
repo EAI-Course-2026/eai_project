@@ -18,9 +18,10 @@ from eai_robot.perception.service import PerceptionService
 from eai_robot.robot import CameraObservation, Robot as SdkRobot
 
 from .capabilities import RobotCapabilities
-from .harness import build_prompt, finish_definition, python_definition
+from .harness import finish_definition, python_definition
 from .kernel import Kernel
-from .robot import Frame, Robot as ProxyRobot
+from .prompts import build_layered_prompt
+from .robot import Frame, TOOL_PROFILES, proxy_class_for_profile
 
 
 class DryRunRobot:
@@ -174,6 +175,7 @@ def _serialize_state(raw: Any, *, mode: str) -> dict[str, Any]:
         "joints": joints,
         "ownership": data.get("ownership"),
         "last_endpoint": data.get("last_endpoint"),
+        "last_gripper": data.get("last_gripper"),
         "last_command_id": data.get("last_command_id"),
         "active_command_id": data.get("active_command_id"),
     }
@@ -203,11 +205,19 @@ class Episode:
         capabilities: RobotCapabilities,
         strict: bool | None,
         max_calls: int,
+        *,
+        tool_profile: str = "rua",
+        recorder: Any = None,
     ):
+        if tool_profile not in TOOL_PROFILES:
+            raise ValueError(f"tool_profile must be one of {TOOL_PROFILES}")
         self.robot = robot
         self.perception = perception
         self.capabilities = capabilities
-        self.kernel = Kernel()
+        self.tool_profile = tool_profile
+        self._allowed_methods = proxy_class_for_profile(tool_profile).ALLOWED_METHODS
+        self.recorder = recorder
+        self.kernel = Kernel(profile=tool_profile)
         self.remaining = max_calls
         self.pending: dict[str, tuple[Frame, bytes]] = {}
         self.previous: dict[str, tuple[int, int]] = {}
@@ -250,17 +260,43 @@ class Episode:
 
     def dispatch(self, name: str, args: dict[str, Any], context) -> ToolResult:
         context.check_active()
+        started = time.perf_counter()
         if name == "stop":
             if self.capabilities.mode == "broker_motion":
                 try:
                     self.robot.pause()
                 except Exception:
                     pass
+            if self.recorder is not None:
+                self.recorder.on_robot_call("stop", {}, ok=True, status="cancelled",
+                                            elapsed_ms=(time.perf_counter() - started) * 1000.0)
             raise ToolInterrupted("cancelled")
+        if name not in self._allowed_methods:
+            res = ToolResult(False, "rejected",
+                             {"error": f"method {name!r} is disabled in tool_profile={self.tool_profile!r}"},
+                             error_code="tool_profile_restricted")
+            if self.recorder is not None:
+                self.recorder.on_robot_call(name, args, ok=False, status=res.status,
+                                            error_code=res.error_code,
+                                            elapsed_ms=(time.perf_counter() - started) * 1000.0)
+            return res
         if self.remaining <= 0:
             raise ProviderError("robot_call_budget")
         self.remaining -= 1
 
+        result = self._dispatch_inner(name, args, context)
+        if self.recorder is not None:
+            self.recorder.on_robot_call(
+                name, args,
+                ok=result.ok,
+                status=result.status,
+                error_code=result.error_code,
+                elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                is_motion=name in ("goto", "step", "gripper", "home", "pause"),
+            )
+        return result
+
+    def _dispatch_inner(self, name: str, args: dict[str, Any], context) -> ToolResult:
         try:
             if name == "capabilities":
                 return self._capabilities()
@@ -334,6 +370,8 @@ class Episode:
             sequence=obs.sequence,
         )
         self.pending[camera] = (frame, obs.jpeg)
+        if self.recorder is not None:
+            self.recorder.save_frame(camera, obs.jpeg, frame_id=frame.frame_id)
         return ToolResult(True, "observed", asdict(frame))
 
     def _get_observation(self, camera: str, context) -> CameraObservation:
@@ -497,6 +535,10 @@ def create_harness_session(
     capabilities: RobotCapabilities | None = None,
     frame_sources: dict[str, Any] | None = None,
     strict: bool | None = None,
+    tool_profile: str = "rua",
+    embodiment: str = "so101",
+    task_notes: str = "",
+    recorder: Any = None,
     **options,
 ) -> AgentSession:
     """Create an AgentSession backed by the unified Robot SDK (or DryRunRobot) and PerceptionService."""
@@ -516,18 +558,25 @@ def create_harness_session(
 
     perception_service = perception or PerceptionService()
     budget = options.get("max_calls", 16)
-    prompt = build_prompt(
-        ProxyRobot,
+    prompt = build_layered_prompt(
         capabilities,
+        tool_profile=tool_profile,
+        embodiment=embodiment,
+        task_notes=task_notes,
         max_rounds=options.get("max_rounds", 8),
         max_calls=budget,
         timeout_s=options.get("timeout_s", 60.0),
     )
-    prompt += f"\n本任务最多调用 {budget} 次机器人方法。调用 robo.stop() 会直接终止本轮。"
     if not capabilities.physical_execution:
         prompt += "\n当前为 dry_run：运动调用仅在本地演练，不会驱动真实机械臂。"
-    if capabilities.cameras:
-        prompt += "\n可用相机：" + ", ".join(capabilities.cameras) + "。无深度相机，measure() 默认投影到切割垫平面。"
+
+    user_emit = options.pop("emit", None)
+
+    def _emit(event):
+        if recorder is not None:
+            recorder.on_agent_event(event)
+        if user_emit is not None:
+            user_emit(event)
 
     def _on_cancel():
         if capabilities.mode == "broker_motion":
@@ -542,7 +591,11 @@ def create_harness_session(
         provider,
         None,
         system_prompt=prompt,
+        emit=_emit,
         on_cancel=_on_cancel,
-        episode_factory=lambda: Episode(robot, perception_service, capabilities, strict, budget),
+        episode_factory=lambda: Episode(
+            robot, perception_service, capabilities, strict, budget,
+            tool_profile=tool_profile, recorder=recorder,
+        ),
         **options,
     )

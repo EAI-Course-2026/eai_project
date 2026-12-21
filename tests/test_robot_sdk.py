@@ -93,3 +93,35 @@ assert not any(m.startswith(('eai_robot.harness','eai_robot.runtime','cv2','seri
                 Robot.from_config(profile, root=root, backend="unknown_backend")
             with self.assertRaisesRegex(ValueError, "不存在"):
                 Robot.from_config("configs/missing.toml", root=root)
+
+    def test_robot_attached_perception_find_and_measure(self):
+        from pathlib import Path
+        import tempfile
+        import cv2
+        import numpy as np
+        from eai_robot.robot import CameraObservation
+        from test_workstation import _write_station
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profile = _write_station(root)
+            img = np.full((480, 640, 3), (120, 120, 120), dtype=np.uint8)
+            img[220:260, 300:340] = (30, 80, 230)
+            ok, jpeg = cv2.imencode(".jpg", cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+            assert ok
+
+            class BlueReader:
+                def state(self):
+                    return RobotState("B", "sim-run", True, "idle", (), 5.0, None)
+
+                def look(self, role, *, max_age_ms, timeout):
+                    return CameraObservation(jpeg.tobytes(), 1.0, 640, 480, 0, role, "r1", 3)
+
+            robot = Robot.from_config(profile, root=root, reader=BlueReader(), backend="sim")
+            found = robot.find("blue cube", camera="top")
+            self.assertEqual(len(found), 1)
+            oid = found[0].object_id
+            self.assertIn(oid, robot.things)
+            meas = robot.measure(oid, plane_height_mm=20.0, frame="mat")
+            self.assertEqual(meas.height_source, "plane:mat+20mm")
+            self.assertAlmostEqual(meas.position_mm[2], 20.0, delta=0.5)

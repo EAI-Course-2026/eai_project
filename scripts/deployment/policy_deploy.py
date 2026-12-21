@@ -20,12 +20,17 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from eai_robot.interfaces.cli.tools.policy import main as policy_main
 from eai_robot.core.contracts import Manifest
-from eai_robot.policies.execution.runner import PortLease, load_policy_pilot_caps
+from eai_robot.policies import PILOT_ACKNOWLEDGE, PolicyRunner, PolicySpec
+from eai_robot.policies.execution.runner import PortLease, load_hardware_config, load_policy_pilot_caps, resolve_camera_configs
 
 HARDWARE = ROOT / "configs/policy/b.hardware.local.json"
 LIMITS = ROOT / "configs/policy/b-pilot-limits.local.json"
-SAMPLE = ROOT / "outputs/policy/smolvla-a-ep42.npz"
-TASKS = {color: f"Put the {color} cube in the box." for color in ("blue", "red")}
+READY_ANCHOR = ROOT / "local/ready/ready-v2.json"
+SAMPLE = ROOT / "outputs/policy/b-act-10k-ep14-sample.npz"
+TASKS = {
+    **{color: f"Put the {color} cube in the box." for color in ("blue", "red")},
+    "pen": "Put the pen in the rectangular box.",
+}
 
 
 @dataclass(frozen=True)
@@ -36,7 +41,11 @@ class Profile:
     training_server: bool = False
 
 
-ACT = Profile("act", ROOT / "outputs/policy/act-a-r01-b4-night-eval/step-010000/bundle/manifest.json", chunk_steps=6)
+ACT = Profile(
+    "act",
+    ROOT / "local_artifacts/tmp/act-autodl/fetched/act-pnp-ready-a-r02-10k/checkpoints/010000/manifest.json",
+    chunk_steps=30,
+)
 SMOLVLA = Profile(
     "smolvla",
     ROOT / "outputs/policy/smolvla-a-r03-b4-night-curve/step-015000/recheck-bundle/manifest.json",
@@ -123,14 +132,15 @@ def check(args):
     manifest = Manifest.load(args.manifest)
     if manifest.data["policy_type"] != args.profile.policy_type:
         raise ValueError(f"Expected a {args.profile.policy_type} policy bundle")
-    config = read_json(args.hardware_config)
+    config = load_hardware_config(args.hardware_config)
     manifest.require_robot_semantics(config["calibration"])
     caps = load_policy_pilot_caps(args.limits, manifest)
     cameras = config["cameras"]
     if set(cameras) != {camera["source"] for camera in manifest.data["cameras"].values()}:
         raise ValueError("Configured camera roles differ from the policy bundle")
-    if len({str(camera["index_or_path"]) for camera in cameras.values()}) != len(cameras):
-        raise ValueError("Camera indices must be distinct")
+    camera_keys = [str(camera.get("device", camera.get("index_or_path"))) for camera in cameras.values()]
+    if len(set(camera_keys)) != len(cameras):
+        raise ValueError("Camera devices/indices must be distinct")
     print(json.dumps({"camera_roles": sorted(cameras), "serial": port_status(config["port"]),
                       "max_step_per_joint": caps.tolist(), "hardware_opened": False}, indent=2))
     base = ROOT / "local_artifacts/tmp/policy-deploy"
@@ -140,7 +150,7 @@ def check(args):
         try:
             with inference_backend(args, server_log) as backend:
                 return policy_main(["dry-run", "--manifest", str(args.manifest), "--device", args.device,
-                                    "--observation", str(args.observation), "--task", TASKS["red"],
+                                    "--observation", str(args.observation), "--task", TASKS[args.task],
                                     "--warmup", "1", "--repeats", "3", *backend])
         except RuntimeError:
             if server_log.is_file():
@@ -151,7 +161,7 @@ def check(args):
 def hardware_status(args):
     from lerobot_robot_scs215.bus import SCS215MotorsBus
 
-    config = read_json(args.hardware_config)
+    config = load_hardware_config(args.hardware_config)
     port = config["port"]
     lease = PortLease(port)
     lease.acquire()
@@ -193,7 +203,7 @@ def run(args):
     with log_path.open("x", encoding="utf-8", buffering=1) as log:
         with redirect_stdout(Tee(sys.stdout, log)), redirect_stderr(Tee(sys.stderr, log)):
             print(f"{args.profile.policy_type} run: {output}", flush=True)
-            print(f"{datetime.now().astimezone().isoformat()} | {TASKS[args.color]} | "
+            print(f"{datetime.now().astimezone().isoformat()} | {TASKS[args.task]} | "
                   f"{args.seconds:g} s | {args.chunk_steps} step(s) per prediction | "
                   f"prefetch {args.prefetch_steps}", flush=True)
             print("Ctrl+C stops the rollout. Support the arm as torque is released.", flush=True)
@@ -203,15 +213,42 @@ def run(args):
                     raise ValueError(f"Expected a {args.profile.policy_type} policy bundle")
                 if not 1 <= args.chunk_steps <= manifest.data["max_chunk_steps"]:
                     raise ValueError(f"--chunk-steps must be in [1, {manifest.data['max_chunk_steps']}]")
-                with inference_backend(args, server_log) as backend:
-                    result = policy_main([
-                        "run", "--manifest", str(args.manifest), "--hardware-config", str(args.hardware_config),
-                        "--policy-pilot-limits", str(args.limits), "--device", args.device, "--task", TASKS[args.color],
-                        "--pilot-chunk-steps", str(args.chunk_steps),
-                        "--pilot-prefetch-steps", str(args.prefetch_steps),
-                        "--duration-s", str(args.seconds), "--output", str(output),
-                        "--enable-motion", "--acknowledge", "MATCHED_CHECKPOINT_WITH_OPERATOR_STOP", *backend,
-                    ])
+                if not args.profile.training_server and args.ready_anchor is not None:
+                    spec = PolicySpec(
+                        name=f"{args.profile.policy_type}-deploy",
+                        manifest_path=args.manifest,
+                        device=args.device,
+                        hardware_config_path=args.hardware_config,
+                        pilot_limits_path=args.limits,
+                        chunk_steps=args.chunk_steps,
+                        prefetch_steps=args.prefetch_steps,
+                        ready_anchor_path=args.ready_anchor,
+                        compensate_home=args.compensate_home,
+                    )
+                    runner = PolicyRunner(spec)
+                    try:
+                        summary = runner.run_pilot(
+                            task=TASKS[args.task],
+                            duration_s=args.seconds,
+                            output_dir=output,
+                            enable_motion=True,
+                            acknowledge=PILOT_ACKNOWLEDGE,
+                            record_video=args.record_video,
+                        )
+                    finally:
+                        runner.close()
+                    print(json.dumps(summary.to_dict(), indent=2, ensure_ascii=False), flush=True)
+                    result = 0 if summary.ok else 1
+                else:
+                    with inference_backend(args, server_log) as backend:
+                        result = policy_main([
+                            "run", "--manifest", str(args.manifest), "--hardware-config", str(args.hardware_config),
+                            "--policy-pilot-limits", str(args.limits), "--device", args.device, "--task", TASKS[args.task],
+                            "--pilot-chunk-steps", str(args.chunk_steps),
+                            "--pilot-prefetch-steps", str(args.prefetch_steps),
+                            "--duration-s", str(args.seconds), "--output", str(output),
+                            "--enable-motion", "--acknowledge", "MATCHED_CHECKPOINT_WITH_OPERATOR_STOP", *backend,
+                        ])
             except KeyboardInterrupt:
                 print("Operator interrupted the rollout.", flush=True)
                 result = 130
@@ -246,15 +283,25 @@ def main(profile):
     commands = parser.add_subparsers(dest="command", required=True)
     preflight = commands.add_parser("check", help="Check local files and infer on a saved frame")
     preflight.add_argument("--observation", type=Path, default=SAMPLE)
+    preflight.add_argument("--task", "--color", dest="task", choices=TASKS, default="red",
+                           help="Task prompt used for the dry run (default: red)")
     trial = commands.add_parser("run", help="Start a foreground closed-loop rollout")
-    trial.add_argument("--color", choices=TASKS, required=True)
+    trial.add_argument("--task", "--color", dest="task", choices=TASKS, required=True)
     trial.add_argument("--seconds", type=float, required=True)
     trial.add_argument("--chunk-steps", type=int, default=profile.chunk_steps,
                        help="Play this many predicted actions before replanning (default: %(default)s)")
     trial.set_defaults(prefetch_steps=0)
     if profile.policy_type == "act":
-        trial.add_argument("--prefetch-steps", type=int, default=0,
-                           help="Start a fresh prediction with this many actions left in the current chunk")
+        trial.add_argument("--prefetch-steps", type=int, default=2,
+                           help="Start a fresh prediction with this many actions left in the current chunk (default: %(default)s)")
+    trial.add_argument("--ready-anchor", type=Path, default=READY_ANCHOR if READY_ANCHOR.is_file() else None,
+                       help="Reset B arm to this fixed ready anchor before rollout without dropping torque")
+    trial.add_argument("--no-reset", dest="ready_anchor", action="store_const", const=None,
+                       help="Skip pre-rollout reset to ready anchor")
+    trial.add_argument("--no-compensate-home", dest="compensate_home", action="store_false", default=True,
+                       help="Disable bounded endpoint gravity compensation during pre-rollout reset")
+    trial.add_argument("--record-video", type=Path, default=None,
+                       help="Record a smooth 30 fps live dual-view MP4 during the rollout")
     trial.add_argument("--enable-motion", action="store_true")
     trial.add_argument("--output", type=Path)
     status = commands.add_parser("status", help="Read servo voltage, torque and status without motion")
