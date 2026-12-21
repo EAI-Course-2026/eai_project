@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
+    eval) shift; exec uv run --locked python -B -m eai_robot.interfaces.cli.deepseek_pilot "$@" ;;
+    ui) shift; exec uv run --locked python -B -m eai_robot.interfaces.workbench.server "$@" ;;
     record) shift; exec uv run --locked python -B scripts/datasets/record_top.py "$@" ;;
     watch) module=camera_watch ;;
     preview) module=camera_preview ;;

@@ -1,8 +1,17 @@
-"""Typed Agent proxy for the Python kernel worker. Delegates to the unified Robot SDK."""
+"""Typed Agent proxies for the Python kernel worker, tiered by tool profile.
+
+Tool profiles for controlled ablations:
+- ``minimal`` (:class:`MinimalRobot`): observe + state + relative step/gripper + pause/stop.
+- ``geo`` (:class:`GeoRobot`): ``minimal`` + calibrated ``to_world`` / ``to_pixel``.
+- ``rua`` (:class:`Robot`): full RUA proxy adding ``find``, ``segment``, ``measure``,
+  ``things``, ``goto``, ``home``, and ``task``.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
 from typing import Any, ClassVar
+
+TOOL_PROFILES = ("minimal", "geo", "rua")
 
 
 class ToolError(RuntimeError):
@@ -33,6 +42,7 @@ class RobotState:
     last_endpoint: dict[str, Any] | None = None
     last_command_id: str | None = None
     active_command_id: str | None = None
+    last_gripper: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -113,9 +123,6 @@ class TaskInfo:
     error_code: str | None = None
 
 
-_RESULT_TYPES = (RobotState, Frame, Detection, Measurement, Point, TaskInfo)
-
-
 def _tuple_floats(value: Any) -> tuple[float, ...] | None:
     if value is None:
         return None
@@ -166,15 +173,15 @@ def _measurement_from_dict(data: dict[str, Any]) -> Measurement:
     )
 
 
-class Robot:
-    """Agent proxy over the unified Robot SDK and PerceptionService.
-
-    Every method forwards one validated RPC to the host Episode.
-    """
+class MinimalRobot:
+    """Minimal baseline proxy: observe, read state, relative step, gripper, pause/stop."""
 
     __slots__ = ("_request",)
 
-    RESULT_TYPES: ClassVar[tuple[type, ...]] = _RESULT_TYPES
+    RESULT_TYPES: ClassVar[tuple[type, ...]] = (RobotState, Frame)
+    ALLOWED_METHODS: ClassVar[frozenset[str]] = frozenset({
+        "capabilities", "state", "look", "step", "gripper", "pause", "stop",
+    })
 
     def __init__(self, request):
         self._request = request
@@ -190,7 +197,7 @@ class Robot:
         return result["data"]
 
     def capabilities(self) -> dict[str, Any]:
-        """查询当前模式、可用相机、感知后端、标定范围与运动权限。"""
+        """查询当前模式、可用相机、标定范围与运动权限。"""
         return dict(self._call("capabilities", {}))
 
     def state(self) -> RobotState:
@@ -200,6 +207,97 @@ class Robot:
     def look(self, camera: str = "top") -> Frame:
         """观察指定视角（top 或 wrist）。图片在本批工具结束后发给模型，每视角保留最新一张。"""
         return _build(Frame, self._call("look", {"camera": camera}))
+
+    def step(self, axis: str, mm: int) -> RobotState:
+        """在基座坐标系下沿 x/y/z 微调 TCP（±1/5/10 mm）。"""
+        return _state_from_dict(self._call("step", {"axis": axis, "mm": int(mm)}))
+
+    def gripper(
+        self,
+        action: str | None = None,
+        *,
+        opening_mm: float | None = None,
+        ratio: float | None = None,
+    ) -> RobotState:
+        """控制夹爪：open/close、ratio (0..1) 或标定毫米 opening_mm。"""
+        return _state_from_dict(self._call("gripper", {
+            "action": action,
+            "opening_mm": opening_mm,
+            "ratio": ratio,
+        }))
+
+    def pause(self) -> RobotState:
+        """中断当前运动并保持扭矩。"""
+        return _state_from_dict(self._call("pause", {}))
+
+    def stop(self) -> None:
+        """终止本轮任务并请求保持停止，后续代码不再执行。"""
+        self._call("stop", {})
+
+
+class GeoRobot(MinimalRobot):
+    """Minimal proxy + calibrated pixel/world coordinate projection."""
+
+    __slots__ = ()
+
+    RESULT_TYPES: ClassVar[tuple[type, ...]] = (*MinimalRobot.RESULT_TYPES, Point)
+    ALLOWED_METHODS: ClassVar[frozenset[str]] = MinimalRobot.ALLOWED_METHODS | frozenset({
+        "to_world", "to_pixel",
+    })
+
+    def to_world(
+        self,
+        pixel: tuple[float, float],
+        *,
+        camera: str = "top",
+        surface: str = "mat",
+        plane_height_mm: float | None = None,
+        frame: str = "base_B",
+    ) -> Point:
+        """将显示帧像素坐标投影到标定坐标系（毫米）。"""
+        data = self._call("to_world", {
+            "pixel": [float(pixel[0]), float(pixel[1])],
+            "camera": camera,
+            "surface": surface,
+            "plane_height_mm": plane_height_mm,
+            "frame": frame,
+        })
+        return _build(
+            Point,
+            data,
+            xyz_mm=_tuple_floats(data["xyz_mm"]),
+            frame_id=_frame_id(data.get("frame_id")),
+        )
+
+    def to_pixel(
+        self,
+        point: Point | tuple[float, float, float],
+        *,
+        camera: str = "top",
+        frame: str = "base_B",
+    ) -> tuple[float, float]:
+        """将毫米三维坐标反投影到指定相机显示帧像素坐标。"""
+        xyz = list(point.xyz_mm) if isinstance(point, Point) else [float(v) for v in point]
+        resolved_frame = point.frame if isinstance(point, Point) else frame
+        data = self._call("to_pixel", {
+            "xyz_mm": xyz,
+            "camera": camera,
+            "frame": resolved_frame,
+        })
+        return (float(data["pixel"][0]), float(data["pixel"][1]))
+
+
+class Robot(GeoRobot):
+    """Full RUA proxy over the unified Robot SDK and PerceptionService."""
+
+    __slots__ = ()
+
+    RESULT_TYPES: ClassVar[tuple[type, ...]] = (
+        *GeoRobot.RESULT_TYPES, Detection, Measurement, TaskInfo,
+    )
+    ALLOWED_METHODS: ClassVar[frozenset[str]] = GeoRobot.ALLOWED_METHODS | frozenset({
+        "find", "segment", "measure", "things", "goto", "home", "task",
+    })
 
     def find(
         self,
@@ -256,47 +354,6 @@ class Robot:
         })
         return _measurement_from_dict(data)
 
-    def to_world(
-        self,
-        pixel: tuple[float, float],
-        *,
-        camera: str = "top",
-        surface: str = "mat",
-        plane_height_mm: float | None = None,
-        frame: str = "base_B",
-    ) -> Point:
-        """将显示帧像素坐标投影到标定坐标系（毫米）。"""
-        data = self._call("to_world", {
-            "pixel": [float(pixel[0]), float(pixel[1])],
-            "camera": camera,
-            "surface": surface,
-            "plane_height_mm": plane_height_mm,
-            "frame": frame,
-        })
-        return _build(
-            Point,
-            data,
-            xyz_mm=_tuple_floats(data["xyz_mm"]),
-            frame_id=_frame_id(data.get("frame_id")),
-        )
-
-    def to_pixel(
-        self,
-        point: Point | tuple[float, float, float],
-        *,
-        camera: str = "top",
-        frame: str = "base_B",
-    ) -> tuple[float, float]:
-        """将毫米三维坐标反投影到指定相机显示帧像素坐标。"""
-        xyz = list(point.xyz_mm) if isinstance(point, Point) else [float(v) for v in point]
-        resolved_frame = point.frame if isinstance(point, Point) else frame
-        data = self._call("to_pixel", {
-            "xyz_mm": xyz,
-            "camera": camera,
-            "frame": resolved_frame,
-        })
-        return (float(data["pixel"][0]), float(data["pixel"][1]))
-
     @property
     def things(self) -> dict[str, Detection]:
         """本会话中尚未过期的目标检测表，按 object_id 索引。"""
@@ -327,36 +384,20 @@ class Robot:
             "speed": float(speed),
         }))
 
-    def step(self, axis: str, mm: int) -> RobotState:
-        """在基座坐标系下沿 x/y/z 微调 TCP（±1/5/10 mm）。"""
-        return _state_from_dict(self._call("step", {"axis": axis, "mm": int(mm)}))
-
-    def gripper(
-        self,
-        action: str | None = None,
-        *,
-        opening_mm: float | None = None,
-        ratio: float | None = None,
-    ) -> RobotState:
-        """控制夹爪：open/close、ratio (0..1) 或标定毫米 opening_mm。"""
-        return _state_from_dict(self._call("gripper", {
-            "action": action,
-            "opening_mm": opening_mm,
-            "ratio": ratio,
-        }))
-
     def home(self) -> RobotState:
         """回到固定 Ready 姿态（调用前需确认空爪与净空）。"""
         return _state_from_dict(self._call("home", {}))
 
-    def pause(self) -> RobotState:
-        """中断当前运动并保持扭矩。"""
-        return _state_from_dict(self._call("pause", {}))
-
-    def stop(self) -> None:
-        """终止本轮任务并请求保持停止，后续代码不再执行。"""
-        self._call("stop", {})
-
     def task(self, task_id: str) -> TaskInfo:
         """查询本会话内任务或运动回执的状态。"""
         return _build(TaskInfo, self._call("task", {"task_id": task_id}))
+
+
+def proxy_class_for_profile(profile: str) -> type[MinimalRobot]:
+    if profile == "minimal":
+        return MinimalRobot
+    if profile == "geo":
+        return GeoRobot
+    if profile == "rua":
+        return Robot
+    raise ValueError(f"tool_profile must be one of {TOOL_PROFILES}, got {profile!r}")

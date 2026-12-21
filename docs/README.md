@@ -34,6 +34,7 @@
 
 ## 实验与视觉
 
+- [统一顶视相机旋转配置（2026-12-20）](changes/2026-12-20-camera-top-rotation.md)
 - [任意物体视觉伺服](experiments/visual_servo_any_object.md)
 - [固定规律伺服](experiments/visual_servo_fixed_rule.md)
 - [精细伺服计划](experiments/visual_servo_precision.md)
