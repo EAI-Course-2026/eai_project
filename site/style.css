@@ -508,6 +508,79 @@ dialog .scene {
 dialog svg {
   max-height: 58vh;
 }
+dialog .arch-canvas svg {
+  max-height: 76vh;
+}
+.arch-canvas {
+  background:
+    radial-gradient(#e0e6dc 0.85px, transparent 0.95px) center / 16px 16px,
+    #fafbf8;
+  padding: 16px 18px 14px;
+  overflow-x: auto;
+}
+.arch-canvas svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+figure .arch-canvas svg text {
+  font-family: 'Hanken Grotesk', 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 13px;
+  fill: #242b26;
+}
+figure .arch-canvas svg text.t-layer {
+  font-family: 'Instrument Serif', Georgia, 'Songti SC', serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  fill: #4c5950;
+  letter-spacing: 0.02em;
+}
+figure .arch-canvas svg text.t-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  fill: #1d2420;
+}
+figure .arch-canvas svg text.t-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  fill: #55635a;
+}
+figure .arch-canvas svg text.t-leaf {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  fill: #232a25;
+}
+figure .arch-canvas svg text.t-edge {
+  font-size: 11px;
+  font-weight: 500;
+  fill: #4e3b2c;
+}
+.arch-foot {
+  border-top: 1px solid var(--line);
+  padding: 12px 22px;
+  font-size: 13px;
+  color: var(--sub);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+.arch-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  font: 12px var(--mono);
+}
+.arch-legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
 dialog .lane button,
 .projecting .lane button {
   font-size: 20px;
