@@ -646,6 +646,7 @@ class BrokerTests(unittest.TestCase):
     def test_cartesian_twelve_mm_droop_reports_not_reached(self):
         from eai_robot.runtime.arm_broker import endpoint_trim
         self.desk.endpoint_trim = endpoint_trim
+        self.desk.arm.timeout = 0.8
         self.assertTrue(self.call("enable")["ok"])
         original_sync = self.bus.sync_positions
 
@@ -682,7 +683,7 @@ class BrokerTests(unittest.TestCase):
         original_sync = self.bus.sync_positions
         def droopy_sync(goals):
             original_sync(goals)
-            self.bus.registers[3]["Present_Position"] = goals[3] - 8
+            self.bus.registers[3]["Present_Position"] = goals[3] - 4
         self.bus.sync_positions = droopy_sync
 
         st0 = self.call("state")["state"]
@@ -793,6 +794,7 @@ class BrokerTests(unittest.TestCase):
             self.desk.grasp_center = [-8.0, -7.1, -6.1]
         for sid, name in enumerate(("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"), 1):
             self.bus.registers[sid]["Present_Position"] = self.desk.calibration[name].position(0.5)
+        self.desk.arm.timeout = 0.8
         self.assertTrue(self.call("enable")["ok"])
         original_sync = self.bus.sync_positions
 
