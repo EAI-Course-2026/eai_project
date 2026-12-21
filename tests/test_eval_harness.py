@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import tempfile
-import time
+from threading import Event
 import unittest
 from pathlib import Path
 
@@ -111,12 +111,15 @@ class AblationSummaryTests(unittest.TestCase):
 class McpProfileAndAutoLeaseTests(unittest.TestCase):
     def test_minimal_profile_hides_and_rejects_rua_tools_and_auto_leases_with_heartbeat(self):
         calls = []
+        heartbeat = Event()
         lease = {"run": "r1", "holder": "mcp-test", "lease_id": 7, "secret": "tok"}
 
         def fake_broker(action, args, lease=None):
             calls.append((action, args, lease))
             if action == "acquire":
                 return {"ok": True, "lease": {"run": "r1", "holder": args["holder"], "lease_id": 7, "secret": "tok"}}
+            if action == "heartbeat":
+                heartbeat.set()
             if action in ("heartbeat", "release"):
                 return {"ok": True}
             return {"ok": True, "state": {"motion": "reached"}}
@@ -153,14 +156,14 @@ class McpProfileAndAutoLeaseTests(unittest.TestCase):
                 "params": {"name": "robot_step", "arguments": {"axis": "x", "mm": 5}},
             })["result"]
             self.assertFalse(ok.get("isError", False))
-            time.sleep(0.08)
+            self.assertTrue(heartbeat.wait(5), "MCP lease worker did not send a heartbeat")
         finally:
             server.close()
 
         actions = [c[0] for c in calls]
         self.assertEqual(actions[0], "acquire")
         self.assertIn("step", actions)
-        self.assertIn("heartbeat", actions)
+        self.assertTrue(all(token == lease for action, _, token in calls if action in ("step", "heartbeat", "release")))
         self.assertEqual(actions[-1], "release")
 
 
