@@ -299,6 +299,106 @@ function archPill(cx, cy, w, text, tone = 'peach') {
     <text class="t-edge" x="${cx}" y="${cy + 4}" text-anchor="middle">${text}</text>`;
 }
 
+all('.s012-arch').forEach((box) => {
+  const arr = 'url(#s012-arr)';
+  const arrG = 'url(#s012-arr-g)';
+  const content = `
+    ${archDefs('s012')}
+    <line x1="70" y1="142" x2="70" y2="506" stroke="#c8d3c2" stroke-width="1.4" stroke-dasharray="4 4"/>
+
+    <rect x="16" y="56" width="108" height="88" rx="10" fill="#fce8d9" stroke="#ecc7ab" stroke-width="1.2"/>
+    <text class="t-tier" x="70" y="85" text-anchor="middle">S2</text>
+    <text class="t-hz" x="70" y="105" text-anchor="middle">~0.1 Hz</text>
+    <text class="t-sub" x="70" y="126" text-anchor="middle">${t('Helmholtzian', '亥姆霍兹推演')}</text>
+
+    <rect x="16" y="262" width="108" height="98" rx="10" fill="#f3f5f7" stroke="#aeb9c7" stroke-width="1.2" stroke-dasharray="5 3"/>
+    <text class="t-tier" x="70" y="292" text-anchor="middle">S1 / Tool</text>
+    <text class="t-hz" x="70" y="312" text-anchor="middle">1–15 Hz</text>
+    <text class="t-sub" x="70" y="332" text-anchor="middle">${t('Amortized · Skill', '摊销 · 肌肉记忆')}</text>
+    <text class="t-sub" x="70" y="348" text-anchor="middle">${t('Gibsonian loop', '吉布森式耦合')}</text>
+
+    <rect x="16" y="506" width="108" height="98" rx="10" fill="#e7f3eb" stroke="#b3d6bf" stroke-width="1.2"/>
+    <text class="t-tier" x="70" y="538" text-anchor="middle">S0</text>
+    <text class="t-hz" x="70" y="558" text-anchor="middle">15 Hz+</text>
+    <text class="t-sub" x="70" y="578" text-anchor="middle">${t('Deterministic', '确定性闭环')}</text>
+    <text class="t-sub" x="70" y="594" text-anchor="middle">${t('Serial & Guard', '串口与保护')}</text>
+
+    ${archGroupFrame(142, 28, 918, 142)}
+    ${archGroupTab(160, 28, 356, t('S2 · General Multimodal Decision & Interaction', 'S2 · 通用多模态决策与交互层（Task & Recovery）'))}
+    ${archBox(160, 60, 224, 90, t('Language & Multimodal Task', '自然语言与多模态任务'), t('Open goals · Re-steering', '开放指令 · 改口 · Steerability'), 'hub')}
+    ${archBox(412, 60, 340, 90, t('Frontier VLM / External Agent', '通用 VLM / 外部 Agent'), 'DeepSeek-V4.1-Flash-1214 · Codex · Antigravity', 'peach')}
+    ${archBox(780, 60, 262, 90, t('Runtime Planning & Recovery', '运行时规划与失败恢复'), t('Tool orchestration · Re-measure', '工具编排 · 遮挡重测 · 状态复核'), 'peach')}
+    <g fill="none" stroke="#7c8880" stroke-width="1.3">
+      <path d="M384 105H412" marker-end="${arr}"/>
+      <path d="M752 105H780" marker-end="${arr}"/>
+    </g>
+
+    ${archGroupFrame(142, 228, 438, 168)}
+    ${archGroupTab(160, 228, 268, t('Harness · Amortized Tools (Active)', 'Harness · 确定性摊销工具（主路径）'))}
+    ${archBox(160, 260, 194, 66, t('Perception & Geometry', '视觉感知与几何投影'), t('SAM3 (MPS) · Ray-plane IK', 'SAM3 (MPS) · 顶视射线求交'), 'peach')}
+    ${archBox(368, 260, 194, 66, t('Guarded Motion & Fan-Out', '受控运动与接口扇出'), t('./robot CLI · MCP · Preview', './robot CLI · MCP · 路径预览'), 'peach')}
+    <rect x="160" y="340" width="402" height="38" rx="8" fill="#eef5e8" stroke="#c3d8b4" stroke-width="1"/>
+    <text class="t-edge-g" x="361" y="363" text-anchor="middle">${t('21 physical trials: all 3 positions solved (4/9 · 0 timeouts)', '21 局真机对照：P01–P03 三起点全部突破（4/9 入盒 · 零超时）')}</text>
+
+    <rect x="602" y="228" width="458" height="168" rx="10" fill="#ffffffcc" stroke="#b3bec9" stroke-width="1.2" stroke-dasharray="5 3"/>
+    <rect x="620" y="217" width="286" height="22" rx="6" fill="#fafbf8" stroke="#cfd7df" stroke-width="1"/>
+    <text class="t-layer" x="763" y="232" text-anchor="middle">${t('S1 · Local Learned Policy (15 Hz)', 'S1 · 端到端局部策略（肌肉记忆 · 15 Hz）')}</text>
+    ${archBox(620, 260, 198, 66, t('Dual-Follower Teleop', '双从臂遥操示教管线'), t('Delta mapping · 14/50 demos', '无主臂增量映射 · 14/50 示范'), 'dashed')}
+    ${archBox(834, 260, 208, 66, t('ACT / VLA Action Chunks', 'ACT / VLA 动作块推理'), t('MPS prefetch 71.5ms · 11.5s', 'MPS 预取 71.5ms · 11.5s 入盒'), 'dashed')}
+    <path d="M818 293H834" fill="none" stroke="#85929f" stroke-width="1.3" marker-end="${arr}"/>
+    <rect x="620" y="340" width="422" height="38" rx="8" fill="#f3f5f7" stroke="#c7d0da" stroke-width="1" stroke-dasharray="4 3"/>
+    <text class="t-edge-d" x="831" y="363" text-anchor="middle">${t('In-dist 9/9 · 3 cm shift 0/3 → Escalate to S2 (handoff pending)', '示教位 9/9 高速复现 · 3 cm 偏移 0/3 → 越界交回 S2（动态交接待联调）')}</text>
+
+    ${archGroupFrame(142, 456, 918, 206)}
+    ${archGroupTab(688, 456, 354, t('S0 · Deterministic Control & Low-Precision Hardware', 'S0 · 确定性底层控制与低精度硬件（15 Hz 闭环）'))}
+    ${archBox(160, 488, 282, 66, 'Arm & Camera Broker', t('Exclusive lease · Queue clear · Stream', '唯一写入租约 · 清队中断 · 共享帧流'), 'hub')}
+    ${archBox(460, 488, 282, 66, t('Low-Pose Trim & Supply Guard', '低位闭环微调与供电保护'), t('Base trim (1.15 mm) · 5V5A guard', '底座轴纠偏 (1.15 mm) · 5V5A 守卫'), 'sage')}
+    ${archBox(760, 488, 282, 66, 'Workstation Profile & PoseIK', t('Calib hash · 180° rot · Finger TCP', '标定摘要 · 180° 换算 · 指垫 TCP'), 'sage')}
+    ${archBox(160, 578, 432, 66, t('SO-101 Follower Arm B (SCS215)', 'SO-101 执行臂 B（SCS215 串行舵机）'), t('Low stiffness · No F/T · Goal / Present split', '低刚度 · 无力矩传感 · Goal / Present 严格分离'), 'sage')}
+    ${archBox(610, 578, 432, 66, t('Fixed Overhead + Wrist RGB (640×480)', '固定顶视 + 腕视双目 RGB（640 × 480）'), t('Global localization + close-range grasp check', '全局去遮挡定位 + 近场夹持视觉复核'), 'sage')}
+    <g fill="none" stroke="#7c8880" stroke-width="1.3">
+      <path d="M442 521H460" marker-start="${arr}" marker-end="${arr}"/>
+      <path d="M742 521H760" marker-start="${arr}" marker-end="${arr}"/>
+      <path d="M301 554V578" stroke="#087847" marker-end="${arrG}"/>
+      <path d="M826 578V554" marker-end="${arr}"/>
+    </g>
+
+    <path d="M494 170V228" fill="none" stroke="#087847" stroke-width="1.5" marker-end="${arrG}"/>
+    <rect x="419" y="187" width="150" height="24" rx="12" fill="#fce8d9" stroke="#ecc7ab" stroke-width="1"/>
+    <text class="t-edge" x="494" y="203" text-anchor="middle">${t('Tool calls · JSON / Code', '工具调用 · JSON / 代码')}</text>
+
+    <path d="M970 170V228" fill="none" stroke="#7c8880" stroke-width="1.35" stroke-dasharray="5 3" marker-start="${arr}" marker-end="${arr}"/>
+    <rect x="894" y="187" width="152" height="24" rx="12" fill="#f3f5f7" stroke="#aeb9c7" stroke-width="1"/>
+    <text class="t-edge-d" x="970" y="203" text-anchor="middle">${t('Planned handoff / Escalate', '计划中交接 / 异常收回')}</text>
+
+    <path d="M276 396V488" fill="none" stroke="#087847" stroke-width="1.5" marker-end="${arrG}"/>
+    <rect x="204" y="414" width="144" height="24" rx="12" fill="#e7f3eb" stroke="#b3d6bf" stroke-width="1"/>
+    <text class="t-edge-g" x="276" y="430" text-anchor="middle">${t('Guarded primitives', '受控原语 · 预览核对')}</text>
+
+    <path d="M831 396V426H398V488" fill="none" stroke="#7c8880" stroke-width="1.35" stroke-dasharray="5 3" stroke-linejoin="round" marker-end="${arr}"/>
+    <rect x="542" y="414" width="174" height="24" rx="12" fill="#f3f5f7" stroke="#aeb9c7" stroke-width="1"/>
+    <text class="t-edge-d" x="629" y="430" text-anchor="middle">${t('15 Hz chunks (sole lease)', '15 Hz 动作块（独占租约）')}</text>
+
+    <g fill="none" stroke="#087847" stroke-width="1.45" stroke-linejoin="round">
+      <path d="M1042 611H1130V105H1042" marker-end="${arrG}"/>
+      <path d="M1130 293H1042" stroke="#7c8880" stroke-width="1.3" stroke-dasharray="5 3" marker-end="${arr}"/>
+    </g>
+    <rect x="1076" y="388" width="108" height="40" rx="12" fill="#e7f3eb" stroke="#b3d6bf" stroke-width="1"/>
+    <text class="t-edge-g" x="1130" y="405" text-anchor="middle">${t('RGB + Encoders', 'RGB + 编码器')}</text>
+    <text class="t-edge-g" x="1130" y="421" text-anchor="middle">${t('Closed feedback', '闭环实测反馈')}</text>
+  `;
+  box.innerHTML =
+    title(
+      t('RUA-101 Hierarchical Control Architecture (S2 / S1 / S0)', 'RUA-101 分层具身控制架构（S2 / S1 / S0）'),
+      t('Multi-timescale roles · Exclusive lease', '多时间尺度分工 · 唯一硬件租约'),
+    ) +
+    `<div class="arch-canvas">${svg(1210, 688, content, t('RUA-101 S2, S1, and S0 hierarchical control architecture', 'RUA-101 S2、S1、S0 分层具身控制架构图'))}</div>` +
+    `<div class="arch-foot"><span>${t(
+      'S2 plans and recovers across positions, Harness amortizes geometry and perception, S1 executes fast in-distribution skills, and S0 guards low-precision hardware under a single lease.',
+      'S2 负责规划与恢复，Harness 摊销几何感知，S1 承担高速肌肉记忆，S0 以唯一租约守护执行。',
+    )}</span><div class="arch-legend"><span><i style="background:#fce8d9;border:1px solid #ecc7ab"></i>${t('S2 / Harness', 'S2 / 确定性 Harness')}</span><span><i style="background:#e7f3eb;border:1px solid #b3d6bf"></i>${t('S0 Hardware Loop', 'S0 硬件与底层闭环')}</span><span><i style="background:#f3f5f7;border:1px dashed #aeb9c7"></i>${t('S1 Policy (handoff pending)', 'S1 策略（交接待联调）')}</span></div></div>`;
+});
+
 all('.harness-arch').forEach((box) => {
   const arr = 'url(#ha-arr)';
   const arrG = 'url(#ha-arr-g)';
