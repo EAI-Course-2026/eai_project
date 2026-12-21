@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+from math import dist
 import unittest
 import uuid
 
@@ -663,8 +664,9 @@ class BrokerTests(unittest.TestCase):
         self.assertFalse(res["ok"], res)
         self.assertEqual(res["code"], "not_reached")
         self.assertEqual(res["state"]["last_endpoint"]["outcome"], "not_reached")
-        self.assertGreater(res["state"]["last_endpoint"]["error_mm"], 10.0)
-        self.assertLessEqual(res["state"]["last_endpoint"]["error_mm"], 18.0)
+        endpoint = res["state"]["last_endpoint"]
+        self.assertGreater(endpoint["error_mm"], 10.0)
+        self.assertAlmostEqual(endpoint["error_mm"], dist(endpoint["target_mm"], endpoint["measured_mm"]))
 
     def test_goto_reports_grasp_center_in_state_tcp_and_skips_elbow_trim(self):
         import numpy as np

@@ -449,6 +449,7 @@ RUA_LEASE='{gate.token}' ./robot step x 1
 
     def test_heartbeat_renews_past_ttl_and_releases(self):
         beats = []
+        renewed_past_ttl = threading.Event()
         released = []
 
         def fake_require(cmd, args=None, lease=None):
@@ -468,7 +469,9 @@ RUA_LEASE='{gate.token}' ./robot step x 1
             if cmd == "acquire":
                 return {"ok": True, "lease": {"lease_id": "L1"}}
             if cmd == "heartbeat":
-                beats.append(time.monotonic())
+                beats.append(lease)
+                if len(beats) >= 4:
+                    renewed_past_ttl.set()
                 return {"ok": True}
             if cmd == "release":
                 released.append(lease)
@@ -477,10 +480,11 @@ RUA_LEASE='{gate.token}' ./robot step x 1
 
         with patch.object(p, "require", fake_require):
             with p.control() as (lease, lost):
-                time.sleep(0.45)
+                self.assertTrue(renewed_past_ttl.wait(5), "heartbeat worker did not renew the lease")
                 self.assertFalse(lost.is_set())
                 self.assertEqual(lease, {"lease_id": "L1"})
-        self.assertGreaterEqual(len(beats), 3)
+        self.assertGreaterEqual(len(beats), 4)
+        self.assertTrue(all(beat == lease for beat in beats))
         self.assertEqual(released, [{"lease_id": "L1"}])
 
     def test_confirm_home_stop_aborts(self):
