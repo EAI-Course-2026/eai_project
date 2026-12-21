@@ -518,3 +518,24 @@
 .pilot-config th { white-space: nowrap; }
 .pilot-digests dd { margin: 0 0 12px; }
 .pilot-digests code { word-break: break-all; }
+.cost-controls, .astra-bars { padding: 16px 20px; }
+.cost-controls form { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+.cost-controls label { font-size: 14px; }
+.cost-controls label:has(input[type=range]) { flex: 1 1 175px; }
+.cost-controls output { color: var(--green); font-weight: bold; }
+.cost-controls input[type=range] { display: block; width: 100%; margin-top: 10px; }
+.cost-controls input { accent-color: var(--green); }
+.cost-controls button { font: inherit; color: var(--green); border: 1px solid var(--line); padding: 5px 9px; }
+.report .cost-controls p { margin: 14px 0 0; }
+.token-table { margin: 0; }
+.token-table small { display: block; font-size: .87em; }
+.token-table td, .token-table th:not(:first-child), .astra-bars :is(small,strong) { text-align: right; }
+.astra-bars > div { display: grid; grid-template-columns: 6em 1fr 4em 8em; gap: 10px; align-items: center; padding: 6px 0; }
+.astra-bars > div:not(:last-child) i { background: #68828b; }
+@media(max-width: 650px) {
+  .cost-controls, .astra-bars { padding: 12px; }
+  .cost-controls form { gap: 12px; }
+  .report .token-table :is(th,td) { font-size: 12px; padding: 8px 3px; }
+  .astra-bars > div { grid-template-columns: 6em 1fr 4em; font-size: 14px; gap: 4px; }
+  .astra-bars small { grid-column: 2 / -1; }
+}
