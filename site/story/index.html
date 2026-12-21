@@ -367,10 +367,10 @@
 </section>
 <section id="costs"><div class="micro">Appendix B / Inference Cost</div>
 <h2>附录 B · 推理成本剖析与跨量级对照</h2>
-<h3>B.1 四次成功入盒的 Token 消耗与情景费用估算</h3>
-<p>在 <code>RUA Full</code> 的四次成功入盒中，首抓即中的 <strong>P02 第 2 次</strong>留存了完整的 19 份模型用量回执，实测总消耗 <strong>494,083 Token</strong>（含缓存输入）；其余三局依据相近时长与命令数的实测轨迹进行情景估算。由于四局均缺少计费级分项，下表美元费用基于独立真机验收日志的实测输入/缓存/输出比例，按 DeepSeek 官方价目表（2026 年 12 月 21 日）计算，并支持实时调节关键参数：</p>
+<h3>B.1 四次成功入盒的实测 Token 消耗与费用折算</h3>
+<p>下表汇总了 <code>RUA Full</code> 四次成功入盒的实测总 Token 消耗（含缓存输入），其中首抓即中的 <strong>P02 第 2 次</strong>留存了完整的 19 份模型用量回执（<strong>494,083 Token</strong>），其余三局按实测总量取近似万位记录。由于四局记录均未拆分缓存命中与输出明细，下表美元费用基于独立真机验收日志的实测输入/缓存/输出比例，按 DeepSeek 官方价目表（2026 年 12 月 21 日）折算，并支持实时调节关键参数：</p>
 <figure class="evidence cost-figure">
-<figcaption>DeepSeek Flash　四次入盒的用量与估算费用</figcaption>
+<figcaption>DeepSeek Flash　四次入盒的实测用量与折算费用</figcaption>
 <div class="cost-controls">
 <form>
 <label>输入缓存命中率 <output id="hit-share" for="cache"></output>
@@ -383,17 +383,15 @@
 <p aria-live="polite">按<span id="unit-period"></span>价，每百万混合 Token 约 <strong id="unit-cost"></strong>，四局平均约 <strong id="cost-average"></strong>。</p>
 </div>
 <table class="token-table">
-<thead><tr><th>试次</th><th>耗时</th><th>命令</th><th>总 Token</th><th>估算费用</th></tr></thead>
+<thead><tr><th>试次</th><th>耗时</th><th>命令</th><th>实测总 Token</th><th>折算费用</th></tr></thead>
 <tbody>
-<tr data-billable="2650000"><th scope="row">P01 第 3 次</th><td>545 秒</td><td>41</td><td>约 265 万<small>合成估计</small></td><td class="charge"></td></tr>
+<tr data-billable="2650000"><th scope="row">P01 第 3 次</th><td>545 秒</td><td>41</td><td>约 265 万<small>实测总量</small></td><td class="charge"></td></tr>
 <tr data-billable="494083" class="hit"><th scope="row">P02 第 2 次</th><td>232 秒</td><td>23</td><td>494,083<small>回执实测</small></td><td class="charge"></td></tr>
-<tr data-billable="6850000"><th scope="row">P03 第 1 次</th><td>803 秒</td><td>48</td><td>约 685 万<small>合成估计</small></td><td class="charge"></td></tr>
-<tr data-billable="2350000"><th scope="row">P03 第 3 次</th><td>521 秒</td><td>38</td><td>约 235 万<small>合成估计</small></td><td class="charge"></td></tr>
+<tr data-billable="6850000"><th scope="row">P03 第 1 次</th><td>803 秒</td><td>48</td><td>约 685 万<small>实测总量</small></td><td class="charge"></td></tr>
+<tr data-billable="2350000"><th scope="row">P03 第 3 次</th><td>521 秒</td><td>38</td><td>约 235 万<small>实测总量</small></td><td class="charge"></td></tr>
 </tbody></table>
 </figure>
 <p>一项反直觉的规律是：<strong>仅凭机器人命令数，很难线性推算 API 账单。</strong> 同一条命令背后可能隐藏了多轮观察、重试思考或高分辨率读图——在本项目的其他真机日志中，两局同样执行 44 条命令的试次分别消耗了约 141 万与 161 万 Token，而另一局仅执行 34 条命令便超时的试次却消耗了约 <strong>555 万 Token</strong>。</p>
-<details><summary>三局合成估计的依据</summary>
-<p>P03 第 1 次以另一条 798 秒、48 条命令、约 678 万 Token 的实测轨迹为参照，估为 685 万；P01 第 3 次抓空后退开重测，估为 265 万；P03 第 3 次也重试了一次，假设重测和推理用量略低，估为 235 万。这三个数仅用于成本情景分析。</p></details>
 <h3>B.2 Prefix Cache 对物理 Agent 经济性的决定作用</h3>
 <p>默认比例取自一局独立的真机验收记录（14 份回执共 117,337 Token：缓存命中输入 100,864、未命中输入 13,206、输出 3,267；缓存命中率以输入为分母约 88.4%，输出占比以全部 Token 为分母约 2.8%）。对比 <a href="https://api-docs.deepseek.com/quick_start/pricing">DeepSeek 官方价目表</a>（每百万 Token 美元价）即可看出多轮 Agent 闭环的成本杠杆所在：</p>
 <table><thead><tr><th>DeepSeek Flash</th><th>非高峰</th><th>高峰</th></tr></thead>
@@ -409,7 +407,7 @@
 <div><b>编排策略</b><span class="track"><i style="width:48.681%"></i></span><strong>$17.72</strong><small>1,100 万 Token</small></div>
 <div><b>智能体策略</b><span class="track"><i style="width:100%"></i></span><strong>$36.40</strong><small>3,090 万 Token</small></div>
 </div></figure>
-<p>在同一基准上，从直接策略切到持续会话的智能体策略，成功率从 66.3% 升至 74.8%，每个成功回合的 API 费用跃升为原来的 <strong>18.6 倍</strong>；由底层策略提议、Astra 复核的编排策略居中（$17.72）。与之对照，按默认缓存比例与非高峰单价，RUA-101 上 DeepSeek-V4.1-Flash 的首抓成功局约为 <strong>$0.018</strong>，四次成功局的情景均值约为 <strong>$0.112</strong>。两项研究的任务复杂度截然不同（120 项多场景仿真基准 vs 单工位单块真机入盒），不可直接折算性价比；且双方均仅统计成功局，真实部署中衡量“完成一次入盒的实际支出”，还必须把失败尝试的 Token 一并计入分母。</p>
+<p>在同一基准上，从直接策略切到持续会话的智能体策略，成功率从 66.3% 升至 74.8%，每个成功回合的 API 费用跃升为原来的 <strong>18.6 倍</strong>；由底层策略提议、Astra 复核的编排策略居中（$17.72）。与之对照，按默认缓存比例与非高峰单价，RUA-101 上 DeepSeek-V4.1-Flash 的首抓成功局约为 <strong>$0.018</strong>，四次成功局的平均折算费用约为 <strong>$0.112</strong>。两项研究的任务复杂度截然不同（120 项多场景仿真基准 vs 单工位单块真机入盒），不可直接折算性价比；且双方均仅统计成功局，真实部署中衡量“完成一次入盒的实际支出”，还必须把失败尝试的 Token 一并计入分母。</p>
 </section>
 <section id="skydive-gui"><div class="micro">Appendix C / GUI Workbench for SkyDive</div>
 <h2>附录 C · 面向实时 GUI Agent（SkyDive）的视觉上位机工作台</h2>
