@@ -1,7 +1,7 @@
 [project]
 name = "eai-robot-lab"
 version = "0.1.0"
-description = "Shared SCS215 arm control, Cartesian kinematics and visual servo course project"
+description = "Shared SCS215 arm control, Cartesian kinematics and visual servo"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "lerobot_robot_scs215==0.2.0",
@@ -25,6 +25,7 @@ speech = ["dashscope>=1.27.5,<2"]
 
 [project.scripts]
 eai-course = "eai_robot.cli:main"
+eai-robot = "eai_robot.cli:main"
 
 [tool.uv]
 required-version = "==0.11.7"

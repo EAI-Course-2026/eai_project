@@ -12,10 +12,10 @@ from urllib.request import Request, urlopen
 import cv2
 import numpy as np
 
-from eai_robot.applications.desktop.camera import (
+from eai_robot.runtime.camera import (
     CameraBusy, CameraService, CameraUnavailable, parse_device_list,
 )
-from eai_robot.applications.desktop.server import make_handler
+from eai_robot.interfaces.desktop.server import make_handler
 
 WIDTH, HEIGHT = 320, 240
 
@@ -318,7 +318,7 @@ class CameraDeviceListingTests(unittest.TestCase):
         devices = [{'index': 1, 'name': 'MacBook Pro相机'},
                    {'index': 2, 'name': 'GENERAL WEBCAM'}]
         service = CameraService(device_resolver=lambda: devices)
-        with mock.patch('eai_robot.applications.desktop.server.default_camera_index',
+        with mock.patch('eai_robot.interfaces.desktop.server.default_camera_index',
                         return_value=None):
             payload = json.load(urlopen(self.serve(service) + '/api/camera/devices'))
         self.assertEqual(payload['default_index'], 2)
@@ -327,7 +327,7 @@ class CameraDeviceListingTests(unittest.TestCase):
         devices = [{'index': 1, 'name': 'MacBook Pro相机'},
                    {'index': 2, 'name': 'GENERAL WEBCAM'}]
         service = CameraService(device_resolver=lambda: devices)
-        with mock.patch('eai_robot.applications.desktop.server.default_camera_index',
+        with mock.patch('eai_robot.interfaces.desktop.server.default_camera_index',
                         return_value=1):
             payload = json.load(urlopen(self.serve(service) + '/api/camera/devices'))
         self.assertEqual(payload['default_index'], 1)

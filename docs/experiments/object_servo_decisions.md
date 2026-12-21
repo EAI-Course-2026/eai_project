@@ -100,25 +100,25 @@
 现状：日志在 `local_artifacts/experiments/*_object-rule.jsonl`，每个事件都带
 `tracker` 快照（状态、重捕获次数、重锚次数、跳过次数、检测器 p50/p95/丢弃/失败）。
 
-**需要你定**：这些日志要不要进 `docs/reports/`？现在的约定是本机产物不入库，
+**需要你定**：这些日志是否归档？现在的约定是本机产物不入库，
 只有报告入库。若要入库，需要先定"哪些字段可以公开"。
 
 ## 不改就能跑的最小命令
 
 ```bash
 # 只读，不扭矩；先在预览里确认跟踪是否稳
-eai-course vision --camera-index 0 --object-rule \
+eai-robot vision --camera-index 0 --object-rule \
   --tracker fused --detector dark-blob --selection score \
   --reference-depth-m 0.30 --preview
 
 # 参数化到配置文件里跑
-eai-course vision --profile configs/visual_servo/object_rule_example.toml \
+eai-robot vision --profile configs/visual_servo/object_rule_example.toml \
   --camera-index 0 --preview
 
 # 看有哪些检测器、缺什么依赖、延迟量级
-eai-course vision --list-detectors
+eai-robot vision --list-detectors
 
 # 不装任何模型，只按区域跟纹理
-eai-course vision --camera-index 0 --object-rule \
+eai-robot vision --camera-index 0 --object-rule \
   --tracker support --roi 280,200,80,80 --reference-depth-m 0.30 --preview
 ```

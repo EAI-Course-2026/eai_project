@@ -42,7 +42,7 @@
 `--rule-max-steps 1` 限制全部步骤，会先被对齐消耗，不能替代此选项。
 
 ```bash
-eai-course vision --profile configs/visual_servo/aruco_fixed_rule.toml --execute --preview --rule-one-approach
+eai-robot vision --profile configs/visual_servo/aruco_fixed_rule.toml --execute --preview --rule-one-approach
 ```
 
 初始已到停靠、对齐无响应或原有预算耗尽时仍按原有逻辑结束；该选项不强制跳过对齐，
@@ -68,7 +68,7 @@ eai-course vision --profile configs/visual_servo/aruco_fixed_rule.toml --execute
 新增回归可给出正光轴位移、正尺寸变化且满足原有计数/角度/死区约束的候选。
 这只验证求解误拒修复；真实多轴响应不同步与前向俯仰尚未验收。
 
-最新阶段结论与逐轮日志校验和见[反馈守卫阶段记录](../reports/2026-10-19-servo-feedback-guards.md)。22:40、22:41前伸可完成，但更晚两轮再次丢目标；完整停靠未验收。
+最新阶段结论与逐轮日志校验和见反馈守卫阶段记录。22:40、22:41前伸可完成，但更晚两轮再次丢目标；完整停靠未验收。
 
 ## 1. 规则
 
@@ -115,8 +115,8 @@ ArUco码中心落在画面的左/右/上/下区域时，相机向该方向移动
 |---|---|---|
 | 数值 | `control/visual_servo/camera_step.py` | 把1cm相机平移转成一阶图像效应，再解成量化关节目标；死区主动集、整步等比缩放、多尺度回退、响应模型 |
 | 决策 | `control/visual_servo/fixed_rule.py` | 五区域分类、相位（align/approach）、预算与停靠判定、实测反馈折叠 |
-| 执行 | `applications/visual_servo/fixed_rule_servo.py` | 唯一设备所有者：取帧、读编码器、下发目标、读回、记录 |
-| 守卫 | `applications/visual_servo/joint_center.py` | `BoundedJointMotion`，与回中循环共用同一套安全判定 |
+| 执行 | `control/visual_servo/fixed_rule_servo.py` | 唯一设备所有者：取帧、读编码器、下发目标、读回、记录 |
+| 守卫 | `control/visual_servo/joint_center.py` | `BoundedJointMotion`，与回中循环共用同一套安全判定 |
 
 关键设计点：
 
@@ -475,14 +475,14 @@ scales 1.35, 1.70: shoulder_lift 单步 2.9°超过 0.0°; …; scale 2.00: shou
 
 ```bash
 # 只读：确认检测、边长与名义深度
-eai-course vision --fixed-rule --camera-index 0 --preview
+eai-robot vision --fixed-rule --camera-index 0 --preview
 
 # 真机：显式执行（预算取自配置文件）
-eai-course vision --profile configs/visual_servo/aruco_fixed_rule.toml \
+eai-robot vision --profile configs/visual_servo/aruco_fixed_rule.toml \
   --camera-index 0 --execute --preview --rule-max-steps 5 --max-travel-mm 40
 
 # 走完整个接近：不再覆盖预算，用配置文件里的 60 步 / 300mm / 120°
-eai-course vision --profile configs/visual_servo/aruco_fixed_rule.toml \
+eai-robot vision --profile configs/visual_servo/aruco_fixed_rule.toml \
   --camera-index 0 --execute --preview
 ```
 

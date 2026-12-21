@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
-from eai_robot.applications.visual_servo.joint_center import wait_for_target
+from eai_robot.control.visual_servo.joint_center import wait_for_target
 
 
 class ReacquisitionTest(unittest.TestCase):
@@ -30,7 +30,7 @@ class ReacquisitionTest(unittest.TestCase):
         self.assertEqual(runtime.robot.mock_calls,[])
 
     def test_camera_gap_requires_fresh_consecutive_detections_before_return(self):
-        from eai_robot.applications.visual_servo.shared_camera import PreviewFrameUnavailable
+        from eai_robot.runtime.shared_camera import PreviewFrameUnavailable
         marker=object()
         frames=iter([np.zeros((2,2,3)),PreviewFrameUnavailable('stale')]+[np.zeros((2,2,3))]*3)
         def read():
@@ -40,7 +40,7 @@ class ReacquisitionTest(unittest.TestCase):
         runtime=SimpleNamespace(read_frame=read,robot=Mock())
         detector=SimpleNamespace(detect=lambda f:(marker,None))
         preview=Mock()
-        with patch('eai_robot.applications.visual_servo.joint_center.time.sleep'):
+        with patch('eai_robot.control.visual_servo.joint_center.time.sleep'):
             _,detected=wait_for_target(runtime,detector,preview,SimpleNamespace(stop_requested=threading.Event()),3)
         self.assertIs(detected,marker)
         self.assertEqual(preview.show.call_count,5)

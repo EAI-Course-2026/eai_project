@@ -31,6 +31,7 @@ dist/
 !/calibration/vision/rigs/
 !/calibration/vision/rigs/*/
 !/calibration/vision/rigs/*/hand_eye.json
+!/calibration/vision/rigs/*/extrinsics.json
 # The collaborator-supplied results, under the flat names the servo code and the
 # offline tests load. Tracked at these paths until the `cameras/<id>/` and
 # `rigs/<id>/` asset ids are agreed with the calibration collaborator; the
@@ -38,13 +39,13 @@ dist/
 !/calibration/vision/camera_intrinsics.json
 !/calibration/vision/hand_eye_result.json
 
-# Hand-in payloads stay local. Commit only the directory guides.
-!/deliverables/
-/deliverables/*
-!/deliverables/README.md
-!/deliverables/assignment-[0-9][0-9]/
-/deliverables/assignment-[0-9][0-9]/*
-!/deliverables/assignment-[0-9][0-9]/README.md
+# Workstation profile artifacts: only reviewed/shared files are tracked.
+!/calibration/workstation/
+/calibration/workstation/**
+!/calibration/workstation/README.md
+!/calibration/workstation/workspace_*.json
+
+/deliverables/
 # Legacy hand-in paths stay ignored during migration.
 /assignment2_handin/
 /scripts/package_assignment2.py
@@ -70,6 +71,15 @@ configs/agent/*.local.json
 
 # API profile secrets produced by agent-config (also covered by .env.*).
 configs/agent/*.local.env
+
+!/src/eai_robot/data/
+/src/eai_robot/data/*
+!/src/eai_robot/data/*.py
+!/src/eai_robot/data/collection/
+/src/eai_robot/data/collection/*
+!/src/eai_robot/data/collection/*.py
+
+/local/
 
 # Local showcase media, staged separately from source
 /site/media/*.mp4

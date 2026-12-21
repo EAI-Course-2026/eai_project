@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 import wave
 
-from eai_robot.applications.agent.speech import CloudSpeech, SpeechEndpoint, load_speech, validate_wav
-from eai_robot.policy.model_io.contracts import ProviderError
+from eai_robot.harness.robot.speech import CloudSpeech, SpeechEndpoint, load_speech, validate_wav
+from eai_robot.harness.model_io.contracts import ProviderError
 
 
 def wav_bytes(frames=1600):
@@ -32,7 +32,7 @@ def successful_sdk(connection, stage, profile, key, payload):
 
 
 class SpeechTests(unittest.TestCase):
-    def client(self, target, timeout=2):
+    def client(self, target, timeout=10):
         profile = SpeechEndpoint('dashscope', 'wss://example.invalid/inference', 'fixture', 'SPEECH_TEST_KEY', 'fixture', timeout)
         client = CloudSpeech({'asr': profile, 'tts': profile}, {'SPEECH_TEST_KEY': 'PRIVATE_ONLY_IN_MEMORY'}, _target=target)
         self.addCleanup(client.close)

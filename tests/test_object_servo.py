@@ -22,8 +22,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from eai_robot.vision.geometry.targets import TargetGeometry
-from eai_robot.vision.tracking.base import (
+from eai_robot.perception.geometry.targets import TargetGeometry
+from eai_robot.perception.tracking.base import (
     TRACKING, TrackerReading, TrackerSpec, TrackerStatus,
 )
 
@@ -119,7 +119,7 @@ class PoseTracker:
 class ObjectRunnerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from eai_robot.control.kinematics.joint_mapping import (
+        from eai_robot.geometry.joint_mapping import (
             ARM_JOINT_NAMES, SO101JointMapper,
         )
         cls.names = ARM_JOINT_NAMES
@@ -132,7 +132,7 @@ class ObjectRunnerTest(unittest.TestCase):
         return Scene(self.start, self.mount, depth_m=depth_m)
 
     def run_runner(self, tracker=None, args=None, bus=None, scene=None):
-        from eai_robot.applications.visual_servo import object_servo
+        from eai_robot.control.visual_servo import object_servo
         scene = scene or self.scene()
         bus = bus or FakeBus(RAW)
         args = args or object_args(reference_depth_m=0.30, rule_max_steps=3,
@@ -245,7 +245,7 @@ class ObjectRunnerArgumentsTest(unittest.TestCase):
     def parse(self, argv):
         import sys
         from unittest.mock import patch as mock_patch
-        from eai_robot.applications.visual_servo.ball import parse_args
+        from eai_robot.runtime.visual import parse_args
         with mock_patch.object(sys, "argv", ["vision"] + argv):
             return parse_args()
 
@@ -296,7 +296,7 @@ class ObjectRunnerArgumentsTest(unittest.TestCase):
                         "--reference-depth-m", "0.3"])
 
     def test_the_catalogue_is_printable(self):
-        from eai_robot.applications.visual_servo.ball import print_detector_catalogue
+        from eai_robot.interfaces.cli.visual_servo.ball import print_detector_catalogue
         self.assertEqual(print_detector_catalogue(), 0)
 
 

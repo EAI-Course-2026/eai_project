@@ -4,10 +4,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
-from eai_robot.applications.visual_servo.hold_preview import (
+from eai_robot.control.visual_servo.hold_preview import (
     overlay_label, wait_while_holding,
 )
-from eai_robot.applications.visual_servo.ball import PreviewWindow, StopState
+from eai_robot.interfaces.cli.visual_servo.ball import PreviewWindow, StopState
 
 
 class HoldPreviewTest(unittest.TestCase):
@@ -38,7 +38,7 @@ class HoldPreviewTest(unittest.TestCase):
         def show(*a):
             calls.append(1)
             if len(calls)==3: stop.emergency_requested.set()
-        with patch('eai_robot.applications.visual_servo.hold_preview.time.sleep'):
+        with patch('eai_robot.control.visual_servo.hold_preview.time.sleep'):
             result=wait_while_holding(runtime,detector,SimpleNamespace(show=show),stop,
                                      stream=io.StringIO(''),poll=lambda r,*a:(r,[],[]))
         self.assertEqual(result,'emergency')
@@ -53,7 +53,7 @@ class HoldPreviewTest(unittest.TestCase):
             self.assertTrue(s.isascii())
             self.assertFalse(f.any())
             stop.emergency_requested.set()
-        with patch('eai_robot.applications.visual_servo.hold_preview.time.sleep'):
+        with patch('eai_robot.control.visual_servo.hold_preview.time.sleep'):
             self.assertEqual(wait_while_holding(runtime,detector,SimpleNamespace(show=show),stop,
                                               stream=io.StringIO(),poll=lambda *a:([],[],[])),'emergency')
 
@@ -62,9 +62,9 @@ class HoldPreviewTest(unittest.TestCase):
         shown=[]
         def show(*args):
             shown.append(1)
-        with patch('eai_robot.applications.visual_servo.hold_preview._use_windows_console',
+        with patch('eai_robot.control.visual_servo.hold_preview._use_windows_console',
                    return_value=True), patch(
-                       'eai_robot.applications.visual_servo.hold_preview._read_windows_console_line',
+                       'eai_robot.control.visual_servo.hold_preview._read_windows_console_line',
                        side_effect=[None, 'r']):
             result=wait_while_holding(runtime,detector,SimpleNamespace(show=show),stop,
                                       stream=io.StringIO(),poll=None)

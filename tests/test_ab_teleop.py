@@ -1,4 +1,4 @@
-"""Offline tests of B input, bounded A motion and the terminal recording lifecycle."""
+"""Offline tests of A input, bounded B motion and the terminal recording lifecycle."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
@@ -14,14 +14,16 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from eai_robot.applications.tools import demos
+from eai_robot.interfaces.cli import demos
+from eai_robot.data.collection import sessions
+from eai_robot.data.collection import demo_collection
 from eai_robot.calibration.servo.results import DEFAULT_FEEDBACK_SLACK
-from eai_robot.policy.contracts import JOINTS, KEYS, Manifest
-from eai_robot.policy.data.recording import Journal, validate_episode
-from eai_robot.policy.execution.leader_follower import GripperFollow, follow, leader_state, passive_state
-from eai_robot.policy.execution.runner import HardwareOwner
-from eai_robot.policy.execution.safety import Budgets
-from eai_robot.policy.observations import Observation
+from eai_robot.core.contracts import JOINTS, KEYS, Manifest
+from eai_robot.data.recording import Journal, validate_episode
+from eai_robot.control.teleoperation.leader_follower import GripperFollow, follow, leader_state, passive_state
+from eai_robot.policies.execution.runner import HardwareOwner
+from eai_robot.policies.execution.safety import Budgets
+from eai_robot.core.observations import Observation
 
 
 class Clock:
@@ -67,7 +69,7 @@ class ABTeleoperationTests(unittest.TestCase):
         self.leader.robot.calibration = {
             name: SimpleNamespace(range_min=0, range_max=400) for name in JOINTS
         }
-        fake = Path(__file__).resolve().parents[1] / "configs/policy/fake.json"
+        fake = Path(__file__).resolve().parents[1] / "tests/fixtures/policy_fake_manifest.json"
         manifest = Manifest.load(fake)
         data = dict(manifest.data, action_hz=15)
         self.manifest = Manifest(manifest.path, data)
@@ -112,9 +114,9 @@ class ABTeleoperationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "另开一个录制目录"):
                     demos.setup_manifest(self.session, manifest)
 
-    def test_b_input_controls_a_and_only_a_observation_is_exported(self):
+    def test_a_input_controls_b_and_only_b_observation_is_exported(self):
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
-        from eai_robot.policy.data.datasets import export_dataset
+        from eai_robot.data.datasets import export_dataset
 
         paths = []
         for i in range(2):
@@ -153,11 +155,251 @@ class ABTeleoperationTests(unittest.TestCase):
         self.assertAlmostEqual(float(dataset[0]["observation.images.front"][0, 0, 0]), 87 / 255)
         self.assertNotIn("leader_state", dataset[0])
 
-    def test_disconnect_or_stop_before_write_blocks_a_target(self):
+    def test_collection_plan_preserves_quotas_and_color_pairs(self):
+        from collections import Counter
+
+        cards = {group: list(demo_collection.cards(group, "train")) for group in demo_collection.GROUPS}
+        self.assertEqual({group: len(items) for group, items in cards.items()},
+                         {"A": 50, "B": 50, "C": 50, "D-box": 15, "D-cup": 35})
+        for color in ("red", "blue"):
+            self.assertEqual(Counter(c["scene"]["target_zone"] for c in cards["A"]
+                                     if c["scene"]["target_color"] == color), {"中间": 13, "近左": 12})
+            self.assertEqual(Counter(c["scene"]["target_zone"] for c in demo_collection.cards("A", "evaluation")
+                                     if c["scene"]["target_color"] == color), {"中间": 3, "近左": 2})
+        for group in ("D-box", "D-cup"):
+            self.assertEqual({c["scene"]["target_zone"] for c in cards[group]}, {"近左", "中间"})
+        self.assertEqual(Counter(c["scene"]["difficulty"] for c in cards["B"]),
+                         {"spaced": 20, "green_distractor": 20, "near_distractor": 10})
+        for split in sessions.SPLITS:
+            paired = list(demo_collection.cards("B", split))
+            for first, second in zip(paired[::2], paired[1::2], strict=True):
+                self.assertEqual(first["scene_id"], second["scene_id"])
+                self.assertEqual({first["scene"]["target_color"], second["scene"]["target_color"]}, {"red", "blue"})
+            self.assertEqual(len({card["scene_id"] for card in paired}), len(paired) // 2)
+        self.assertEqual(Counter(c["scene"]["cubes_on_table_at_start"] for c in cards["C"] if c["scene"]["cubes_in_box_at_start"]),
+                         {2: 4, 3: 4, 4: 2})
+        self.assertEqual(Counter(c["scene"]["variation"] for c in cards["D-cup"]),
+                         {"baseline": 20, "pen_angle": 10, "cup_position": 5})
+
+    def test_collection_a_batches_colors_without_renumbering_existing_cards(self):
+        cards = list(demo_collection.cards("A", "train"))
+        self.assertEqual([card["scene"]["target_color"] for card in cards], ["red"] * 25 + ["blue"] * 25)
+        self.assertEqual([card["scene"]["target_zone"] for card in cards[:25]],
+                         ["中间"] * 13 + ["近左"] * 12)
+        self.assertEqual([card["slot"] for card in cards[:5]], ["A-01", "A-03", "A-05", "A-07", "A-09"])
+        self.assertEqual(cards[25]["slot"], "A-02")
+        self.assertEqual(cards[25]["scene_id"], "so101-pnp-v1-train-A-02")
+        self.assertEqual(cards[0]["scene"]["target_zone"], "中间")
+        self.assertEqual(cards[25]["scene"]["target_zone"], "中间")
+        with redirect_stdout(io.StringIO()) as prompt:
+            demo_collection.print_card(cards[0], 50)
+        self.assertIn("机械臂正前方", prompt.getvalue())
+
+        for role in sessions.SPLITS:
+            (self.session / "episodes" / role).mkdir(parents=True)
+        for card, outcome in ((cards[0], "success"), (cards[25], "unlabeled")):
+            path = self.session / "episodes/train" / card["slot"]
+            path.mkdir()
+            sessions.write_json(path / "collection.json", card)
+            sessions.write_json(path / "episode.json", {"outcome": outcome})
+        saved, total, pending, upcoming = sessions.collection_progress(self.session, "A", "train")
+        self.assertEqual((saved, total, pending, upcoming["slot"]), (1, 50, [], "A-03"))
+        for card in cards[1:25]:
+            path = self.session / "episodes/train" / card["slot"]
+            path.mkdir()
+            sessions.write_json(path / "collection.json", card)
+            sessions.write_json(path / "episode.json", {"outcome": "success"})
+        self.assertEqual(sessions.collection_progress(self.session, "A", "train"), (25, 50, ["A-02"], None))
+
+    def test_collection_a_holdout_uses_two_distinct_scenes_per_stratum(self):
+        from collections import Counter
+
+        selected = []
+        for card in demo_collection.cards("A", "train"):
+            path = self.base / card["slot"]
+            path.mkdir()
+            sessions.write_json(path / "collection.json", card)
+            selected.append(("train", path, card["scene_id"]))
+        partition = sessions.hold_out_a(selected, 2)
+        self.assertEqual([role for role, _, _ in partition], ["train"] * 42 + ["evaluation"] * 8)
+        self.assertEqual(len({scene for _, _, scene in partition}), 50)
+        held_out = [demo_collection.read_collection(path)["scene"] for _, path, _ in partition[42:]]
+        self.assertEqual(Counter((scene["target_color"], scene["target_zone"]) for scene in held_out), {
+            ("red", "中间"): 2, ("red", "近左"): 2, ("blue", "中间"): 2, ("blue", "近左"): 2,
+        })
+
+    def test_collection_a_holdout_allows_partially_recorded_strata(self):
+        from collections import Counter
+
+        slots = {"A-21", "A-23", "A-25", "A-27", "A-29", "A-31", "A-33", "A-35", "A-37", "A-39",
+                 "A-41", "A-43", "A-45", "A-49", "A-02", "A-04"}
+        selected = []
+        for card in demo_collection.cards("A", "train"):
+            if card["slot"] not in slots:
+                continue
+            path = self.base / card["slot"]
+            path.mkdir()
+            sessions.write_json(path / "collection.json", card)
+            selected.append(("train", path, card["scene_id"]))
+        partition = sessions.hold_out_a(selected, 1)
+        self.assertEqual(Counter(role for role, _, _ in partition), {"train": 13, "evaluation": 3})
+        partial = [row for row in selected if demo_collection.read_collection(row[1])["slot"] != "A-04"]
+        with self.assertRaisesRegex(ValueError, "须保留训练和评估样本"):
+            sessions.hold_out_a(partial, 1)
+
+    def test_reset_after_stop_exports_all_task_frames(self):
+        from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+        cameras = {
+            "observation.images.top": {"source": "top", "shape": [3, 480, 640]},
+            "observation.images.wrist": {"source": "wrist", "shape": [3, 480, 640]},
+        }
+        self.manifest = Manifest(self.session / "manifest.json", dict(self.manifest.data, cameras=cameras))
+        demos.setup_manifest(self.session, self.manifest)
+        image = np.full((480, 640, 3), 87, dtype=np.uint8)
+
+        def simulated_follow(leader, follower, manifest, journal, task, *, read_key, reference, on_sample):
+            for i in range(8):
+                read_key(0)
+                now = self.clock.now
+                observation = Observation(follower.state, {"top": image, "wrist": image}, task, now, now,
+                                          {"top": now, "wrist": now})
+                journal.append(observation, sent=dict(zip(KEYS, observation.state)),
+                               feedback=observation.state, feedback_at=observation.completed_at)
+                self.clock.now += 1 / 15
+
+        with patch.object(demos, "follow", side_effect=simulated_follow), redirect_stdout(io.StringIO()):
+            for role in sessions.SPLITS:
+                card = dict(next(demo_collection.cards("A", role)),task_only=True)
+                keys = iter((None, None, None, None, None, None, None, "s"))
+                recorded = demos.capture_episode(
+                    self.session, role, card["scene_id"], card["task"], self.leader, self.follower,
+                    self.manifest, lambda _: next(keys), recording=True, reference=None, card=card,
+                )
+                demos.keep_episode(recorded.directory, self.manifest)
+                record = demo_collection.read_collection(recorded.directory)
+                self.assertEqual(record["annotation"]["task_end_frame_exclusive"], 8)
+                (recorded.directory/"automatic-return.jsonl").write_text("{}")
+            self.assertEqual(demos.main(["build", "--session", str(self.session),
+                                         "--profile", "task", "--name", "task"]), 0)
+        task = LeRobotDataset("local/ab_teleop", root=self.session / "task")
+        self.assertEqual(len(task), 16)
+
+    def test_collection_markers_and_two_lerobot_exports(self):
+        from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+        cameras = {
+            "observation.images.top": {"source": "top", "shape": [3, 480, 640]},
+            "observation.images.wrist": {"source": "wrist", "shape": [3, 480, 640]},
+        }
+        self.manifest = Manifest(self.session / "manifest.json", dict(self.manifest.data, cameras=cameras))
+        demos.setup_manifest(self.session, self.manifest)
+        image = np.full((480, 640, 3), 87, dtype=np.uint8)
+
+        def simulated_follow(leader, follower, manifest, journal, task, *, read_key, reference, on_sample):
+            for i in range(8):
+                read_key(0)
+                now = self.clock.now
+                observation = Observation(follower.state, {"top": image, "wrist": image}, task, now, now,
+                                          {"top": now, "wrist": now})
+                journal.append(observation, sent=dict(zip(KEYS, observation.state)),
+                               feedback=observation.state, feedback_at=observation.completed_at)
+                self.clock.now += 1 / 15
+
+        with patch.object(demos, "follow", side_effect=simulated_follow), redirect_stdout(io.StringIO()):
+            for role in sessions.SPLITS:
+                card = next(demo_collection.cards("D-cup", role))
+                keys = iter((None, None, "n", None, "n", None, "m", None))
+                recorded = demos.capture_episode(
+                    self.session, role, card["scene_id"], card["task"], self.leader, self.follower,
+                    self.manifest, lambda _: next(keys), recording=True, reference=None, card=card,
+                )
+                demos.keep_episode(recorded.directory, self.manifest)
+                annotation = demo_collection.read_collection(recorded.directory)["annotation"]
+                self.assertEqual(annotation["stage_starts"], [0, 2, 4])
+                self.assertEqual(annotation["task_end_frame_exclusive"], 6)
+                self.assertEqual(sessions.collection_progress(self.session, "D-cup", role)[0], 1)
+            cli = ["--session", str(self.session)]
+            self.assertEqual(demos.main(["annotate", recorded.directory.name, *cli, "--stage-starts", "0", "2", "4",
+                                         "--task-end", "6", "--recovery", "1:2:regrasp", "--pen-angle-deg", "-35"]), 0)
+            for profile in ("task", "fineart"):
+                self.assertEqual(demos.main(["build", *cli, "--profile", profile, "--name", profile]), 0)
+
+        task = LeRobotDataset("local/ab_teleop", root=self.session / "task")
+        fineart = LeRobotDataset("local/ab_teleop", root=self.session / "fineart")
+        base_features = {
+            "observation.state", "action", "observation.images.top", "observation.images.wrist",
+            "timestamp", "frame_index", "episode_index", "index", "task_index",
+        }
+        for profile in ("task", "fineart"):
+            info = sessions.read_json(self.session / profile / "meta/info.json")
+            self.assertEqual(info["codebase_version"], "v3.0")
+            self.assertEqual((info["fps"], info["robot_type"]), (15, "scs215_so101_follower"))
+            extra = {"language_persistent", "language_events"} if profile == "fineart" else set()
+            self.assertEqual(set(info["features"]), base_features | extra)
+            for camera in cameras:
+                self.assertEqual(info["features"][camera], {
+                    "dtype": "image", "shape": [480, 640, 3], "names": ["height", "width", "channels"],
+                })
+            for field in ("observation.state", "action"):
+                self.assertEqual(info["features"][field], {
+                    "dtype": "float32", "shape": [6],
+                    "names": ["shoulder_pan.pos", "shoulder_lift.pos", "elbow_flex.pos",
+                              "wrist_flex.pos", "wrist_roll.pos", "gripper.pos"],
+                })
+        self.assertEqual((len(task), len(fineart)), (12, 16))
+        self.assertEqual(task[0]["task"], demo_collection.PEN_CUP)
+        self.assertNotIn("language_persistent", task[0])
+        self.assertIn("then return the arm", fineart[0]["task"])
+        timeline = fineart[0]["language_persistent"]
+        self.assertEqual([row["content"] for row in timeline], [*demo_collection.CUP_STEPS, demo_collection.ARM_RETURN])
+        self.assertEqual(fineart[0]["language_events"], [])
+        self.assertEqual(set(timeline[0]), {"role", "content", "style", "timestamp", "camera", "tool_calls"})
+        self.assertAlmostEqual(timeline[-1]["timestamp"], float(fineart[6]["timestamp"]))
+        metadata = {}
+        for profile in ("task", "fineart"):
+            lines = (self.session / profile / "meta/eai_episodes.jsonl").read_text().splitlines()
+            row = metadata[profile] = json.loads(lines[1])
+            self.assertEqual(set(row), {
+                "schema_version", "plan_id", "source_episode_id", "episode_index", "split", "slot",
+                "collection_group", "task_family", "task", "scene_id", "scene", "recorded_frames",
+                "exported_frames", "outcome", "segments", "recoveries",
+            })
+            self.assertEqual((row["schema_version"], row["plan_id"]), (1, "so101-pnp-v1"))
+            self.assertEqual(row["outcome"], {"success": True, "task_end_frame_exclusive": 6, "targets_placed": 1})
+            self.assertEqual(row["segments"][-1]["frames"], [6, 8])
+            self.assertEqual(row["recoveries"], [{"frames": [1, 2], "reason": "regrasp"}])
+            self.assertEqual(row["scene"]["pen_start_angle_deg"], -35)
+        self.assertEqual(metadata["task"]["source_episode_id"], metadata["fineart"]["source_episode_id"])
+        self.assertEqual((metadata["task"]["exported_frames"], metadata["fineart"]["exported_frames"]), (6, 8))
+
+    def test_collection_contract_rejects_different_camera_layout_fps_and_subtask_text(self):
+        manifest = self.manifest
+        with self.assertRaisesRegex(ValueError, "数据契约"):
+            demo_collection.validate_capture_schema(manifest)
+        cameras = {
+            "observation.images.top": {"source": "top", "shape": [3, 480, 640]},
+            "observation.images.wrist": {"source": "wrist", "shape": [3, 480, 640]},
+        }
+        with self.assertRaisesRegex(ValueError, "15 Hz"):
+            demo_collection.validate_capture_schema(Manifest(
+                manifest.path, dict(manifest.data, cameras=cameras, action_hz=20),
+            ))
+        card = next(demo_collection.cards("D-cup", "train"))
+        demo_collection.validate_card(card, "train")
+        altered = {**card, "scene": {**card["scene"], "container_pose_id": "anywhere"}}
+        with self.assertRaisesRegex(ValueError, "固定字段"):
+            demo_collection.validate_card(altered, "train")
+        annotation = {"task_end_frame_exclusive": 6, "stage_starts": [0, 2, 4],
+                      "instructions": ["Pick up the pen.", "Turn it.", "Insert the pen and release it."]}
+        with self.assertRaisesRegex(ValueError, "词表"):
+            demo_collection.validate_annotation(card, annotation, 8)
+
+    def test_disconnect_or_stop_before_write_blocks_b_target(self):
         zero = np.zeros(6)
         reference = demos.alignment(self.leader, self.follower, zero, self.follower.feedback())
-        self.leader.feedback.side_effect = ConnectionError("B disconnected")
-        with self.assertRaisesRegex(ConnectionError, "B disconnected"):
+        self.leader.feedback.side_effect = ConnectionError("A disconnected")
+        with self.assertRaisesRegex(ConnectionError, "A disconnected"):
             follow(self.leader, self.follower, self.manifest, None, "test", reference=reference,
                    read_key=lambda _: None, clock=self.clock)
         self.assertEqual(self.follower.actions, [])
@@ -208,7 +450,7 @@ class ABTeleoperationTests(unittest.TestCase):
         fake_robot = Mock()
         idle_port = SimpleNamespace(stdout="", returncode=1)
         with (
-            patch("eai_robot.policy.execution.runner.subprocess.run", return_value=idle_port),
+            patch("eai_robot.policies.execution.runner.subprocess.run", return_value=idle_port),
             patch("fcntl.ioctl"),
             patch("lerobot_robot_scs215.SCS215SO101Follower", return_value=fake_robot) as make_robot,
         ):
@@ -247,6 +489,27 @@ class ABTeleoperationTests(unittest.TestCase):
             device.send.assert_not_called()
             device.robot.enable_motion.assert_not_called()
 
+    def test_first_tick_keeps_hold_then_relative_motion(self):
+        from eai_robot.control.teleoperation.leader_follower import HeldAlignment
+        a = np.array([1.1,-.88,1.04,3.26,0.,10.])
+        b = self.follower.feedback()
+        held = b.copy()
+        held[2] -= 5.5
+        ref = HeldAlignment(held,a,np.ones(6),b,a.copy())
+        self.leader.feedback.side_effect = [a+.2, a+[0,0,1,0,0,0]]
+        def key(timeout=0):
+            self.clock.now += timeout
+            return "s" if len(self.follower.actions)==2 else None
+        follow(self.leader,self.follower,self.manifest,None,"test",reference=ref,
+               read_key=key,clock=self.clock)
+        np.testing.assert_allclose(self.follower.actions,[held,held+[0,0,1,0,0,0]])
+        self.follower.actions.clear()
+        self.follower.state = b.copy()
+        self.leader.feedback.side_effect = [a+2]
+        self.assertEqual(follow(self.leader,self.follower,self.manifest,None,"test",
+                                reference=ref,read_key=key,clock=self.clock),0)
+        self.assertFalse(self.follower.actions)
+
     def test_six_axes_follow_directly_with_independent_range_clipping(self):
         b_start = np.array([0., 0., 0., 0., 0., 40.])
         a_start = np.array([25., 0., 0., -98., 0., 95.])
@@ -274,9 +537,9 @@ class ABTeleoperationTests(unittest.TestCase):
         ])
         self.assertEqual(rows[0]["clipped_joints"], ["wrist_flex", "gripper"])
         self.assertEqual(rows[1]["clipped_joints"], [])
-        self.assertLessEqual(rows[0]["b_read_at"], rows[0]["a_write_started_at"])
-        self.assertLessEqual(rows[0]["a_write_started_at"], rows[0]["a_verified_at"])
-        self.assertLessEqual(rows[0]["a_verified_at"], rows[0]["a_feedback_at"])
+        self.assertLessEqual(rows[0]["leader_read_at"], rows[0]["follower_write_started_at"])
+        self.assertLessEqual(rows[0]["follower_write_started_at"], rows[0]["follower_verified_at"])
+        self.assertLessEqual(rows[0]["follower_verified_at"], rows[0]["follower_feedback_at"])
         self.leader.send.assert_not_called()
 
     def test_gripper_limits_closing_holds_on_stall_and_reopens_from_a(self):
@@ -324,9 +587,9 @@ class ABTeleoperationTests(unittest.TestCase):
                            reference=reference, read_key=key, clock=self.clock, on_sample=rows.append)
         self.assertEqual(count, 3)
         self.assertEqual([row["control_slot"] for row in rows], [0, 4, 5])
-        self.assertAlmostEqual(rows[1]["b_read_at"] - rows[0]["b_read_at"], 4 / 15)
-        self.assertAlmostEqual(rows[2]["b_read_at"] - rows[1]["b_read_at"], 1 / 15)
-        self.assertEqual(rows[2]["b_state"], (b + 2).tolist())
+        self.assertAlmostEqual(rows[1]["leader_read_at"] - rows[0]["leader_read_at"], 4 / 15)
+        self.assertAlmostEqual(rows[2]["leader_read_at"] - rows[1]["leader_read_at"], 1 / 15)
+        self.assertEqual(rows[2]["leader_state"], (b + 2).tolist())
 
     def test_scheduler_preserves_15_hz_with_wakeup_delay(self):
         b = np.array([0., 0., 0., 0., 0., 40.])
@@ -351,7 +614,7 @@ class ABTeleoperationTests(unittest.TestCase):
                        on_sample=seen.append)
         self.assertEqual(count, 450)
         self.assertEqual([row["control_slot"] for row in seen], list(range(450)))
-        self.assertAlmostEqual(seen[-1]["b_read_started_at"] - started, 449 / 15 + .004)
+        self.assertAlmostEqual(seen[-1]["leader_read_started_at"] - started, 449 / 15 + .004)
 
     def test_trial_persists_failed_tick_without_recording_an_episode(self):
         b = np.array([0., 0., 0., 0., 0., 40.])
@@ -371,9 +634,9 @@ class ABTeleoperationTests(unittest.TestCase):
         [trace] = (self.session / "diagnostics").glob("follow-*.jsonl")
         start, tick, end = (json.loads(line) for line in trace.read_text().splitlines())
         self.assertEqual(start["joints"], list(JOINTS))
-        self.assertEqual(tick["b_state"], b.tolist())
-        self.assertEqual(tick["a_target"], reference.a.tolist())
-        self.assertNotIn("a_verified_at", tick)
+        self.assertEqual(tick["leader_state"], b.tolist())
+        self.assertEqual(tick["follower_target"], reference.follower.tolist())
+        self.assertNotIn("follower_verified_at", tick)
         self.assertEqual(end["error"], "write failed")
         self.assertFalse((self.session / "episodes").exists())
 
@@ -400,7 +663,7 @@ class ABTeleoperationTests(unittest.TestCase):
             demos.operate(self.session, self.leader, follower, self.manifest, "test",
                           "train", "scene", lambda: next(keys))
         capture.assert_not_called()
-        self.assertIn("映射目标与 A 当前姿态不一致", output.getvalue())
+        self.assertIn("映射目标与 B 当前姿态不一致", output.getvalue())
 
     def test_preflight_rejects_camera_that_never_delivers_a_new_frame(self):
         frozen_observation = self.follower.observe("test")
@@ -472,7 +735,7 @@ class ABTeleoperationTests(unittest.TestCase):
 
     def test_discard_then_keep_in_same_session_and_hold_until_release(self):
         for bucket in ("episodes", "discarded"):
-            for split in demos.SPLITS:
+            for split in sessions.SPLITS:
                 (self.session / bucket / split).mkdir(parents=True)
         follower = Mock()
         follower.observe.side_effect = self.follower.observe
@@ -507,11 +770,11 @@ class ABTeleoperationTests(unittest.TestCase):
         follower.robot.enable_motion.assert_called_once()
         self.leader.robot.enable_motion.assert_not_called()
         outcomes = sorted(
-            demos.read_json(path / "episode.json")["outcome"]
-            for _, path in demos.episodes(self.session, "episodes")
+            sessions.read_json(path / "episode.json")["outcome"]
+            for _, path in sessions.episodes(self.session, "episodes")
         )
         self.assertEqual(outcomes, ["success", "unlabeled"])
-        self.assertEqual(len(list(demos.episodes(self.session, "discarded"))), 1)
+        self.assertEqual(len(list(sessions.episodes(self.session, "discarded"))), 1)
         terminal = output.getvalue()
         self.assertIn("已录制 1 条 · 已放弃 0 条 · 已保存 0 条 · 待处理 1 条", terminal)
         self.assertIn("已录制 1 条 · 已放弃 1 条 · 已保存 0 条 · 待处理 0 条", terminal)
@@ -522,7 +785,7 @@ class ABTeleoperationTests(unittest.TestCase):
         self.assertIn("按 x 释放扭矩", terminal)
 
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            selected, problems = demos.check(self.session, self.manifest)
+            selected, problems = sessions.check(self.session, self.manifest)
         self.assertEqual(len(selected), 1)
         self.assertEqual(len(problems), 1)
         self.assertIn(gap_detail, problems[0])

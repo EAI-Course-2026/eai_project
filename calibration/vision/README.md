@@ -12,10 +12,12 @@ Reserve these artifact families:
 - `rigs/<rig_id>/hand_eye.json` — calibrated transform, explicit source and
   destination frames, units, and the camera/robot mounting identity it applies
   to.
+- `rigs/<rig_id>/extrinsics.json` — fixed camera-to-workstation transform
+  (`destination_T_source`, metres) with explicit frames and validity scope.
 
-Only the approved `intrinsics.json` and `hand_eye.json` result files are
-allowlisted for Git. Keep raw images, pose samples, solver intermediates, and
-unapproved candidates in ignored
+Only the approved `intrinsics.json`, `hand_eye.json` and `extrinsics.json`
+result files are allowlisted for Git. Keep raw images, pose samples, solver
+intermediates, and unapproved candidates in ignored
 `local_artifacts/experiments/<timestamp>_vision-calibration/` directories.
 Each promoted result needs enough provenance and residual/error information to
 judge whether it is valid for the current physical setup. Do not put host camera
@@ -23,7 +25,31 @@ indices, usernames, or absolute machine paths in shared files.
 
 ## Currently tracked
 
-The collaborator-supplied results are tracked under the flat names that the
+Reviewed top-camera files promoted on 2026-12-19:
+
+- `cameras/top_icspring_b/intrinsics.json` — 640x480 pinhole from the
+  2026-12-18 35-view ChArUco fit (plus 8 held-out interleaved-corner views,
+  RMS 0.61 px), train RMS 0.54 px, max per-view 0.84 px; status `candidate`,
+  physical asset label pending confirmation.
+- `rigs/b_top_v1/extrinsics.json` — `mat_T_cam_top` from 8 hand-read mat grid
+  anchors with 11 holdout points, RMS 0.98 mm, max 1.73 mm; status `candidate`,
+  valid for the cutting-mat top frame until camera or mat moves. Translation was
+  rebased on 2026-12-19 from the old provisional mat origin (width 22 cm, length
+  21 cm) to the confirmed origin (width 20 cm, length 15 cm), shifting camera XY
+  by +60/-20 mm.
+
+Reviewed wrist-camera files promoted on 2026-12-20:
+
+- `cameras/wrist_general_01/intrinsics.json` — 640x480 pinhole from the
+  2026-12-20 24-view ChArUco fit (`CALIB_FIX_K3`, plus 4 held-out views),
+  train RMS 0.53 px, holdout RMS 0.44 px (max 0.61 px); status `candidate`.
+- `rigs/b_wrist_v1/hand_eye.json` — `gripper_frame_link_T_cam_wrist` (Tsai,
+  17 train + 4 holdout zero-torque poses with `arm_02.zero.json` + URDF FK),
+  train 3D RMSE 21.1 mm (Z 10.6 mm), holdout 3D RMSE 22.5 mm (Z 11.9 mm),
+  bounded by unpowered SCS215 FK floor (~19 mm); status `candidate`,
+  observation and relative visual servoing only (`allow_world_measurement = false`).
+
+The collaborator-supplied results remain tracked under the flat names that the
 servo code and the offline tests load, because a clean checkout otherwise cannot
 run either:
 

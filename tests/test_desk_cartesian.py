@@ -38,7 +38,7 @@ class CartesianDeskTests(unittest.TestCase):
         # only bounds offline planning, not stream leases or motion timeouts.
         return self.settle(service, timeout=30)['cartesian']['preview']
 
-    def test_fk_is_read_only_and_mapping_matches_course_for_reverse_axes(self):
+    def test_fk_is_read_only_and_mapping_matches_reference_for_reverse_axes(self):
         service, bus = self.ready(False)
         self.assertEqual(bus.packets, [])
         self.assertEqual(bus.writes, [])
@@ -79,8 +79,7 @@ class CartesianDeskTests(unittest.TestCase):
         packets = len(bus.packets)
         service.submit('cartesian_execute', {'preview_id': preview['id']})
         state = self.settle(service)
-        # Only a current-position hold is allowed, never any partial waypoint.
-        self.assertEqual(bus.packets[-1], bus.packets[packets-1])
+        self.assertEqual(len(bus.packets), packets)
         self.assertTrue(state['control_enabled'])
         self.assertEqual(state['motion_state'], 'paused')
         service.submit('jog', {'joint': 'shoulder_pan', 'delta': 5})
@@ -95,12 +94,12 @@ class CartesianDeskTests(unittest.TestCase):
                     bus.registers[1]['Present_Position'] += 4
                 else:
                     service.preview['expires'] = time.monotonic() - 1
-                actual = {s: bus.read(s, 'Present_Position') for s in range(1, 7)}
+                before = list(bus.packets)
                 service.submit('cartesian_execute', {'preview_id': preview['id']})
                 state = self.settle(service)
                 self.assertEqual(state['motion_state'], 'paused')
                 self.assertTrue(state['control_enabled'])
-                self.assertEqual(bus.packets[-1], actual)
+                self.assertEqual(bus.packets, before)
 
     def test_lease_timeout_holds_and_late_renewal_cannot_restart(self):
         service, bus = self.ready()
@@ -109,7 +108,7 @@ class CartesianDeskTests(unittest.TestCase):
         service_time = SimpleNamespace(monotonic=clock, time=time.time, sleep=time.sleep)
         # Only the service clock is controlled. Runner speed cannot consume
         # the modeled lease; real solver and hardware paths still execute.
-        with patch('eai_robot.applications.desktop.service.time', service_time):
+        with patch('eai_robot.runtime.service.time', service_time):
             service.submit('cartesian_start', {'owner': 'one', 'sequence': 1, 'direction': [1, 0, 0], 'speed': 15})
             deadline = time.monotonic() + 30
             while dict(bus.packets[-1]) == before:
@@ -145,7 +144,7 @@ class CartesianDeskTests(unittest.TestCase):
                 raise RuntimeError('test did not release the worker')
             return continuous()
 
-        with (patch('eai_robot.applications.desktop.service.time', service_time),
+        with (patch('eai_robot.runtime.service.time', service_time),
               patch.object(service, '_continuous_cartesian', side_effect=delayed_start)):
             service.submit('cartesian_start', {'owner': 'expired', 'sequence': 1, 'direction': [1, 0, 0], 'speed': 15})
             self.assertTrue(entered.wait(30))
@@ -155,7 +154,7 @@ class CartesianDeskTests(unittest.TestCase):
             self.assertEqual(state['motion_state'], 'paused')
             self.assertTrue(state['control_enabled'])
             self.assertTrue(state['torque_on'])
-            self.assertEqual(bus.packets[count:], [before])
+            self.assertEqual(bus.packets[count:], [])
             with self.assertRaisesRegex(RuntimeError, '连续控制已停止'):
                 service.submit('cartesian_intent', {'owner': 'expired', 'sequence': 2, 'direction': [1, 0, 0], 'speed': 15})
 
@@ -199,7 +198,7 @@ class CartesianDeskTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             service.submit('cartesian_step', {'direction': [1, 0, 0], 'speed': 15, 'distance': 5})
 
-    def test_torque_drop_and_goal_mismatch_release_all_axes(self):
+    def test_torque_drop_and_goal_mismatch_lock_without_release(self):
         for cause in ('torque', 'goal'):
             with self.subTest(cause=cause):
                 service, bus = self.ready()
@@ -215,9 +214,10 @@ class CartesianDeskTests(unittest.TestCase):
                 state = self.settle(service)
                 self.assertFalse(state['control_enabled'])
                 self.assertIsNotNone(state['error'])
-                self.assertTrue(all(bus.read(s, 'Torque_Enable') == 0 for s in range(1, 7)))
+                self.assertTrue(state['faulted'])
+                self.assertTrue(all(bus.read(s, 'Torque_Enable') == 1 for s in range(2, 7)))
 
-    def test_pausing_legacy_joint_move_keeps_torque_and_holds_feedback(self):
+    def test_pausing_joint_move_keeps_torque_and_last_goal(self):
         service, bus = self.ready()
         bus.follow = False
         service.submit('move', {'values': [.8, .238, .552, .168, .426, .025], 'joints': ['shoulder_pan']})
@@ -227,7 +227,8 @@ class CartesianDeskTests(unittest.TestCase):
         self.assertEqual(state['motion_state'], 'paused')
         self.assertTrue(state['control_enabled'])
         self.assertTrue(state['torque_on'])
-        self.assertEqual(bus.packets[-1][1], bus.read(1, 'Present_Position'))
+        self.assertNotEqual(bus.packets[-1][1], bus.read(1, 'Present_Position'))
+        self.assertEqual(bus.packets[-1][1], bus.read(1, 'Goal_Position'))
 
     def test_slow_solver_and_tracking_error_stop_target_accumulation(self):
         service, bus = self.ready()
@@ -245,10 +246,12 @@ class CartesianDeskTests(unittest.TestCase):
             service.submit('cartesian_start', {'owner': 'one', 'sequence': 1, 'direction': [1, 0, 0], 'speed': 15})
             state = self.settle(service)
         self.assertEqual(state['motion_state'], 'paused')
-        self.assertEqual(bus.packets[packets:], [bus.packets[packets-1]])
+        self.assertEqual(bus.packets[packets:], [])
         q = service.cartesian.angles(service.arm.positions())
+        # Single transient frame above threshold is tolerated; consecutive frames pause.
+        service._cart_feedback(q + 17)
         with self.assertRaisesRegex(Exception, '跟随误差'):
-            service._cart_feedback(q + 13)
+            service._cart_feedback(q + 17)
 
     def test_untrusted_input_is_rejected_before_any_write(self):
         service, bus = self.ready()

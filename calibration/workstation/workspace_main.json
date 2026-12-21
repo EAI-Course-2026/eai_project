@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "kind": "workspace",
+  "asset_id": "workspace_main",
+  "revision": "2026-12-19-provisional-r3",
+  "status": "provisional",
+  "units": "m",
+  "transform_convention": "destination_T_source",
+  "frame_descriptions": {
+    "table": "Workstation tabletop datum: z=0 on the tabletop, z up; provisional x/y origin and orientation until mat-to-base registration.",
+    "mat": "Cutting-mat top plane: z up, x right and y far positive; origin at the true origin confirmed by the operator on 2026-12-19: ruler width 20 cm, length 15 cm (previous records used width 22 cm, length 21 cm).",
+    "base_A_bottom": "Mounting bottom of arm A; no 17 mm board.",
+    "base_A": "URDF base_link frame of arm A.",
+    "base_B_bottom": "Mounting bottom of arm B, resting on the fixed 17 mm board.",
+    "base_B": "URDF base_link frame of arm B.",
+    "gripper_frame_link": "URDF gripper frame; pose depends on joint angles.",
+    "cam_top": "Top camera optical frame: x right, y down, z forward, raw 640x480 pixels.",
+    "cam_wrist": "Wrist camera optical frame: x right, y down, z forward, raw pixels."
+  },
+  "surfaces": {
+    "table": {
+      "frame": "table",
+      "datum": "tabletop",
+      "note": "z=0 is the tabletop surface."
+    },
+    "mat": {
+      "frame": "mat",
+      "datum": "cutting-mat top",
+      "thickness_note": "B2 cutting mat on tabletop; operator-estimated 1.5-2.0 mm (under 2 mm). The mat frame origin is on the mat top surface."
+    }
+  },
+  "mounts": {
+    "arm_A": {
+      "base_bottom_frame": "base_A_bottom",
+      "base_link_frame": "base_A",
+      "base_bottom_above_table_m": 0.0,
+      "table_offset_xy_m": [
+        0.0,
+        0.0
+      ],
+      "table_yaw_rad": 0.0,
+      "base_bottom_to_base_link_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "base_bottom_to_base_link_rpy_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "status": "provisional",
+      "evidence": "User confirmed on 2026-12-19 that arm A has no 17 mm board; base bottom is registered at tabletop height."
+    },
+    "arm_B": {
+      "base_bottom_frame": "base_B_bottom",
+      "base_link_frame": "base_B",
+      "base_bottom_above_table_m": 0.017,
+      "table_offset_xy_m": [
+        0.0,
+        0.0
+      ],
+      "table_yaw_rad": 0.0,
+      "base_bottom_to_base_link_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "base_bottom_to_base_link_rpy_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "status": "provisional",
+      "evidence": "User confirmed on 2026-12-19 that arm B is fixed on a 17 mm board that has always been present. The base_link origin offset above the base bottom (d_b) is still unverified and provisionally zero."
+    }
+  },
+  "transforms": [
+    {
+      "destination": "base_B",
+      "source": "mat",
+      "transform": [
+        [
+          0.042667998185,
+          0.999087444084,
+          -0.001928990367,
+          0.21878911523
+        ],
+        [
+          -0.998926781057,
+          0.042695801936,
+          0.017954235838,
+          -0.001573063675
+        ],
+        [
+          0.018020211385,
+          0.001160848836,
+          0.999836948913,
+          -0.003249262932
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "status": "provisional",
+      "validity": "Fitted from the completed 2026-12-19 4x4 cm grid around E (9 train + 4 holdout points); Measured accuracy covers this local patch. Full-mat projection outside the patch is extrapolated.",
+      "valid_region_m": {
+        "frame": "mat",
+        "x_range": [
+          -0.02,
+          0.02
+        ],
+        "y_range": [
+          -0.025,
+          0.025
+        ]
+      },
+      "fit": {
+        "train_rms_mm": 2.603778610445758,
+        "train_max_mm": 5.056836475769537,
+        "holdout_rms_mm": 1.6493893594777238,
+        "holdout_max_mm": 2.0149850243242478,
+        "source_run": "local_artifacts/experiments/mat-B/20261219-211504-637969"
+      }
+    }
+  ],
+  "pending_measurements": [
+    "cutting-mat thickness (operator-estimated 1.5-2.0 mm, unmeasured by caliper)",
+    "base_link origin offset above base bottom (d_b)",
+    "full-workspace mat/base coverage beyond the local 4x4 cm patch",
+    "top camera asset id and rotation convention review"
+  ],
+  "mat_origin": {
+    "width_cm": 20.0,
+    "length_cm": 15.0,
+    "status": "operator_confirmed_2026-12-19",
+    "previous": {
+      "width_cm": 22.0,
+      "length_cm": 21.0
+    },
+    "old_coordinates_in_new_frame_mm": [
+      60.0,
+      -20.0
+    ]
+  }
+}

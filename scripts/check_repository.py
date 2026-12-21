@@ -16,26 +16,19 @@ def check() -> list[str]:
     errors: list[str] = []
     if (ROOT / ".git").exists():
         tracked = subprocess.check_output(
-            ["git", "ls-files", "-z", "--", "deliverables", "outputs"], cwd=ROOT
+            ["git", "ls-files", "-z", "--", "outputs", "deliverables"], cwd=ROOT
         ).decode("utf-8").split("\0")
         for name in filter(None, tracked):
-            allowed = name in {"deliverables/README.md", "outputs/README.md"} or re.fullmatch(
-                r"deliverables/assignment-[0-9]{2}/README\.md", name
-            )
-            if not allowed:
-                errors.append(f"Generated/hand-in payload must remain local, but is tracked: {name}")
+            if name != "outputs/README.md":
+                errors.append(f"Generated output must remain local, but is tracked: {name}")
     documents = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "AGENTS.md")]
-    documents += [ROOT / "deliverables/README.md", ROOT / "outputs/README.md"]
-    documents += list((ROOT / "deliverables").glob("*/README.md"))
+    documents += [ROOT / "outputs/README.md"]
     documents += list((ROOT / "docs").rglob("*.md"))
     documents += list((ROOT / "src").rglob("*.md"))
     documents += list((ROOT / "calibration").rglob("*.md"))
     documents += list((ROOT / "configs/visual_servo").rglob("*.md"))
     documents += [ROOT / "environments/training/README.md"]
     for document in documents:
-        # Original migrated documents intentionally keep their historical paths.
-        if (ROOT / "docs/course/source") in document.parents:
-            continue
         source = re.sub(r"```.*?```", "", document.read_text(encoding="utf-8"), flags=re.S)
         for match in re.finditer(r"!?\[[^\]\n]*\]\(([^\s)]+)(?:\s+[^)]*)?\)", source):
             target = match.group(1).strip("<>")

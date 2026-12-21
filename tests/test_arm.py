@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from eai_robot.calibration.servo.results import JOINTS, JointCalibration, load, save
 from eai_robot.input import parse_ratios
-from eai_robot.control.execution.arm import ArmController
-from eai_robot.applications.tools.arm import calibrate, import_hardware_calibration, main
-from eai_robot.hardware.drivers.scs import Bus, ProtocolError
+from eai_robot.runtime.execution.arm import ArmController
+from eai_robot.interfaces.cli.tools.arm import calibrate, import_hardware_calibration, main
+from eai_scs215.protocol import Bus, ProtocolError
 
 
 def calibration():
@@ -209,7 +209,7 @@ class ArmTests(unittest.TestCase):
         arm = ArmController(bus, calibration(), max_step=5, motion="smooth")
         arm.enable()
         values = [0, .2, .4, .6, .8, 1]
-        with patch("eai_robot.control.execution.arm.time.sleep"):
+        with patch("eai_robot.runtime.execution.arm.time.sleep"):
             targets, reached = arm.move(values)
         self.assertEqual(targets, reached)
         self.assertEqual(targets, {sid: calibration()[n].position(v)
@@ -226,7 +226,7 @@ class ArmTests(unittest.TestCase):
             arm = ArmController(bus, calibration(), timeout=.1, motion="smooth")
             arm.enable()
             bus.follow = False
-            with patch("eai_robot.control.execution.arm.time.sleep"):
+            with patch("eai_robot.runtime.execution.arm.time.sleep"):
                 with self.assertRaises(error):
                     arm.move([value] * 6)
             self.assertTrue(all(bus.read(s, "Torque_Enable") == 0 for s in range(1, 7)))
@@ -292,7 +292,7 @@ class ArmTests(unittest.TestCase):
         self.assertEqual(ser.packets[0], expected)
 
     def test_lerobot_and_plain_backend_produce_identical_sync_packet(self):
-        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
+        from lerobot_robot_scs215.bus import SCS215MotorsBus
         bus = SCS215MotorsBus("FAKE")
         self.assertEqual(bus.protocol_version, 1)
         self.assertEqual(bus.model_number_table, {"scs215": 1315})
@@ -318,7 +318,7 @@ class ArmTests(unittest.TestCase):
         bus.port_handler.ser = None
 
     def test_plugin_bus_is_not_the_framework_feetech_driver(self):
-        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
+        from lerobot_robot_scs215.bus import SCS215MotorsBus
         from lerobot.motors.feetech import FeetechMotorsBus
         # 0.7.0 turns FeetechMotorsBus into an alias of the rustypot SerialMotorsBus, which has no SCS215.
         self.assertFalse(issubclass(SCS215MotorsBus, FeetechMotorsBus))
@@ -362,7 +362,7 @@ class ArmTests(unittest.TestCase):
             path = Path(d) / "measured.json"
             save(path, calibration())
             with patch("eai_robot.hardware.drivers.backends.SerialBackend", return_value=bus), \
-                    patch("eai_robot.control.execution.arm.time.sleep"), \
+                    patch("eai_robot.runtime.execution.arm.time.sleep"), \
                     contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main("serial", ["--port", "FAKE", "--calibration", str(path), "control",
@@ -370,56 +370,8 @@ class ArmTests(unittest.TestCase):
         self.assertTrue(bus.closed)
         self.assertTrue(all(bus.read(s, "Torque_Enable") == 0 for s in (1, 3, 4, 5, 6)))
 
-    def test_numbering_verifies_model_collision_and_relocks_after_failure(self):
-        spec = importlib.util.spec_from_file_location("numbering_test", ROOT / "scripts/servo_setup.py")
-        setup = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(setup)
-        class NumberBus:
-            def __init__(self):
-                self.sid, self.model, self.lock, self.torque = 1, 1315, 1, 1
-                self.collision = self.fail = False
-                self.writes = []
-            def identity(self, sid):
-                if sid != self.sid:
-                    raise TimeoutError()
-                return sid
-            def read_word(self, sid, address):
-                return self.model
-            def request(self, sid, instruction, params, count):
-                if sid != self.sid and not self.collision:
-                    raise TimeoutError()
-                return b""
-            def verified_write(self, sid, address, value):
-                self.writes.append((sid, address, value))
-                if address == 48:
-                    self.lock = value
-                if address == 40:
-                    self.torque = value
-            def write(self, sid, address, value):
-                if self.fail:
-                    raise OSError("ID write failed")
-                self.sid = value
-        with contextlib.redirect_stdout(io.StringIO()):
-            bus = NumberBus()
-            setup.rename(bus, 1, 6)
-            self.assertEqual((bus.sid, bus.lock, bus.torque), (6, 1, 0))
-            for bad in ("model", "collision"):
-                bus = NumberBus()
-                if bad == "model":
-                    bus.model = 777
-                else:
-                    bus.collision = True
-                with self.assertRaises(RuntimeError):
-                    setup.rename(bus, 1, 6)
-                self.assertEqual(bus.writes, [])
-            bus = NumberBus()
-            bus.fail = True
-            with self.assertRaises(OSError):
-                setup.rename(bus, 1, 6)
-            self.assertEqual((bus.sid, bus.lock), (1, 1))
-
     def test_lerobot_verified_write_discards_ack_before_read(self):
-        from eai_robot.hardware.drivers.lerobot_scs215 import SCS215MotorsBus
+        from lerobot_robot_scs215.bus import SCS215MotorsBus
         bus = SCS215MotorsBus("FAKE")
         class AckSerial:
             """Answers the unacknowledged torque/running-time write with a status packet anyway."""
@@ -463,7 +415,7 @@ class ArmTests(unittest.TestCase):
             bus.registers[sid]["Goal_Velocity"] = sid * 100
         arm = ArmController(bus, calibration())
         arm.enable()
-        with patch("eai_robot.control.execution.arm.time.sleep"):
+        with patch("eai_robot.runtime.execution.arm.time.sleep"):
             targets, reached = arm.move([.6] * 6)
         self.assertEqual(targets, reached)
         self.assertEqual(len(bus.packets), 2)  # preload, then six-joint final target

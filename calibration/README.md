@@ -3,6 +3,8 @@
 `scs215_so101.json` is the single active calibration for the team's physical
 SCS215/SO-101 arm. Every collaborator uses the same file and the same pinned
 LeRobot 0.6.2 fork (`6a07790`). A port name is not a robot identity.
+`local/arm-calibration/` holds the current machine-local bundle, including
+sidecars and metadata, for a separately registered arm such as `arm_02`.
 
 | Location | Meaning | Committed? |
 | --- | --- | --- |
@@ -10,8 +12,11 @@ LeRobot 0.6.2 fork (`6a07790`). A port name is not a robot identity.
 | `calibration/scs215_so101.meta.json` | Hardware asset label, capture method/date and verification evidence | Yes |
 | `calibration/history/` | Superseded snapshots, inactive candidates, paired old poses and write receipts | Yes; never selected by default |
 | `calibration/vision/` | Reviewed camera intrinsics and robot-camera hand-eye results, keyed by stable asset IDs | Yes, after review |
-| `src/eai_robot/calibration/` | Calibration algorithms and command workflows | Yes; source code |
+| `calibration/workstation/` | Reviewed workstation geometry: surface/mount transforms and profile references; schema in [workstation/README.md](workstation/README.md) | Yes, after review |
+| `src/eai_robot/calibration/` | Calibration algorithms, read-only workstation loader and command workflows | Yes; source code |
+| `local/arm-calibration/` | Active per-arm calibration bundle for locally calibrated arms such as `arm_02` | No; ignored |
 | `local_artifacts/experiments/` | Raw captures, pose samples, solver intermediates and unreviewed candidates | No; ignored |
+| `local_artifacts/validation/` | Frozen historical evidence and superseded calibration snapshots | No; ignored |
 | `configs/hardware.local.toml` | This computer's serial port and camera index | No; ignored by Git |
 | `outputs/` | Machine-specific captures and diagnostic logs | No; ignored by Git |
 
@@ -57,6 +62,35 @@ Daily commands use `uv run --locked`. Before hardware work, synchronize
 with `uv sync --locked`; use `--no-sync` only in an already verified environment.
 See the [shared command policy](../docs/environments.md#command-policy).
 
+## Kinematic angle mapping (optional sidecar extension)
+
+`<calibration stem>.zero.json` may also hold measured affine maps from raw counts
+to URDF joint degrees:
+
+```json
+"raw_to_urdf_deg": {
+  "elbow_flex": {"slope_deg_per_count": 0.2921, "intercept_deg": -34.2}
+}
+```
+
+For a joint with an affine map, `angle_deg = slope_deg_per_count * raw + intercept_deg`
+overrides the range-endpoint linear assumption and any `zero_offset_deg` on that
+joint. Other joints keep the existing zero-offset mapping. The JSON calibration
+file remains six joints only.
+
+`scripts/calibration/calibrate_kinematics.py` captures and fits these maps for one arm
+(default B / `arm_02`) without torque, motion commands, EEPROM writes or camera
+access. The capture records a 20 Hz `trace.jsonl` with all six raw counts, read
+latency, periodic torque/status/voltage/temperature/load diagnostics, baseline
+noise and per-mark statistics. For each joint, manually move only that joint in
+boot-off torque mode, measure its angle in the URDF joint convention, and type
+`m <angle_deg>`; repeat at three or more positions spanning at least 30 degrees.
+`fit` runs ordinary least squares and writes `fit.json` plus a candidate sidecar;
+the active calibration and sidecar are untouched. Review residuals (default
+thresholds 0.3 deg RMS / 0.6 deg max) and promote the candidate explicitly.
+This calibrates joint angle mapping only; camera intrinsics and top-view or
+wrist hand-eye extrinsics remain separate.
+
 ## Local setup
 
 Copy `configs/hardware.example.toml` to `configs/hardware.local.toml`. Set
@@ -69,17 +103,12 @@ The commands below assume the local configuration is in place:
 
 ```sh
 uv sync --locked
-uv run --locked python scripts/arm_serial.py inspect
-uv run --locked eai-course mapping
-uv run --locked eai-course fk --hardware
-uv run --locked eai-course vision --preview
+uv run --locked eai-robot arm-serial inspect
+uv run --locked eai-robot mapping
+uv run --locked eai-robot fk --hardware
+uv run --locked eai-robot vision --preview
 ```
 
 Vision refuses to select a camera when no local index or explicit
 `--camera-index` is provided. Changing the camera index cannot change arm
 calibration. Control and CUDA training environments retain separate locks.
-
-Historical candidate tests require explicit `--calibration` and `--home-file`
-paths to the matching archived pair. `scripts/arm_verify_candidate.py` now
-selects the active calibration/home by default and remains read-only unless
-`--enable` is supplied. The old filename is retained for CLI compatibility.

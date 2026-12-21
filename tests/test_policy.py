@@ -11,15 +11,15 @@ from urllib.error import HTTPError
 
 import numpy as np
 
-from eai_robot.policy.inference.artifacts import freeze_checkpoint
-from eai_robot.policy.contracts import JOINTS, KEYS, Manifest, UNITS, sha256, vector
-from eai_robot.policy.data.datasets import export_dataset, training_recipe
-from eai_robot.policy.execution.runner import HardwareOwner, PortLease, execute_chunk
-from eai_robot.policy.observations import fake_observation, Observation
-from eai_robot.policy.data.recording import Journal, validate_episode
-from eai_robot.policy.inference.runtime import FakeRuntime, LeRobotRuntime
-from eai_robot.policy.execution.safety import Budgets, Gate
-from eai_robot.policy.inference.transport import (
+from eai_robot.policies.inference.artifacts import freeze_checkpoint
+from eai_robot.core.contracts import JOINTS, KEYS, Manifest, UNITS, sha256, vector
+from eai_robot.data.datasets import export_dataset, training_recipe
+from eai_robot.policies.execution.runner import HardwareOwner, PortLease, execute_chunk, execute_policy_pilot
+from eai_robot.core.observations import fake_observation, Observation
+from eai_robot.data.recording import Journal, validate_episode
+from eai_robot.policies.inference.runtime import FakeRuntime, LeRobotRuntime
+from eai_robot.policies.execution.safety import Budgets, Gate
+from eai_robot.policies.inference.transport import (
     decode_observation,
     encode_observation,
     policy_server,
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def fixture():
-    return Manifest.load(ROOT / "configs/policy/fake.json")
+    return Manifest.load(ROOT / "tests/fixtures/policy_fake_manifest.json")
 
 
 class FakeClock:
@@ -96,16 +96,113 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(batch["observation.state"].tolist(), [0, 0, 0, 0, 0, 50])
 
 
+def motion_budgets(**overrides):
+    return Budgets(**({"max_observation_age_s": 0.25, "max_acquisition_skew_s": 0.1,
+                       "response_timeout_s": 0.25, "action_ttl_s": 0.5,
+                       "max_step": 1.0, "max_tracking_error": 3.0} | overrides))
+
+
+class PilotPlaybackTests(unittest.TestCase):
+    def test_prefetch_uses_aligned_actions_or_replans_after_a_miss(self):
+        for ready in (True, False):
+            for action_steps in (2, 3):
+                with self.subTest(ready=ready, action_steps=action_steps):
+                    self._check_prefetch(ready, action_steps)
+
+    def _check_prefetch(self, ready, action_steps):
+        manifest = replace(fixture(), data={**fixture().data, "policy_type": "act"})
+        now = [0.0]
+        owner = Mock()
+        owner.observe.side_effect = lambda _: replace(fake_observation(fixture()), completed_at=now[0])
+        owner.feedback.return_value = np.zeros(6)
+        owner.send.side_effect = lambda action, *, before_write: before_write() or dict(zip(KEYS, action))
+        runtime = Mock()
+        runtime.policy.config.n_action_steps = action_steps
+        runtime.predict.side_effect = lambda _obs, action_steps=action_steps: (np.tile(np.arange(action_steps)[:, None], (1, 6)), 0.01)
+        worker = Mock()
+        worker.submit.side_effect = lambda fn, obs, **kw: Mock(result=Mock(return_value=fn(obs, **kw)),
+                                                               done=Mock(return_value=ready))
+        journal = Mock()
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with (patch("eai_robot.policies.execution.runner.ThreadPoolExecutor", return_value=worker),
+              patch("eai_robot.policies.execution.runner.time.perf_counter", side_effect=lambda: now[0]),
+              patch("eai_robot.policies.execution.runner.time.sleep", side_effect=sleep)):
+            execute_policy_pilot(owner, runtime, manifest, "test", 5.5 / manifest.data["action_hz"],
+                                 np.full(6, 20), journal, chunk_steps=3, prefetch_steps=1)
+
+        rows = [call.kwargs for call in journal.append.call_args_list]
+        expected = [1, 2, 3] if ready else [0, 1, 2]
+        source = "prefetch" if ready else "prefetch_missed"
+        self.assertEqual([row["requested"][0] for row in rows], [0, 1, 2] + expected)
+        self.assertEqual([row["plan_source"] for row in rows], ["sync"] * 3 + [source] * 3)
+        self.assertEqual([row["prediction_offset"] for row in rows], [0] * 3 + [int(ready)] * 3)
+        self.assertEqual(worker.submit.call_args.kwargs["action_steps"], 4)
+        self.assertEqual(runtime.predict.call_args_list[0].kwargs,
+                         {"action_steps": 3} if action_steps < 3 else {})
+
+    def test_consumes_chunk_in_order_before_replanning_and_stops_at_deadline(self):
+        manifest = fixture()
+        observation = fake_observation(manifest)
+        period = 1 / manifest.data["action_hz"]
+        now = [0.0]
+        feedback = observation.state.copy()
+        times = []
+
+        def send(target, *, before_write):
+            before_write()
+            np.copyto(feedback, target)
+            times.append(now[0])
+            return dict(zip(KEYS, target))
+
+        owner = Mock()
+        owner.observe.return_value = observation
+        owner.feedback.side_effect = lambda: feedback.copy()
+        owner.send.side_effect = send
+        batch = np.tile(observation.state, (3, 1))
+        batch[:, 0] = [2, 4, 6]
+        runtime = Mock()
+        runtime.predict.return_value = (batch, 0.0)
+        journal = Mock()
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with (patch("eai_robot.policies.execution.runner.time.perf_counter", side_effect=lambda: now[0]),
+              patch("eai_robot.policies.execution.runner.time.sleep", side_effect=sleep)):
+            execute_policy_pilot(owner, runtime, manifest, "test", 3.5 * period,
+                                 np.ones(6), journal, chunk_steps=3)
+
+        self.assertEqual(runtime.predict.call_count, 2)
+        self.assertEqual(owner.observe.call_count, 2)
+        owner.enable_motion.assert_called_once()
+        np.testing.assert_allclose(times, np.arange(4) * period)
+        rows = [call.kwargs for call in journal.append.call_args_list]
+        self.assertEqual([(row["chunk_index"], row["chunk_step"]) for row in rows],
+                         [(0, 0), (0, 1), (0, 2), (1, 0)])
+        self.assertEqual([row["sent"][KEYS[0]] for row in rows], [1.0, 2.0, 3.0, 2.0])
+
+
 class GateTests(unittest.TestCase):
     def setUp(self):
         self.manifest = fixture()
         self.clock = FakeClock()
-        self.gate = Gate(self.manifest, clock=self.clock)
+        self.gate = Gate(self.manifest, motion_budgets(), clock=self.clock)
         self.obs = fake_observation(self.manifest)
         self.obs.captured_at = self.obs.completed_at = self.clock.now
         self.obs.camera_times = {"front": self.clock.now}
         self.gate.arm(self.obs.state)
         self.actions = np.repeat(self.obs.state[None], 3, axis=0)
+
+    def test_missing_limits_stop_before_creating_ticket(self):
+        gate = Gate(self.manifest, Budgets(), clock=self.clock)
+        gate.arm(self.obs.state)
+        with self.assertRaisesRegex(RuntimeError, "Motion requires explicit limits"):
+            gate.request(self.obs)
+        self.assertFalse(gate.active)
+        self.assertIsNone(gate.pending)
 
     def test_valid_chunk_is_scheduled_without_bursting(self):
         ticket = self.gate.request(self.obs)
@@ -184,7 +281,7 @@ class GateTests(unittest.TestCase):
             self.assertFalse(self.gate.active)
 
     def test_oversized_time_horizon_rejected(self):
-        self.gate = Gate(self.manifest, Budgets(action_ttl_s=0.05), clock=self.clock)
+        self.gate = Gate(self.manifest, motion_budgets(action_ttl_s=0.05), clock=self.clock)
         self.gate.arm(self.obs.state)
         ticket = self.gate.request(self.obs)
         with self.assertRaisesRegex(RuntimeError, "deadline"):
@@ -262,7 +359,7 @@ class TransportTests(unittest.TestCase):
 
 class RecordingTests(unittest.TestCase):
     def test_outcome_evaluation_counts_failures_and_requires_all_labels(self):
-        from eai_robot.policy.data.evaluation import evaluate_episodes, label_episode
+        from eai_robot.data.evaluation import evaluate_episodes, label_episode
         manifest = fixture()
         with tempfile.TemporaryDirectory() as directory:
             paths = []
@@ -323,7 +420,7 @@ class RecordingTests(unittest.TestCase):
                 export_dataset(episodes, manifest, root=directory / "bad", repo_id="local/policy_test", split_file=split)
 
     def test_operator_collection_records_actual_send_and_stop(self):
-        from eai_robot.policy.execution.teleoperation import record_demonstration
+        from eai_robot.data.collection.demonstration import record_demonstration
         manifest = fixture()
         clock = FakeClock()
 
@@ -358,7 +455,7 @@ class RecordingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "operator"
             journal = Journal(path, manifest, mode="demonstration")
-            frames = record_demonstration(Owner(), manifest, Operator(), journal, Budgets(), "simulated operator", .08, clock=clock, sleep=sleep)
+            frames = record_demonstration(Owner(), manifest, Operator(), journal, motion_budgets(), "simulated operator", .08, clock=clock, sleep=sleep)
             journal.close(complete=True, outcome="success")
             report = validate_episode(path, manifest, demonstrations=True)
             self.assertEqual(frames, report["frames"])
@@ -467,7 +564,7 @@ class ObserveCameraTests(unittest.TestCase):
         now = [100.0]
         camera = self.Camera(lambda: now[0])
         camera.capture(99.9)
-        with patch("eai_robot.policy.execution.runner.time.perf_counter", side_effect=lambda: now[0]):
+        with patch("eai_robot.policies.execution.runner.time.perf_counter", side_effect=lambda: now[0]):
             self.owner(camera).observe("task")
         # async_read() would have cleared the event and sat for its full 200 ms timeout: no new frame ever comes.
         self.assertEqual(camera.waits, [])
@@ -491,7 +588,7 @@ class ObserveCameraTests(unittest.TestCase):
 
 class RealACTTests(unittest.TestCase):
     def test_pi05_load_errors_cannot_return_random_model(self):
-        from eai_robot.policy.inference.runtime import load_pi05_strict
+        from eai_robot.policies.inference.runtime import load_pi05_strict
         policy_class = Mock()
         config = Mock(device="cpu")
         with patch("safetensors.torch.load_file", side_effect=ValueError("corrupt weight file")):

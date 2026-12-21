@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "kind": "camera_intrinsics",
+  "asset_id": "wrist_general_01",
+  "status": "candidate",
+  "model": "opencv_pinhole",
+  "distortion_model": "opencv_pinhole",
+  "frame": "cam_wrist",
+  "image_size": {
+    "width": 640,
+    "height": 480
+  },
+  "camera_matrix": [
+    [
+      829.5200886232717,
+      0.0,
+      364.5072780430462
+    ],
+    [
+      0.0,
+      830.5188121778806,
+      210.7761126981757
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "distortion": [
+    0.0678392189030714,
+    0.006891376135101916,
+    -0.010570108013002805,
+    0.00695957299071864,
+    0.0
+  ],
+  "distortion_order": [
+    "k1",
+    "k2",
+    "p1",
+    "p2",
+    "k3"
+  ],
+  "rms": 0.5255411111990381,
+  "mean_reprojection_error_px": 0.4773742206904347,
+  "provenance": {
+    "views": 24,
+    "holdout_views": 4,
+    "rms_px": 0.5255411111990381,
+    "mean_per_view_px": 0.4773742206904347,
+    "max_per_view_px": 1.3074961858382457,
+    "fix_k3": true,
+    "normal_span_xy": [
+      1.581175506816324,
+      1.3102537528666125
+    ],
+    "holdout_rms_px": 0.4378719633633026,
+    "holdout_max_px": 0.613386632909979,
+    "source": "24-view ChArUco wrist capture (2026-12-20)",
+    "manifest_sha256": "c892ac2daccba36e0634d54a32c3459dc098b4fd31fe9529d4bc5b35a329c2a4",
+    "rotation_note": "Raw 640x480 camera optical frame; broker display rotation is un-rotated before fitting."
+  },
+  "pattern": {
+    "type": "charuco",
+    "squares": {
+      "columns": 7,
+      "rows": 5
+    },
+    "square_size_mm": 36.0,
+    "marker_size_mm": 26.0,
+    "dictionary": "DICT_4X4_50"
+  },
+  "validity": {
+    "resolution": "640x480",
+    "device_label": "GENERAL WEBCAM",
+    "recalibrate_if": "focus, resolution, lens, or wrist camera mounting changes"
+  }
+}

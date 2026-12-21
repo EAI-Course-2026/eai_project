@@ -1,0 +1,23 @@
+# Portable workstation profile template. Copy to workstation.local.toml for
+# local overrides. Device ports, camera indices and roles stay in
+# hardware.local.toml; geometry and calibration artifacts live under
+# calibration/ or local/workstation/.
+schema_version = 1
+workstation_id = "main"
+workspace = "calibration/workstation/workspace_main.json"
+
+[robot]
+type = "so101"
+backend = "scs215"
+model = "src/eai_robot/geometry/so101_new_calib.urdf"
+arm = "arm_02"
+
+[cameras.top]
+frame = "cam_top"
+intrinsics = "calibration/vision/cameras/top_icspring_b/intrinsics.json"
+extrinsics = "calibration/vision/rigs/b_top_v1/extrinsics.json"
+
+[cameras.wrist]
+frame = "cam_wrist"
+intrinsics = "calibration/vision/cameras/wrist_general_01/intrinsics.json"
+hand_eye = "calibration/vision/rigs/b_wrist_v1/hand_eye.json"

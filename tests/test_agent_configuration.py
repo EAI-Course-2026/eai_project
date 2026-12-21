@@ -13,13 +13,14 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from eai_robot.applications.agent.cli import load_provider
-from eai_robot.applications.agent.configure import catalog, generate, main
-from eai_robot.policy.agents.loop import AgentSession
-from eai_robot.policy.agents.tools import ToolRegistry
-from eai_robot.applications.agent.skills import DryRunSkills
-from eai_robot.policy.model_io.contracts import ToolCall, ProviderError
-from eai_robot.policy.model_io.providers import ChatCompletionsProvider, ProviderConfig
+from eai_robot.interfaces.cli.agent.cli import load_provider
+from eai_robot.interfaces.cli.agent.configure import catalog, generate, main
+from eai_robot.harness.agents.contracts import ToolResult
+from eai_robot.harness.agents.loop import AgentSession
+from eai_robot.harness.agents.tools import Tool, ToolRegistry
+from eai_robot.harness.robot.harness import tool_definitions
+from eai_robot.harness.model_io.contracts import ToolCall, ProviderError
+from eai_robot.harness.model_io.providers import ChatCompletionsProvider, ProviderConfig
 from test_agent import answer, service, request
 from test_agent_layers import packet, streaming_service
 
@@ -131,7 +132,13 @@ class ConfigurationTests(unittest.TestCase):
     def test_chat_reasoning_extension_is_preserved_in_tool_continuation_json_and_sse(self):
         # Several compatible vendors require this field to be returned with tool results.
         for streaming in (False, True):
-            skills = DryRunSkills({'stand': [.5]*6})
+            registry = ToolRegistry([Tool(
+                {"type": "function", "function": {
+                    "name": "get_robot_state", "description": "state",
+                    "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+                }},
+                lambda args, ctx: ToolResult(True, "observed", {"connected": False}),
+            )])
             body = answer(calls=(ToolCall('state', 'get_robot_state', {}),))
             body['choices'][0]['message']['reasoning_content'] = 'opaque-vendor-reasoning'
             if streaming:
@@ -144,7 +151,7 @@ class ConfigurationTests(unittest.TestCase):
             with self.subTest(streaming=streaming), context as result:
                 url, requests = result[:2]
                 provider = ChatCompletionsProvider(ProviderConfig(url, 'fixture', 'self_hosted', streaming=streaming))
-                session = AgentSession(provider, skills.registry())
+                session = AgentSession(provider, registry)
                 self.addCleanup(session.close)
                 self.assertEqual(session.run_turn('Fixture').status, 'completed')
                 assistant = next(m for m in requests[1]['messages'] if m['role']=='assistant')
@@ -175,7 +182,7 @@ class ConfigurationTests(unittest.TestCase):
             env.write_text('CLI_DOTENV_KEY=ONLY_LOCAL_TEST_VALUE\n')
             process_env = dict(os.environ, PYTHONPATH=str(root/'src'))
             process_env.pop('CLI_DOTENV_KEY', None)
-            proc = subprocess.run([sys.executable, '-m', 'eai_robot.applications.agent.cli', '--provider-config', str(out),
+            proc = subprocess.run([sys.executable, '-m', 'eai_robot.interfaces.cli.agent.cli', '--provider-config', str(out),
                                    '--env-file', str(env), '--text', 'Fixture'], cwd=folder, env=process_env,
                                   text=True, capture_output=True, timeout=15)
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -186,17 +193,15 @@ class ConfigurationTests(unittest.TestCase):
     def test_server_strict_is_explicit_but_local_validation_always_runs(self):
         from test_agent import tool_context
         for strict in (None, True, False):
-            skills = DryRunSkills({'stand': [.5]*6}, strict=strict)
-            registry = skills.registry()
-            definitions = registry.definitions
+            definitions = tool_definitions(strict)
             for spec in definitions:
                 if strict is None:
                     self.assertNotIn('strict', spec['function'])
                 else:
                     self.assertIs(spec['function']['strict'], strict)
-            result = registry.invoke(ToolCall('bad', 'move_to_pose', {'pose_name':'not-allowed'}), tool_context())
+            registry = ToolRegistry([Tool(definitions[1], lambda args, ctx: ToolResult(True, 'completed'))])
+            result = registry.invoke(ToolCall('bad', 'finish', {'status': 'invalid', 'summary': 'x'}), tool_context())
             self.assertEqual(result.error_code, 'invalid_arguments')
-            self.assertEqual(skills.tasks, {})
 
     def test_bad_generation_settings_do_not_create_files(self):
         with tempfile.TemporaryDirectory() as folder:

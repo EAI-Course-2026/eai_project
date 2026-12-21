@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'src'))
-from eai_robot.applications.desktop.service import ArmDeskService
-from eai_robot.applications.desktop.server import make_handler
+from eai_robot.runtime.service import ArmDeskService
+from eai_robot.interfaces.desktop.server import make_handler
 from test_arm import FakeArm
 
 
@@ -77,7 +77,7 @@ class DeskTests(unittest.TestCase):
         # pacing sleep: dozens of real 80ms sleeps plus FK snapshots can exhaust the
         # test wait on loaded CI hosts. Keep real motion guards and deadlines.
         stage_clock = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _: None)
-        with patch('eai_robot.control.execution.demo.time', stage_clock):
+        with patch('eai_robot.runtime.execution.demo.time', stage_clock):
             service.submit('move',{'values':values})
             state=self.settle(service)
         self.assertIsNone(state['error'],state['error'])
@@ -172,16 +172,24 @@ class DeskTests(unittest.TestCase):
         feedback[4] = 63
         self.assertEqual(service.cartesian.raw_targets(service.cartesian.angles(feedback), feedback)[4], 67)
 
-    def test_takeover_checks_fault_and_cleans_up_partial_enable(self):
+    def test_partial_enable_locks_until_supported_release(self):
         service,bus=self.make_desk()
         self.connect(service)
         bus.fail_enable=3
         service.submit('enable_control')
         state=self.settle(service)
         self.assertFalse(state['control_enabled'])
-        self.assertEqual({bus.read(i,'Torque_Enable') for i in range(1,7)},{0})
-        self.assertEqual(state['motion_state'],'failed')
+        self.assertTrue(state['faulted'])
+        self.assertEqual([bus.read(i,'Torque_Enable') for i in range(1,7)], [1,1,0,0,0,0])
+        with self.assertRaisesRegex(RuntimeError, '锁定'):
+            service.submit('enable_control')
         bus.fail_enable=None
+        service.submit('stop')
+        self.assertFalse(self.settle(service)['torque_on'])
+
+    def test_status_alarm_prevents_enable(self):
+        service,bus=self.make_desk()
+        self.connect(service)
         bus.registers[5]['Status']=1
         count=len(bus.packets)
         service.submit('enable_control')
@@ -238,7 +246,7 @@ class DeskTests(unittest.TestCase):
         service.submit('enable_control')
         self.assertTrue(self.settle(service)['control_enabled'])
 
-    def test_motion_timeout_releases_and_requires_new_takeover(self):
+    def test_motion_timeout_holds_and_locks(self):
         service,bus=self.make_desk()
         self.connect(service)
         service.submit('enable_control');self.settle(service)
@@ -248,7 +256,8 @@ class DeskTests(unittest.TestCase):
         state=self.settle(service)
         self.assertIsNotNone(state['error'])
         self.assertFalse(state['control_enabled'])
-        self.assertFalse(state['torque_on'])
+        self.assertTrue(state['torque_on'])
+        self.assertTrue(state['faulted'])
         self.assertEqual(state['motion_state'],'failed')
 
     def test_jog_requires_actual_small_step_arrival(self):
@@ -261,7 +270,8 @@ class DeskTests(unittest.TestCase):
         state=self.settle(service)
         self.assertIn('点动未到位',state['error'])
         self.assertFalse(state['control_enabled'])
-        self.assertFalse(state['torque_on'])
+        self.assertTrue(state['torque_on'])
+        self.assertTrue(state['faulted'])
 
     def test_gravity_drift_homes_without_commanding_below_hardware_limit(self):
         service,bus=self.make_desk()
@@ -298,22 +308,23 @@ class DeskTests(unittest.TestCase):
         self.assertFalse(state['homed'])
         self.assertEqual({bus.read(s,'Torque_Enable') for s in range(1,7)},{0})
 
-    def test_watchdog_releases_if_browser_disappears(self):
+    def test_watchdog_holds_without_sending_or_disabling(self):
         service,bus=self.make_desk(watchdog=.35)
         self.connect(service)
-        service.submit('home')
-        self.assertTrue(self.settle(service)['homed'])
-        # Stop sending browser heartbeats.
+        service.submit('enable_control')
+        self.settle(service)
+        packets = list(bus.packets)
         deadline=time.monotonic()+2
-        while time.monotonic()<deadline and service.state['torque_on']:
+        while time.monotonic()<deadline and service.state['motion_state'] != 'paused':
             time.sleep(.02)
-        self.assertFalse(service.state['torque_on'])
-        self.assertEqual({bus.read(s,'Torque_Enable') for s in range(1,7)},{0})
+        self.assertEqual(service.state['motion_state'], 'paused')
+        self.assertEqual(bus.packets, packets)
+        self.assertEqual({bus.read(s,'Torque_Enable') for s in range(1,7)},{1})
 
     def test_capture_and_save_calibration_without_eeprom_write(self):
         service,bus=self.make_desk()
         self.connect(service)
-        with tempfile.TemporaryDirectory() as d, patch('eai_robot.applications.desktop.service.ROOT',Path(d)):
+        with tempfile.TemporaryDirectory() as d, patch('eai_robot.runtime.service.ROOT',Path(d)):
             for sid,name in enumerate(('shoulder_pan','shoulder_lift','elbow_flex','wrist_flex','wrist_roll','gripper'),1):
                 for endpoint,raw in enumerate((300,500)):
                     bus.registers[sid]['Present_Position']=raw
@@ -351,7 +362,7 @@ class DeskTests(unittest.TestCase):
             # Reset the fake pose to a teachable demonstration pose.
             for sid,pos in enumerate((360,174,664,162,789,420),1):
                 bus.registers[sid]['Present_Position']=pos
-            with patch('eai_robot.applications.desktop.service.ROOT',base):
+            with patch('eai_robot.runtime.service.ROOT',base):
                 service.submit('teach_home')
                 state=self.settle(service)
             self.assertIsNone(state['error'],state['error'])
@@ -375,10 +386,10 @@ class DeskTests(unittest.TestCase):
         self.assertIn('data-demo="transfer"',html)
         with urlopen(base+'/api/state') as response:
             self.assertEqual(len(json.load(response)['calibration']),6)
-        with patch('eai_robot.applications.desktop.server.discover_ports',return_value=[{'device':'FAKE','description':'USB serial','manufacturer':'test'}]):
+        with patch('eai_robot.interfaces.desktop.server.discover_ports',return_value=[{'device':'FAKE','description':'USB serial','manufacturer':'test'}]):
             with urlopen(base+'/api/ports') as response:
                 self.assertEqual(json.load(response)['ports'][0]['device'],'FAKE')
-        with patch('eai_robot.applications.desktop.server.discover_ports',return_value=[]):
+        with patch('eai_robot.interfaces.desktop.server.discover_ports',return_value=[]):
             with urlopen(base+'/api/ports') as response:
                 self.assertEqual(json.load(response)['ports'],[])
         data=json.dumps({'action':'connect','payload':{'backend':'serial','port':'FAKE','baudrate':1_000_000}}).encode()

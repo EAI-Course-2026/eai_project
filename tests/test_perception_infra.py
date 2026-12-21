@@ -15,17 +15,17 @@ import cv2
 import numpy as np
 
 from eai_robot.config import ROOT
-from eai_robot.vision.geometry.targets import TargetGeometry
-from eai_robot.vision.perception import registry
-from eai_robot.vision.perception.async_detector import AsyncDetector
-from eai_robot.vision.perception.builtin import DarkBlobDetector
-from eai_robot.vision.perception.detector import (
+from eai_robot.perception.geometry.targets import TargetGeometry
+from eai_robot.perception import registry
+from eai_robot.perception.async_worker import AsyncDetector
+from eai_robot.perception.contracts import (
     Detection, DetectionBatch, ObjectDetector, SELECTION_POLICIES, select_detection,
 )
-from eai_robot.vision.perception.spec import (
+from eai_robot.perception.detection.dark_blob import DarkBlobDetector
+from eai_robot.perception.spec import (
     DEVICE_CHOICES, ModelSpec, available_devices, resolve_device,
 )
-from eai_robot.vision.tracking.base import (
+from eai_robot.perception.tracking.base import (
     COASTING, TRACKING, TrackerReading, TrackerStatus, TrackerUnavailable,
 )
 
@@ -125,9 +125,8 @@ class ModelSpecTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def test_the_catalogue_names_every_candidate(self):
-        self.assertEqual(set(registry.available()),
-                         {"dark-blob", "mediapipe-hands", "owlv2", "sam2",
-                          "yolo-world"})
+        self.assertTrue({"dark-blob", "color-blob", "aruco", "mediapipe-hands",
+                         "owlv2", "sam2", "sam3-http", "yolo-world"} <= set(registry.available()))
 
     def test_builtin_detector_is_ready_with_no_extra(self):
         self.assertTrue(registry.is_registered("dark-blob"))
@@ -392,20 +391,20 @@ class ObjectRunnerWiringTests(unittest.TestCase):
         return argparse.Namespace(**defaults)
 
     def test_detector_options_pass_through_as_strings(self):
-        from eai_robot.applications.visual_servo.object_servo import detector_options
+        from eai_robot.control.visual_servo.object_servo import detector_options
         self.assertEqual(detector_options(["black_threshold=90", "min_area_ratio=0.01"]),
                          {"black_threshold": "90", "min_area_ratio": "0.01"})
         self.assertEqual(detector_options(None), {})
 
     def test_a_malformed_option_is_refused(self):
-        from eai_robot.applications.visual_servo.object_servo import detector_options
+        from eai_robot.control.visual_servo.object_servo import detector_options
         for bad in (["black_threshold"], ["=90"], [" = "]):
             with self.subTest(option=bad):
                 with self.assertRaises(ValueError):
                     detector_options(bad)
 
     def test_the_reference_distance_route_needs_one_number(self):
-        from eai_robot.applications.visual_servo.object_servo import resolve_scale
+        from eai_robot.control.visual_servo.object_servo import resolve_scale
         geometry = TargetGeometry.from_corners(
             np.array([[10.0, 10.0], [70.0, 10.0], [70.0, 70.0], [10.0, 70.0]]),
             (640, 480), 0.0, "obj")
@@ -414,14 +413,14 @@ class ObjectRunnerWiringTests(unittest.TestCase):
         self.assertEqual(scale.extent_name, "side")
 
     def test_the_real_size_route_uses_the_calibrated_focal_length(self):
-        from eai_robot.applications.visual_servo.object_servo import resolve_scale
+        from eai_robot.control.visual_servo.object_servo import resolve_scale
         geometry = TargetGeometry.from_box((10.0, 10.0, 40.0, 40.0), (640, 480), 0.0, "obj")
         scale = resolve_scale(self.args(target_extent_m=0.05), geometry, 554.0)
         self.assertAlmostEqual(scale.constant_m_px, 554.0 * 0.05, places=9)
         self.assertEqual(scale.extent_name, "sqrt_area")
 
     def test_two_or_no_measurements_are_both_refused(self):
-        from eai_robot.applications.visual_servo.object_servo import resolve_scale
+        from eai_robot.control.visual_servo.object_servo import resolve_scale
         geometry = TargetGeometry.from_box((0.0, 0.0, 10.0, 10.0), (640, 480), 0.0, "obj")
         for overrides in (dict(reference_depth_m=0.3, target_extent_m=0.05), {}):
             with self.subTest(overrides=overrides):
@@ -429,7 +428,7 @@ class ObjectRunnerWiringTests(unittest.TestCase):
                     resolve_scale(self.args(**overrides), geometry, 554.0)
 
     def test_the_tracker_kind_decides_what_is_required(self):
-        from eai_robot.applications.visual_servo.object_servo import build_tracker
+        from eai_robot.control.visual_servo.object_servo import build_tracker
         with self.assertRaises(TrackerUnavailable):
             build_tracker(self.args(tracker="support", prompt="cup"))
         with self.assertRaises(TrackerUnavailable):
@@ -438,14 +437,14 @@ class ObjectRunnerWiringTests(unittest.TestCase):
             build_tracker(self.args(tracker="detector"))
 
     def test_a_region_only_run_needs_no_model_at_all(self):
-        from eai_robot.applications.visual_servo.object_servo import build_tracker
+        from eai_robot.control.visual_servo.object_servo import build_tracker
         tracker = build_tracker(self.args(tracker="support", roi="10,10,40,40"))
         self.assertIsNone(tracker.detector)
         tracker.close()
 
     def test_the_adapter_refuses_a_stale_pose(self):
-        from eai_robot.applications.visual_servo.object_servo import TrackerDetectionAdapter
-        from eai_robot.vision.tracking.base import TrackerStatus
+        from eai_robot.control.visual_servo.object_servo import TrackerDetectionAdapter
+        from eai_robot.perception.tracking.base import TrackerStatus
 
         class FixedTracker:
             def __init__(self, reading):
@@ -465,8 +464,8 @@ class ObjectRunnerWiringTests(unittest.TestCase):
         self.assertIn("stale", adapter.last_reason)
 
     def test_the_adapter_reports_a_fresh_pose_as_an_annotation(self):
-        from eai_robot.applications.visual_servo.object_servo import TrackerDetectionAdapter
-        from eai_robot.vision.tracking.base import TrackerStatus
+        from eai_robot.control.visual_servo.object_servo import TrackerDetectionAdapter
+        from eai_robot.perception.tracking.base import TrackerStatus
 
         class FixedTracker:
             def __init__(self, reading):

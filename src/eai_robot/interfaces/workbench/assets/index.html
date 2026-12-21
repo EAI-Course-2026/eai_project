@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SO-101 · 上位机工作台</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="workbench" id="workbench">
+    <!-- Row 1: Clean Single-Row Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span id="status-badge" class="status-badge status-offline">OFFLINE</span>
+        <div class="tcp-strip" aria-label="末端实时坐标">
+          <span class="tcp-label">TCP mm</span>
+          <span class="tcp-val"><small>X</small><strong id="tcp-x">—</strong></span>
+          <span class="tcp-val"><small>Y</small><strong id="tcp-y">—</strong></span>
+          <span class="tcp-val"><small>Z</small><strong id="tcp-z">—</strong></span>
+        </div>
+      </div>
+
+      <div class="vital-strip">
+        <span class="vital-item">夹爪 <strong id="vital-grip">—</strong></span>
+        <span class="vital-item">电压 <strong id="vital-volt">—</strong></span>
+        <span class="vital-item">负载 <strong id="vital-load">—</strong></span>
+        <span class="vital-item">扭矩 <strong id="vital-torque">—</strong></span>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-lease" class="btn btn-ghost" type="button" hidden>接管控制</button>
+        <button id="btn-enable" class="btn btn-teal" type="button" hidden>启用扭矩</button>
+        <button id="btn-home" class="btn btn-amber-outline" type="button">HOME 归位</button>
+        <button id="btn-pause" class="btn btn-amber" type="button">PAUSE 暂停</button>
+        <button id="btn-stop" class="btn btn-danger" type="button" hidden>释放扭矩</button>
+      </div>
+    </header>
+
+    <!-- Row 2: Dual Live Cameras Side-by-Side -->
+    <section class="cameras-row" aria-label="双路实时相机">
+      <!-- Top Camera -->
+      <div class="card camera-card">
+        <div class="camera-head">
+          <span class="cam-title">TOP 顶视相机 <small>底座在下 · 前方在上 (rot 180°)</small></span>
+          <span id="top-cam-status" class="cam-live-pill">连接中…</span>
+        </div>
+        <div class="camera-stage" id="top-stage">
+          <img id="cam-top" class="cam-img" alt="顶视实时画面">
+          <canvas id="top-canvas" class="cam-canvas" width="640" height="480"></canvas>
+          <div id="top-placeholder" class="cam-placeholder">等待 TOP 顶视视频流（请确认 ./robot serve 已启动）</div>
+        </div>
+        <div class="camera-bar">
+          <div class="plane-group" role="group" aria-label="测距平面高度">
+            <button id="plane-0" class="btn-chip" data-plane="0" type="button">Z=0 桌面</button>
+            <button id="plane-20" class="btn-chip active" data-plane="20" type="button">Z=20 方块顶</button>
+          </div>
+          <div class="click-readout" id="click-readout">点击画面读取像素 / 坐标</div>
+          <div class="cam-bar-actions">
+            <button id="btn-fill-click" class="btn btn-primary btn-sm" type="button" disabled>填入 GOTO</button>
+            <button id="btn-clear-overlay" class="btn btn-ghost btn-sm" type="button">清标注</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Wrist Camera -->
+      <div class="card camera-card">
+        <div class="camera-head">
+          <span class="cam-title">WRIST 腕部相机 <small>末端近景对准</small></span>
+          <span id="wrist-cam-status" class="cam-live-pill">连接中…</span>
+        </div>
+        <div class="camera-stage" id="wrist-stage">
+          <img id="cam-wrist" class="cam-img" alt="腕部实时画面">
+          <canvas id="wrist-canvas" class="cam-canvas" width="640" height="480"></canvas>
+          <div id="wrist-placeholder" class="cam-placeholder">等待 WRIST 腕部视频流（请确认 ./robot serve 已启动）</div>
+        </div>
+        <div class="camera-bar">
+          <span class="wrist-hint">绿色十字为画面中心 · 下抓前确认蓝块位于夹爪中间</span>
+          <div class="cam-bar-actions">
+            <button id="btn-crosshair" class="btn-chip active" type="button">准星 ON</button>
+            <button id="btn-reload-cams" class="btn btn-ghost btn-sm" type="button">重连视频</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 3: 3-Column Control Deck -->
+    <section class="controls-row" aria-label="机械臂控制面板">
+      <!-- Column 1: Step Jog & Gripper -->
+      <div class="card control-card">
+        <div class="card-head">
+          <h2>1. 末端步进 &amp; 夹爪</h2>
+          <div class="step-selector" role="group" aria-label="步进幅度">
+            <button class="btn-chip" data-step="1" type="button">1mm</button>
+            <button class="btn-chip" data-step="5" type="button">5mm</button>
+            <button class="btn-chip active" data-step="10" type="button">10mm</button>
+            <button class="btn-chip" data-step="20" type="button">20mm</button>
+          </div>
+        </div>
+
+        <div class="jog-grid">
+          <button class="btn btn-jog" data-axis="x" data-sign="1" type="button">+X 前 (+10)</button>
+          <button class="btn btn-jog" data-axis="y" data-sign="1" type="button">+Y 左 (+10)</button>
+          <button class="btn btn-jog btn-jog-z" data-axis="z" data-sign="1" type="button">+Z 上 (+10)</button>
+          <button class="btn btn-jog" data-axis="x" data-sign="-1" type="button">-X 后 (-10)</button>
+          <button class="btn btn-jog" data-axis="y" data-sign="-1" type="button">-Y 右 (-10)</button>
+          <button class="btn btn-jog btn-jog-z" data-axis="z" data-sign="-1" type="button">-Z 下 (-10)</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="gripper-row">
+          <button id="btn-grip-open" class="btn btn-teal" type="button">张开 OPEN</button>
+          <button id="btn-grip-close" class="btn btn-indigo" type="button">闭合 CLOSE</button>
+        </div>
+        <div class="gripper-fine-row">
+          <button id="btn-grip-minus" class="btn btn-ghost" type="button">-5 mm</button>
+          <label class="inline-input">
+            <span>开口</span>
+            <input id="input-grip-mm" type="number" min="10" max="45" step="1" value="36">
+            <small>mm</small>
+          </label>
+          <button id="btn-grip-set" class="btn btn-dark" type="button">设开口</button>
+          <button id="btn-grip-plus" class="btn btn-ghost" type="button">+5 mm</button>
+        </div>
+      </div>
+
+      <!-- Column 2: Direct Goto XYZ -->
+      <div class="card control-card">
+        <div class="card-head">
+          <h2>2. 末端坐标直达 (GOTO)</h2>
+          <button id="btn-fill-tcp" class="btn btn-ghost btn-sm" type="button">填入当前 XYZ</button>
+        </div>
+
+        <div class="xyz-grid">
+          <label class="num-field">
+            <span>X 前+ (mm)</span>
+            <input id="input-x" type="number" step="0.5" placeholder="200.0">
+          </label>
+          <label class="num-field">
+            <span>Y 左+ (mm)</span>
+            <input id="input-y" type="number" step="0.5" placeholder="0.0">
+          </label>
+          <label class="num-field">
+            <span>Z 上+ (mm)</span>
+            <input id="input-z" type="number" step="0.5" placeholder="80.0">
+          </label>
+        </div>
+
+        <div class="param-grid">
+          <label class="num-field">
+            <span>Pitch 俯仰 (°)</span>
+            <input id="input-pitch" type="number" step="5" placeholder="自动">
+          </label>
+          <label class="num-field">
+            <span>Speed 速度 (mm/s)</span>
+            <input id="input-speed" type="number" min="2" max="30" step="1" value="15">
+          </label>
+        </div>
+
+        <div class="goto-actions">
+          <button id="btn-goto" class="btn btn-primary" type="button">执行移动 GOTO</button>
+        </div>
+
+        <div id="result-banner" class="result-banner result-idle" role="status" aria-live="polite">
+          就绪：可点击步进、输入坐标直达，或先用 SAM3 查找定位。
+        </div>
+      </div>
+
+      <!-- Column 3: Perception (SAM3 Find / Measure) -->
+      <div class="card control-card" id="perception-card">
+        <div class="card-head">
+          <h2 id="perception-title">3. 感知定位 (SAM3)</h2>
+          <div class="quick-queries" id="quick-queries">
+            <button class="btn-chip" data-query="blue block" type="button">blue block</button>
+            <button class="btn-chip" data-query="white box" type="button">white box</button>
+          </div>
+        </div>
+
+        <div id="tools-panel" class="tools-panel">
+          <div class="find-row">
+            <input id="input-query" class="text-input" type="text" value="blue block" placeholder="输入目标名称，如 blue block">
+            <button id="btn-find" class="btn btn-primary" type="button">FIND 查找</button>
+          </div>
+
+          <div class="det-list" id="det-list">
+            <div class="det-empty">尚无检测结果，点击 FIND 查找物体</div>
+          </div>
+
+          <div class="measure-row">
+            <button id="btn-measure" class="btn btn-teal" type="button" disabled>MEASURE 测距 (Z=20)</button>
+            <button id="btn-fill-measure" class="btn btn-dark" type="button" disabled>填入 GOTO</button>
+          </div>
+          <div id="measure-readout" class="measure-readout">测距结果：—</div>
+        </div>
+
+        <div id="basic-guide" class="basic-guide" hidden>
+          <p><strong>当前模式未启用 SAM3 感知面板</strong></p>
+          <p>• 坐标系：<code>base_B</code>，前 +X、左 +Y、上 +Z（mm）</p>
+          <p>• 桌面切割垫 Z=0，蓝块边长 20 mm（顶面 Z=20）</p>
+          <p id="geometry-hint">• 在左侧 TOP 画面点击任意位置可读取像素坐标。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 4: Full-Width 6-Joint Sensor Telemetry Strip -->
+    <footer class="sensors-row card" aria-label="六关节传感器实时位置">
+      <div class="sensor-head">
+        <div class="sensor-meta">
+          <span id="profile-badge" class="pill pill-profile">TOOLS</span>
+          <span id="eval-badge" class="pill pill-eval" hidden>EVAL</span>
+          <span id="lease-badge" class="pill pill-muted">未持租约</span>
+        </div>
+        <button id="btn-refresh" class="btn btn-ghost btn-sm" type="button">刷新传感器</button>
+      </div>
+      <div id="joints-strip" class="joints-strip">
+        <div class="joint-cell"><span>J1 pan</span><strong>—</strong><small>—</small></div>
+        <div class="joint-cell"><span>J2 lift</span><strong>—</strong><small>—</small></div>
+        <div class="joint-cell"><span>J3 elbow</span><strong>—</strong><small>—</small></div>
+        <div class="joint-cell"><span>J4 w_flex</span><strong>—</strong><small>—</small></div>
+        <div class="joint-cell"><span>J5 w_roll</span><strong>—</strong><small>—</small></div>
+        <div class="joint-cell"><span>J6 grip</span><strong>—</strong><small>—</small></div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Human-only 2-step Stop Confirmation Modal (never shown in eval-mode) -->
+  <dialog id="stop-dialog" class="stop-dialog">
+    <h3>确认释放全部六轴扭矩？</h3>
+    <p>释放扭矩后机械臂会失去支撑并下坠。请先用手托稳机械臂再点击确认。</p>
+    <div class="dialog-actions">
+      <button id="btn-stop-cancel" class="btn btn-ghost" type="button">取消</button>
+      <button id="btn-stop-confirm" class="btn btn-danger" type="button">已托稳 · 立即释放扭矩</button>
+    </div>
+  </dialog>
+</body>
+</html>

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from eai_robot.control.kinematics.joint_mapping import ARM_JOINT_NAMES, URDF_LIMITS
+from eai_robot.geometry.joint_mapping import ARM_JOINT_NAMES, URDF_LIMITS
 from eai_robot.control.visual_servo.aruco_ibvs import (
     corner_error_px, desired_square_corners, point_interaction_matrix,
 )

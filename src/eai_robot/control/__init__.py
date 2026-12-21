@@ -1,1 +1,1 @@
-"""Online execution and pure control laws; no user interfaces."""
+"""Motion planning and pure control laws; no user interfaces."""

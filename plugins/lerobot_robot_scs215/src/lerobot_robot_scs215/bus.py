@@ -1,7 +1,7 @@
 """One SCS215 transport for direct scripts and the standard LeRobot Robot API.
 
 The bus speaks the SCS protocol through `eai_scs215` and pyserial. It does not build on the
-framework's Feetech driver, so it is the same code under the course fork 0.6.2 and official 0.7.0,
+framework's Feetech driver, so it is the same code under the 0.6.2 fork and official 0.7.0,
 and neither rustypot nor the Feetech SDK takes part in any register access.
 """
 
@@ -383,32 +383,63 @@ class SCS215MotorsBus:
 
     # ---- 校准 ----
     def record_ranges_of_motion(self, motors=None, display_values=True):
-        """Read positions until ENTER; returns the observed (mins, maxes) per motor."""
+        """Read positions until ENTER; returns the observed (mins, maxes) per motor.
+
+        A single fault frame ends the capture otherwise.  The capture only tracks
+        position extremes, so a motor that answers with a fault is skipped for that
+        frame and the fault is counted; the counts print when the capture ends.
+        """
         from lerobot.utils.utils import enter_pressed, move_cursor_up
 
         names = self._get_motors_list(motors)
+        faults = {}
+        last = {}
 
         def read_positions():
-            return {motor: self.read("Present_Position", motor, normalize=False, num_retry=5) for motor in names}
+            positions = {}
+            for motor in names:
+                try:
+                    positions[motor] = self.read(
+                        "Present_Position", motor, normalize=False, num_retry=5
+                    )
+                except StatusError as error:
+                    key = f"{motor} 0x{str(error).rsplit('0x', 1)[-1]}"
+                    faults[key] = faults.get(key, 0) + 1
+            return positions
 
         start = read_positions()
-        mins, maxes = start.copy(), start.copy()
+        for _ in range(40):
+            if len(start) == len(names):
+                break
+            time.sleep(0.05)
+            start = read_positions()
+        missing = [motor for motor in names if motor not in start]
+        if missing:
+            raise RuntimeError(f"No fault-free first reading for: {missing}")
+        mins, maxes = dict(start), dict(start)
+        last.update(start)
         finished = False
         while not finished:
             positions = read_positions()
-            mins = {m: min(positions[m], v) for m, v in mins.items()}
-            maxes = {m: max(positions[m], v) for m, v in maxes.items()}
+            last.update(positions)
+            for motor, value in positions.items():
+                mins[motor] = min(mins[motor], value)
+                maxes[motor] = max(maxes[motor], value)
             if display_values:
                 print("\n-------------------------------------------")
                 print(f"{'NAME':<15} | {'MIN':>6} | {'POS':>6} | {'MAX':>6}")
                 for motor in names:
-                    print(f"{motor:<15} | {mins[motor]:>6} | {positions[motor]:>6} | {maxes[motor]:>6}")
+                    print(f"{motor:<15} | {mins[motor]:>6} | {last[motor]:>6} | {maxes[motor]:>6}")
             if enter_pressed():
                 finished = True
             elif display_values:
                 move_cursor_up(len(names) + 3)
             if not finished:
                 time.sleep(0.02)
+        if faults:
+            print("\nFault frames skipped (position extremes unaffected):")
+            for key, count in sorted(faults.items()):
+                print(f"  {key}: {count}")
         same = [motor for motor in names if mins[motor] == maxes[motor]]
         if same:
             raise ValueError(f"Some motors have the same min and max values: {same}")
