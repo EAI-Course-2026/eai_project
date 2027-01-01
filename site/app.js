@@ -338,7 +338,7 @@ all('.s012-arch').forEach((box) => {
     ${archBox(160, 260, 194, 66, t('Perception & Geometry', '视觉感知与几何投影'), t('SAM3 (MPS) · Ray-plane IK', 'SAM3 (MPS) · 顶视射线求交'), 'peach')}
     ${archBox(368, 260, 194, 66, t('Guarded Motion & Fan-Out', '受控运动与接口扇出'), t('./robot CLI · MCP · Preview', './robot CLI · MCP · 路径预览'), 'peach')}
     <rect x="160" y="340" width="402" height="38" rx="8" fill="#eef5e8" stroke="#c3d8b4" stroke-width="1"/>
-    <text class="t-edge-g" x="361" y="363" text-anchor="middle">${t('21 physical trials: all 3 positions solved (4/9 · 0 timeouts)', '21 局真机对照：P01–P03 三起点全部突破（4/9 入盒 · 零超时）')}</text>
+    <text class="t-edge-g" x="361" y="363" text-anchor="middle">${t('DeepSeek Bare 0/3 → RUA 2/3 · GPT Astra 100% SR (block & tape)', 'DeepSeek Bare 0/3 → RUA 2/3 · GPT Astra 有效局 SR 100%（绿块+胶带）')}</text>
 
     <rect x="602" y="228" width="458" height="168" rx="10" fill="#ffffffcc" stroke="#b3bec9" stroke-width="1.2" stroke-dasharray="5 3"/>
     <rect x="620" y="217" width="286" height="22" rx="6" fill="#fafbf8" stroke="#cfd7df" stroke-width="1"/>
@@ -352,7 +352,7 @@ all('.s012-arch').forEach((box) => {
     ${archGroupFrame(142, 456, 918, 206)}
     ${archGroupTab(688, 456, 354, t('S0 · Deterministic Control & Low-Precision Hardware', 'S0 · 确定性底层控制与低精度硬件（15 Hz 闭环）'))}
     ${archBox(160, 488, 282, 66, 'Arm & Camera Broker', t('Exclusive lease · Queue clear · Stream', '唯一写入租约 · 清队中断 · 共享帧流'), 'hub')}
-    ${archBox(460, 488, 282, 66, t('Low-Pose Trim & Supply Guard', '低位闭环微调与供电保护'), t('Base trim (1.15 mm) · 5V5A guard', '底座轴纠偏 (1.15 mm) · 5V5A 守卫'), 'sage')}
+    ${archBox(460, 488, 282, 66, t('S0 Control & Supply Guard', '保高微调、限流夹爪与供电守卫'), t('nudge · contact-stop · 5V5A guard', 'nudge · 闭环接触停稳 · 5V5A 守卫'), 'sage')}
     ${archBox(760, 488, 282, 66, 'Workstation Profile & PoseIK', t('Calib hash · 180° rot · Finger TCP', '标定摘要 · 180° 换算 · 指垫 TCP'), 'sage')}
     ${archBox(160, 578, 432, 66, t('SO-101 Follower Arm B (SCS215)', 'SO-101 执行臂 B（SCS215 串行舵机）'), t('Low stiffness · No F/T · Goal / Present split', '低刚度 · 无力矩传感 · Goal / Present 严格分离'), 'sage')}
     ${archBox(610, 578, 432, 66, t('Fixed Overhead + Wrist RGB (640×480)', '固定顶视 + 腕视双目 RGB（640 × 480）'), t('Global localization + close-range grasp check', '全局去遮挡定位 + 近场夹持视觉复核'), 'sage')}
@@ -417,7 +417,7 @@ all('.harness-arch').forEach((box) => {
     ${archBox(534, 72, 276, 54, t('Robot SDK / Fan-Out Hub', 'Robot SDK / 统一扇出入口'), './robot CLI · MCP · Python API', 'hub')}
     ${archBox(462, 154, 166, 66, t('Spatial Geometry', '空间几何'), 'to_world / to_pixel', 'peach')}
     ${archBox(644, 154, 174, 66, t('Visual Perception', '视觉感知'), 'look / find / measure', 'peach')}
-    ${archBox(834, 154, 170, 66, t('Motion Primitives', '操作原语'), 'goto / step / gripper', 'peach')}
+    ${archBox(834, 154, 170, 66, t('Motion Primitives', '操作原语'), 'goto / nudge / gripper', 'peach')}
 
     ${archBox(158, 318, 164, 62, 'Camera Broker', t('Shared JPEG · 180° rot', '共享帧 · 180° 换算'), 'sage')}
     ${archBox(338, 318, 178, 62, 'Perception Service', t('OpenCV · SAM 3 HTTP', 'OpenCV · SAM 3 微服务'), 'peach')}
@@ -425,7 +425,7 @@ all('.harness-arch').forEach((box) => {
     ${archBox(158, 400, 248, 58, 'Workstation Profile', t('Calibration hashes · TCP', '标定摘要 · 外参 · TCP'), 'sage')}
     ${archBox(424, 400, 262, 58, t('Supply Guard & S1 Policy', '供电保护与 S1 策略服务'), t('Sliding window · ACT / VLA', '滑动窗保护 · ACT / SmolVLA'), 'dashed')}
 
-    ${archBox(780, 344, 242, 58, t('User Task', '用户任务'), 'Put the blue cube in the box', 'hub')}
+    ${archBox(780, 344, 242, 58, t('User Task', '用户任务'), 'Put the green block / tape in the box', 'hub')}
 
     ${archBox(794, 474, 200, 42, 'Conversation Loop', '', 'peach')}
     ${archBox(704, 534, 158, 42, 'Episode Session', '', 'peach')}
@@ -541,7 +541,7 @@ all('.api-tree').forEach((box) => {
       w: 110,
       leaves: [
         { name: 'goto', x: 704, w: 60 },
-        { name: 'step', x: 772, w: 60 },
+        { name: 'nudge', x: 772, w: 60 },
         { name: 'gripper', x: 840, w: 74 },
         { name: 'home', x: 922, w: 64 },
         { name: 'pause/stop', x: 994, w: 92 },
@@ -553,7 +553,7 @@ all('.api-tree').forEach((box) => {
       w: 120,
       leaves: [
         { name: 'state', x: 1104, w: 62 },
-        { name: 'enable', x: 1174, w: 68 },
+        { name: 'receipt', x: 1174, w: 68 },
         { name: 'lease', x: 1250, w: 62 },
       ],
     },
@@ -634,7 +634,7 @@ all('.fanout-arch').forEach((box) => {
     ${archGroup(408, 92, 278, 242, t('Unified Abstraction Hub', '统一抽象枢纽'))}
     ${archBox(426, 128, 242, 62, 'Unified Robot API', 'Robot.from_config()', 'hub')}
     ${archBox(426, 206, 242, 46, t('Read-Only Default', '默认只读 + 显式租约'), 'state · look · to_world · find', 'peach')}
-    ${archBox(426, 264, 242, 46, t('Guarded Execution', '受控执行 + 实测反馈'), 'goto · step · gripper · home', 'sage')}
+    ${archBox(426, 264, 242, 46, t('Guarded Execution', '受控执行 + 方向回执'), 'goto · nudge · gripper · receipt', 'sage')}
 
     ${archGroup(766, 34, 332, 368, t('Multi-Entry Fan-Out', '多入口扇出消费端'))}
     ${archBox(784, 68, 296, 62, './robot CLI', t('22 commands · JSON / -H / console', '22 个命令 · JSON / 人读 / console'), 'peach')}
@@ -800,6 +800,84 @@ shadeHeader();
 // original first frame, before a constant playback speedup was applied.
 const mediaRoot = new URL(zh ? '../' : './', location.href);
 const localize = (value) => (typeof value === 'string' ? value : value?.[zh ? 'zh' : 'en']);
+const fmtClock = (sec) => {
+  const s = Math.max(0, sec);
+  if (s < 60) return s.toFixed(1) + ' s';
+  const m = Math.floor(s / 60);
+  const r = (s - m * 60).toFixed(0).padStart(2, '0');
+  return m + ':' + r;
+};
+const galleryGroups = new Map();
+
+function buildReel(clip) {
+  const { clip_id, src, start_ms, end_ms, speed, events = [] } = clip;
+  const frame = document.createElement('div');
+  frame.className = 'reel';
+  const side = document.createElement('div');
+  function append(tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    side.append(el);
+    return el;
+  }
+  const modeText = localize(clip.mode);
+  append('small', modeText.includes('×') ? modeText : modeText + ' · ' + speed + '×');
+  append('h3', localize(clip.role));
+  append('p', localize(clip.result));
+  const clock = append('small', t('Original time ', '原始物理用时 ') + fmtClock((end_ms - start_ms) / 1000));
+  const list = append('ol', '');
+  const video = src ? document.createElement('video') : null;
+  if (video) {
+    video.controls = true;
+    video.playsInline = true;
+    video.muted = true;
+    video.preload = 'metadata';
+    video.setAttribute('aria-label', localize(clip.role));
+    video.onerror = () => {
+      video.hidden = true;
+      frame.classList.add('text-only');
+      clock.textContent = t('Video unavailable locally', '视频文件未就绪（本地请置于 site/media/）');
+      all('button', list).forEach((b) => (b.disabled = true));
+    };
+    if (clip.captions) {
+      video.crossOrigin = 'anonymous';
+      const track = document.createElement('track');
+      track.kind = 'captions';
+      track.srclang = zh ? 'zh' : 'en';
+      track.src = new URL(localize(clip.captions), mediaRoot);
+      track.default = true;
+      video.append(track);
+    }
+    video.src = new URL(src, mediaRoot);
+    frame.append(video);
+  } else frame.classList.add('text-only');
+  const items = events.map((e) => {
+    const row = document.createElement('li');
+    const jump = document.createElement(video ? 'button' : 'span');
+    jump.textContent = fmtClock(e.ms / 1000);
+    if (video)
+      jump.onclick = () => {
+        video.currentTime = e.ms / 1000 / speed;
+        video.play().catch(() => {});
+      };
+    const parts = [e.type, e.output || e.input].map(localize).filter(Boolean);
+    row.append(jump, ' ', parts.join(' · '));
+    list.append(row);
+    return row;
+  });
+  if (video)
+    video.ontimeupdate = () => {
+      if (video.error) return;
+      const wall = video.currentTime * speed;
+      clock.textContent =
+        t('Physical time ', '原始物理用时 ') + fmtClock(wall) + ' / ' + fmtClock((end_ms - start_ms) / 1000);
+      const index = events.findLastIndex((e) => e.ms <= wall * 1000);
+      items.forEach((r, i) => r.classList.toggle('current', i === index));
+    };
+  frame.append(side);
+  return { frame, video };
+}
+
 function addClip(clip) {
   const { clip_id, src, start_ms, end_ms, speed, events = [] } = clip;
   if (
@@ -823,75 +901,62 @@ function addClip(clip) {
     )
   )
     return;
-  const root = clip.target ? document.getElementById(clip.target) : $('.reels');
-  const frame = document.createElement('div');
-  frame.className = 'reel';
-  const side = document.createElement('div');
-  function append(tag, text) {
-    const el = document.createElement(tag);
-    el.textContent = text;
-    side.append(el);
-    return el;
-  }
-  append('small', localize(clip.mode) + ' · ' + speed + '×');
-  append('h3', localize(clip.role));
-  append('p', localize(clip.result));
-  const clock = append('small', '');
-  const list = append('ol', '');
-  const video = src ? document.createElement('video') : null;
-  if (video) {
-    video.controls = true;
-    video.playsInline = true;
-    video.muted = true;
-    video.preload = 'metadata';
-    video.setAttribute('aria-label', localize(clip.role));
-    video.onerror = () => {
-      video.hidden = true;
-      frame.classList.add('text-only');
-      clock.textContent = t('Video unavailable', '视频暂不可用');
-      all('button', list).forEach((b) => (b.disabled = true));
-    };
-    if (clip.captions) {
-      video.crossOrigin = 'anonymous';
-      const track = document.createElement('track');
-      track.kind = 'captions';
-      track.srclang = zh ? 'zh' : 'en';
-      track.src = new URL(localize(clip.captions), mediaRoot);
-      track.default = true;
-      video.append(track);
+  const root =
+    (clip.target && document.getElementById(clip.target)) ||
+    (clip.target === 'rollout-gallery' && document.getElementById('demo')) ||
+    $('.reels');
+  if (!root) return;
+  if (!galleryGroups.has(root)) galleryGroups.set(root, []);
+  galleryGroups.get(root).push(clip);
+}
+
+clips.forEach(addClip);
+
+galleryGroups.forEach((groupClips, root) => {
+  if (groupClips.length === 1) {
+    const { frame, video } = buildReel(groupClips[0]);
+    root.append(frame);
+    root.hidden = false;
+    if (!zh && video && root.id === 'demo' && !$('#watch')) {
+      const link = document.createElement('a');
+      link.id = 'watch';
+      link.href = '#demo';
+      link.textContent = 'Watch demos ↓';
+      $('.buttons a:nth-child(2)').replaceWith(link);
     }
-    video.src = new URL(src, mediaRoot);
-    frame.append(video);
-  } else frame.classList.add('text-only');
-  const items = events.map((e) => {
-    const row = document.createElement('li');
-    const jump = document.createElement(video ? 'button' : 'span');
-    jump.textContent = (e.ms / 1000).toFixed(2) + ' s';
-    if (video)
-      jump.onclick = () => {
-        video.currentTime = e.ms / 1000 / speed;
-      };
-    row.append(jump, ' ', [e.type, e.input, e.output].map(localize).filter(Boolean).join(' · '));
-    list.append(row);
-    return row;
+    return;
+  }
+  const tabBar = document.createElement('div');
+  tabBar.className = 'reel-tabs';
+  tabBar.setAttribute('role', 'tablist');
+  const panels = groupClips.map((clip, i) => {
+    const built = buildReel(clip);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'tab');
+    btn.textContent = localize(clip.tab || clip.role);
+    btn.onclick = () => selectTab(i);
+    tabBar.append(btn);
+    return { ...built, btn };
   });
-  if (video)
-    video.ontimeupdate = () => {
-      if (video.error) return;
-      const wall = video.currentTime * speed;
-      clock.textContent = t('Elapsed ', '原始用时 ') + wall.toFixed(2) + ' s';
-      const index = events.findLastIndex((e) => e.ms <= wall * 1000);
-      items.forEach((r, i) => r.classList.toggle('current', i === index));
-    };
-  frame.append(side);
-  root.append(frame);
+  function selectTab(active) {
+    panels.forEach(({ frame, video, btn }, i) => {
+      const on = i === active;
+      btn.setAttribute('aria-pressed', String(on));
+      btn.setAttribute('aria-selected', String(on));
+      frame.hidden = !on;
+      if (!on && video && !video.paused) video.pause();
+    });
+  }
+  root.append(tabBar);
+  panels.forEach(({ frame }) => root.append(frame));
+  selectTab(0);
   root.hidden = false;
-  if (!zh && video && !clip.target && !$('#watch')) {
+  if (!zh && root.id === 'demo' && !$('#watch')) {
     const link = document.createElement('a');
     link.id = 'watch';
     link.href = '#demo';
-    link.textContent = 'Watch demo ↓';
+    link.textContent = 'Watch demos ↓';
     $('.buttons a:nth-child(2)').replaceWith(link);
   }
-}
-clips.forEach(addClip);
+});
