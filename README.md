@@ -103,9 +103,10 @@ uv run --locked --project environments/training python scripts/check_training_en
 
 | 问题 | 当前证据 |
 | :--- | :--- |
-| 模型能否调用工具完成视觉纠偏？ | 历史真机实验中，语音指令触发工具调用，机械臂根据腕视反馈将 ArUco 标记移回画面中央。[验收记录](https://github.com/EAI-Course-2026/eai_project/blob/develop/docs/milestones.md) |
-| 模型能否把控制权交给学习策略，再收回并复核？ | 已有独立策略执行入口，完整交接与自主抓放成功率待真机验证。 |
-| 增加几何与执行工具能否改善同一模型的表现？ | 计划在 LIBERO 和真机上分别比较基础接口与完整 Harness，记录成功率、耗时和模型调用开销。 |
+| 双从臂示教能否训出高速局部策略？ | 14 条示范训练的 ACT（10k 步）在 MPS 提前两步预取 100% 命中，示教位 **9/9** 入盒（中位 11.53 s），偏移 3 cm **0/3**。[实测分析](https://eai-course-2026.github.io/eai_project/story/#policy-eval) |
+| 把低刚度物理下沉 S0 并提供完整 Harness 能否跑通复杂桌面抓放？ | 固定 DeepSeek-V4.1-Flash（非对称绿块 + 黑胶带干扰物，900 s 硬时限）：纯关节 `Bare Raw I/O` **0/3**，完整 `RUA Full` 正式三点位 **2/3**（P01 501.5 s 单闭干净入盒、P03 单闭入盒但低撤拖盒、P02 门禁超时）；另录得绿块弹转 90° 后零样本改夹 40 mm 长边并自算 `--ratio 0.185` 解欠压入盒实录。[受控对照](https://eai-course-2026.github.io/eai_project/story/#trial) · [轨迹视频](https://eai-course-2026.github.io/eai_project/story/#rollout-gallery) |
+| 整套工具能否跨模型、跨物体零样本迁移？ | GPT Astra (Codex CLI) 在标定就绪、无 5 V 供电中断的有效实验中取得 **SR 100%**（**4/4 实际入盒**：绿块 3/3、57 mm 薄壁黑胶带卷内孔对夹 1/1；其中严格零干预双路全录 2/2 均为单闭零重试，分别耗时 396 s 与 293 s）；另 3 局胶带均完成首次闭合抓起离垫，仅在抬升/释前触及 5 V 欠压保护边界。[跨模型与跨物体](https://eai-course-2026.github.io/eai_project/story/#cross-model) |
+| S2↔S1 同回合交接、GUI 真机多局对照与 LIBERO 正式批次？ | 各自底座与离线回归已就绪，同回合动态交接、SkyDive GUI 真机多局实测与 LIBERO 正式 50 局仿真未验收（仅完成 8 局仿真冒烟）。 |
 
 ## 从哪里开始读代码
 

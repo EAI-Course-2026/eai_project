@@ -58,6 +58,18 @@ Pages 工作流从 [act-demo-v1](https://github.com/EAI-Course-2026/eai_project/
 
 真机评测与演示录像分开计数。13 轮的依据为本地 `outputs/policy/eval-20261220/` 下的 analysis.json、summary-id.json、summary-ood.json 和 report.md。偏移距离按现场记录，指令统计取逐轮遥测。图中保留原回合名。
 
+### Robot-Use Agent 五类配置加速双视角实录
+
+英文首页 `#demo` 与中文报告 `#rollout-gallery` 共用 `site/media.js` 中的 5 条加速双视角（1280×520，左顶视 + 右腕视 + 底部原始物理时钟 HUD）连续成片，恒定加速至 37–45 秒。MP4 文件按仓库策略不入 Git，本机置于 `site/media/`，线上 GitHub Pages 工作流从 [rua-demos-v2](https://github.com/EAI-Course-2026/eai_project/releases/tag/rua-demos-v2) 下载并核对以下 SHA-256：
+
+| 文件名 | 配置 | 原长 → 成片（倍率） | SHA-256 |
+|---|---|---:|---|
+| `rua-ds-block-clean-12x.mp4` | DeepSeek-V4.1-Flash · RUA Full · 绿块干净 (P01) | 503.6 s → 42.0 s (12×) | `550631f51c64ec548640d38bccdb4fa86805eaedce658a9c770bdb0ab9b51232` |
+| `rua-ds-block-recovery-20x.mp4` | DeepSeek-V4.1-Flash · RUA Full · 弹转 90° 长边自恢复 | 884.3 s → 44.2 s (20×) | `0b79f80f457a820bf9c30c678537c593267907d798ef4bb0bd76dac548907f39` |
+| `rua-astra-block-clean-10x.mp4` | GPT Astra (Codex CLI) · RUA Harness · 绿块 | 384.1 s → 38.4 s (10×) | `7fb8ea791de02c08380597543fa245c60bdda6c6245d44e3115247de5341de53` |
+| `rua-astra-tape-clean-8x.mp4` | GPT Astra (Codex CLI) · RUA Harness · 薄壁黑胶带卷 | 297.9 s → 37.2 s (8×) | `71ce3fe2719085fb4d933e970967fc872e0747926aae68e8fe361f84f0faa9e9` |
+| `rua-ds-block-bare-20x.mp4` | DeepSeek-V4.1-Flash · Bare Raw I/O · 绿块 (0/3) | 900.3 s → 45.0 s (20×) | `8e70df3a726d4b7e1da31237eb3d3cc46a5909f125a3f269dfd33f9a6af420bc` |
+
 ## 数据与交付
 
 在仓库根目录执行 `node scripts/showcase/evidence.mjs` 可按两份逐窗预测重算，并对照网页数据。显式附加 `--write` 才覆盖 site/evidence.js。原始依据为 outputs/policy 下 act-a-r01-b4-night-eval/step-010000/replay 与 smolvla-a-r01-eval 的 report.json、predictions.jsonl，及 outputs/demos 下 so101-pnp-v1 数据。更新检查点时同步核对正文、表格、划分和输入输出处理器。

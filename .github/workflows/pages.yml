@@ -34,8 +34,12 @@ jobs:
           mkdir -p site/media
           gh release download act-demo-v1 --pattern b-act-10k-demo-30fps.mp4 --dir site/media
           echo '661b7f33f5e673426b1f3fc0e3f2a2bfdc9d8cd94c4dad4a9aac61c43c670077  site/media/b-act-10k-demo-30fps.mp4' | sha256sum -c -
-          gh release download rua-p02-v1 --pattern P02-combined.mp4 --dir site/media
-          echo '8ead05357c60104a0acd4f84921a3331969626a063ff3e440a44d2f48cfc7aa5  site/media/P02-combined.mp4' | sha256sum -c -
+          gh release download rua-demos-v2 --pattern 'rua-*.mp4' --dir site/media
+          echo '550631f51c64ec548640d38bccdb4fa86805eaedce658a9c770bdb0ab9b51232  site/media/rua-ds-block-clean-12x.mp4' | sha256sum -c -
+          echo '0b79f80f457a820bf9c30c678537c593267907d798ef4bb0bd76dac548907f39  site/media/rua-ds-block-recovery-20x.mp4' | sha256sum -c -
+          echo '7fb8ea791de02c08380597543fa245c60bdda6c6245d44e3115247de5341de53  site/media/rua-astra-block-clean-10x.mp4' | sha256sum -c -
+          echo '71ce3fe2719085fb4d933e970967fc872e0747926aae68e8fe361f84f0faa9e9  site/media/rua-astra-tape-clean-8x.mp4' | sha256sum -c -
+          echo '8e70df3a726d4b7e1da31237eb3d3cc46a5909f125a3f269dfd33f9a6af420bc  site/media/rua-ds-block-bare-20x.mp4' | sha256sum -c -
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site artifact

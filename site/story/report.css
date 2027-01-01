@@ -389,7 +389,8 @@
 .routes span + span { padding-left: 18px; position: relative; }
 .routes span + span::before { content: '›'; position: absolute; left: 0; color: var(--green); }
 #rates, .dots, .measure, .paired, .time-plot { padding: 16px 22px; }
-.rate, .outcomes { grid-template-columns: 6em 1fr 4em 2em; margin: 6px 0; }
+.rate { grid-template-columns: 9.5em 1fr 4em 3em; margin: 6px 0; }
+.outcomes { grid-template-columns: 6em 1fr 4em 2em; margin: 6px 0; }
 .rate strong, .rate > span:last-child, .outcomes > span { text-align: right; }
 .rate:first-child strong, .dots span { color: var(--green); }
 .track, .track i, .measure i { display: block; height: 13px; background: var(--paper); }
@@ -538,4 +539,46 @@
   .report .token-table :is(th,td) { font-size: 12px; padding: 8px 3px; }
   .astra-bars > div { grid-template-columns: 6em 1fr 4em; font-size: 14px; gap: 4px; }
   .astra-bars small { grid-column: 2 / -1; }
+}
+
+/* Measured wall-clock breakdown bars and outcome badges */
+.timing-bars { padding: 12px 20px 16px; }
+.timing-row {
+  display: grid;
+  grid-template-columns: 11em minmax(0, 1fr) 4.8em;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0;
+  font-size: 14px;
+}
+.timing-row > span:last-child { text-align: right; font-family: var(--mono); color: var(--sub); }
+.timing-track {
+  display: flex;
+  height: 22px;
+  background: var(--paper);
+  color: white;
+  font: 12px/22px var(--mono);
+  text-align: center;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.timing-track .t-model { background: #386b80; }
+.timing-track .t-motion { background: var(--passed); }
+.timing-track .t-other { background: #b8c2be; color: #162321; }
+.tag-clean, .tag-sub, .tag-fail {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: .84em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tag-clean { background: #e3f1e9; color: #1f6b45; }
+.tag-sub { background: #fbf0db; color: #945d14; }
+.tag-fail { background: #f8e5e3; color: #9c332b; }
+.record-table small { display: block; font-size: .84em; color: var(--sub); }
+@media(max-width: 650px) {
+  .timing-bars { padding: 10px 12px 14px; }
+  .timing-row { grid-template-columns: 1fr 4.5em; gap: 6px; font-size: 13px; }
+  .timing-track { grid-row: 2; grid-column: 1 / -1; }
 }

@@ -1,46 +1,68 @@
-// USD per million tokens. Base mix: arm-acceptance-20261220-184639.
+// DeepSeek-V4.1-Flash exact measured token breakdown (0 missing-usage steps).
+// Official pricing per million tokens (USD, 2026-12-21): hit $0.003, miss $0.15, output $0.60 (off-peak); 2x peak.
 (() => {
   const root = document.getElementById('costs');
-  const mix = { hit: 100864, miss: 13206, output: 3267 };
-  const total = mix.hit + mix.miss + mix.output;
+  if (!root) return;
   const prices = { hit: 0.003, miss: 0.15, output: 0.60 };
   const form = root.querySelector('form');
-  const hit = form.elements.namedItem('cache');
-  const output = form.elements.namedItem('generated');
-  const peak = form.elements.namedItem('peak');
-  const rows = [...root.querySelectorAll('[data-billable]')];
-  const baseHit = mix.hit / (mix.hit + mix.miss);
-  const baseOutput = mix.output / total;
-  // Round only the slider display, keeping the original receipt proportions.
-  function share(control, base) {
-    return control.valueAsNumber === Number((100 * base).toFixed(2))
-      ? base : control.valueAsNumber / 100;
+  const hitSlider = form.elements.namedItem('cache');
+  const peakCheck = form.elements.namedItem('peak');
+  const rows = [...root.querySelectorAll('tr[data-hit]')];
+
+  let useMeasured = true;
+  const measuredTotals = rows.reduce(
+    (acc, r) => ({
+      hit: acc.hit + Number(r.dataset.hit),
+      miss: acc.miss + Number(r.dataset.miss),
+      out: acc.out + Number(r.dataset.out)
+    }),
+    { hit: 0, miss: 0, out: 0 }
+  );
+  const baseHitRate = measuredTotals.hit / (measuredTotals.hit + measuredTotals.miss);
+
+  function fmtUsd(v) {
+    return '$' + v.toFixed(4);
   }
+
   function update() {
-    const cached = share(hit, baseHit);
-    const generated = share(output, baseOutput);
-    const multiplier = peak.checked ? 2 : 1;
-    const inputPrice = cached * prices.hit + (1 - cached) * prices.miss;
-    const perMillion = multiplier * ((1 - generated) * inputPrice + generated * prices.output);
-    const dollars = n => '$' + (n * perMillion / 1e6).toFixed(4);
-    const values = rows.map(row => Number(row.dataset.billable));
-    rows.forEach((row, i) => {
-      row.querySelector('.charge').textContent = dollars(values[i]);
+    const mult = peakCheck.checked ? 2 : 1;
+    const overrideHit = hitSlider.valueAsNumber / 100;
+    const successCosts = [];
+
+    rows.forEach((row) => {
+      const mHit = Number(row.dataset.hit);
+      const mMiss = Number(row.dataset.miss);
+      const out = Number(row.dataset.out);
+      const totalIn = mHit + mMiss;
+      const hitTokens = useMeasured ? mHit : totalIn * overrideHit;
+      const missTokens = useMeasured ? mMiss : totalIn * (1 - overrideHit);
+      const cost =
+        mult * ((hitTokens * prices.hit + missTokens * prices.miss + out * prices.output) / 1e6);
+      row.querySelector('.charge').textContent = fmtUsd(cost);
+      if (row.dataset.formalSuccess === 'true') successCosts.push(cost);
     });
-    root.querySelector('#hit-share').textContent = hit.value + '%';
-    root.querySelector('#out-share').textContent = output.value + '%';
-    root.querySelector('#unit-cost').textContent = '$' + perMillion.toFixed(4);
-    root.querySelector('#unit-period').textContent = peak.checked ? '高峰' : '非高峰';
-    root.querySelector('#cost-average').textContent =
-      dollars(values.reduce((sum, n) => sum + n, 0) / values.length);
+
+    const hitText = useMeasured
+      ? (100 * baseHitRate).toFixed(2) + '%（逐局实测）'
+      : hitSlider.value + '%（假设统一）';
+    root.querySelector('#hit-share').textContent = hitText;
+    root.querySelector('#unit-period').textContent = peakCheck.checked ? '高峰' : '非高峰';
+    const avg = successCosts.reduce((s, x) => s + x, 0) / Math.max(1, successCosts.length);
+    root.querySelector('#cost-average').textContent = fmtUsd(avg);
   }
+
   function reset() {
-    hit.value = (100 * baseHit).toFixed(2);
-    output.value = (100 * baseOutput).toFixed(2);
-    peak.checked = false;
+    useMeasured = true;
+    hitSlider.value = (100 * baseHitRate).toFixed(2);
+    peakCheck.checked = false;
     update();
   }
-  form.addEventListener('input', update);
+
+  hitSlider.addEventListener('input', () => {
+    useMeasured = false;
+    update();
+  });
+  peakCheck.addEventListener('change', update);
   form.querySelector('button').onclick = reset;
   reset();
 })();
